@@ -1,0 +1,55 @@
+import { requireAdminAccess } from "@/lib/auth/admin";
+import { getSessionIdentity } from "@/lib/auth/session";
+import { prisma } from "@/lib/prisma";
+import { isAssignedHost, isZoomUrl, studentJoinWindow } from "@/lib/lms/access";
+import { maySupportLiveClass } from "@/lib/lms/cohost";
+import { decryptField, sessionFieldContext } from "@/lib/lms/field-crypto";
+import { lmsNotice, lmsRedirect } from "@/lib/lms/http";
+import { startPath } from "@/lib/lms/schedule";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * GET /api/sirah/lms/sessions/[id]/cohost
+ * Staff (env Super Admin, workspace Managers, teachers) who are NOT the
+ * session's host -> 302 to the meeting's ordinary join link, so they join with
+ * their own Zoom identity and never as the Global Awakening host. Signed in to
+ * Zoom as an alternative host of the meeting, Zoom makes them co-host as soon
+ * as they join while the host is in; otherwise they join as a participant and
+ * the host promotes them. Only while the class is joinable (live, or inside
+ * its window). The join URL travels only in the Location header. Staff joins
+ * are not student attendance, so no SessionJoinIntent is written.
+ */
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const identity = await getSessionIdentity(request);
+  if (!identity && requireAdminAccess(request) !== null)
+    return lmsNotice(401, "Please sign in", "Sign in with your staff account to join this class as co-host.", { href: "/login", label: "Sign in" });
+
+  const session = await prisma.lmsSession.findUnique({
+    where: { id },
+    select: { id: true, title: true, startsAt: true, durationMin: true, status: true, joinUrlEncrypted: true, zoomHost: { select: { email: true, active: true } } },
+  });
+  if (!session) return lmsNotice(404, "Class not found", "This class link is not valid.");
+  if (isAssignedHost(identity, session.zoomHost))
+    return lmsNotice(409, "You are this class's host", `Use Start as host for "${session.title}".`, { href: startPath(session.id), label: "Start as host" });
+  if (!(await maySupportLiveClass(request, identity)))
+    return lmsNotice(403, "Staff only", "Only the course team can join a class as co-host.");
+
+  if (session.status === "CANCELLED") return lmsNotice(410, "Class cancelled", `"${session.title}" has been cancelled.`);
+  const window = studentJoinWindow(session);
+  if (window === "ended") return lmsNotice(409, "Class has ended", `"${session.title}" has ended.`);
+  if (window === "not_open") return lmsNotice(409, "Not live yet", `"${session.title}" is not live yet. Join as co-host once the host has started it.`);
+
+  if (!session.joinUrlEncrypted) return lmsNotice(503, "Not ready", "This class has no Zoom meeting yet.");
+  let joinUrl: string;
+  try {
+    joinUrl = decryptField(session.joinUrlEncrypted, sessionFieldContext(session.id, "joinUrl"));
+  } catch (error) {
+    console.error("[lms-cohost] join URL unavailable for session", session.id, error instanceof Error ? error.name : "error");
+    return lmsNotice(503, "Not available", "The class link could not be opened.");
+  }
+  if (!isZoomUrl(joinUrl)) return lmsNotice(503, "Not available", "The class link could not be opened.");
+  return lmsRedirect(joinUrl);
+}

@@ -14,6 +14,7 @@ import { ClassroomHeader } from "@/components/indigo/classroom/parts";
 import { teacherEarningsAccess } from "@/services/teacher-earnings.service";
 import c from "@/components/indigo/classroom/classroom.module.css";
 import t from "@/components/indigo/classroom/teaching.module.css";
+import { cohostPath } from "@/lib/lms/cohost";
 import { scheduleTeacherSession } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -112,6 +113,14 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
     ...external.filter(recording => recording.sessionId === session.id && recording.url).map(recording => ({ key: recording.id, session, title: recording.title || session.title, href: recording.url! })),
   ]);
   const firstName = (identity.fullName || "").trim().split(/\s+/)[0];
+  // Other teachers' classes that are live right now: join as co-host with your
+  // own identity (never as the host).
+  const otherLive = await prisma.lmsSession.findMany({
+    where: { status: "LIVE", zoomHostId: { notIn: hosts.map((h) => h.id) }, zoomMeetingId: { not: null } },
+    select: { id: true, title: true, cohortId: true, startsAt: true },
+    orderBy: { startsAt: "asc" },
+    take: 10,
+  });
 
   return (
     <div className={c.page}>
@@ -122,7 +131,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
             <p className={t.eyebrow}>Teaching{firstName ? ` · ${firstName}` : ""}</p>
             <h1 id="teaching-title" className={t.title}>My sessions</h1>
             <p className={t.lede}>
-              Start as host opens Zoom with a fresh host link each time; students wait in the waiting room until you admit them. Times are your time ({clock.zoneName}).
+              Only you can start your classes: Start as host opens Zoom as the Global Awakening host with a fresh link each time. Students join directly, muted, as soon as you start; there is no waiting room. Other team members join as co-host with their own name. Times are your time ({clock.zoneName}).
             </p>
           </div>
           {next ? (
@@ -194,6 +203,34 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
             )}
           </div>
         </section>
+
+        {otherLive.length ? (
+          <section className={t.section} aria-labelledby="other-live">
+            <div className={t.sectionHead}>
+              <h2 id="other-live" className={t.sectionTitle}>Other live classes</h2>
+              <span className={t.sectionMeta}>Join with your own name; the host can make you co-host</span>
+            </div>
+            <ol className={t.rows}>
+              {otherLive.map((session) => (
+                <li key={session.id} className={`${t.row} ${t.rowLive}`}>
+                  <DateBlock at={session.startsAt} clock={clock} />
+                  <span className={t.rowMain}>
+                    <span className={t.rowTitle}>{session.title}</span>
+                    <span className={t.rowMeta}>
+                      <time dateTime={session.startsAt.toISOString()}>{clock.shortDate.format(session.startsAt)}</time>
+                      <span>{session.cohortId}</span>
+                    </span>
+                  </span>
+                  <span className={t.rowActions}>
+                    <a className={`${t.btnGhost} ${t.btnSmall}`} href={cohostPath(session.id)} target="_blank" rel="noopener noreferrer">
+                      Join as co-host <span aria-hidden="true">→</span>
+                    </a>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : null}
 
         <section className={t.section} aria-labelledby="upcoming">
           <div className={t.sectionHead}>

@@ -261,7 +261,7 @@ describe("admin live sessions", () => {
     assert.match(html, /Scheduled/);
     assert.match(html, /No Zoom start recorded/, "a past slot Zoom never started is flagged, not assumed to have happened");
     assert.match(html, /Meeting 9000001/);
-    assert.match(html, /waiting room on/);
+    assert.match(html, /waiting room off/);
     assert.ok(html.includes(`/api/sirah/lms/sessions/${up.id}/start`), "super admin gets Start as host");
     assertNoZoomSecrets(html);
 

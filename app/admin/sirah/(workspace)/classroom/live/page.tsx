@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
+import { getSessionIdentity } from "@/lib/auth/session";
+import { isAssignedHost } from "@/lib/lms/access";
+import { cohostPath } from "@/lib/lms/cohost";
 import { sirahFont } from "@/lib/sirah/font";
 import { SIRAH_BATCH } from "@/lib/sirah/catalog";
 import { SIRAH_DEFAULT_TIMEZONE, utcToZonedLocal } from "@/lib/sirah/classroom";
@@ -55,6 +58,7 @@ const MEETING_SETTINGS_TEXT = [
   `${LMS_MEETING_SETTINGS.auto_recording} recording`,
   LMS_MEETING_SETTINGS.mute_upon_entry ? "muted on entry" : "",
   "passcode set",
+  "other licensed hosts as alternative hosts",
 ]
   .filter(Boolean)
   .join(", ");
@@ -322,7 +326,8 @@ function SessionLedger({
   recordings,
   externalRecordings,
   now,
-  canStart,
+  viewerEmail,
+  canCohost,
   canDelete,
   editable,
   zone,
@@ -338,7 +343,10 @@ function SessionLedger({
   recordings?: Map<string, RecordingAdminView[]>;
   externalRecordings?: Awaited<ReturnType<typeof externalRecordingsForSessions>>;
   now: Date;
-  canStart: boolean;
+  /** The signed-in account's email: only the session's assigned host may start it. */
+  viewerEmail: string | null;
+  /** Super Admin and Managers: "Join as co-host" (own identity) on live classes. */
+  canCohost: boolean;
   canDelete: boolean;
   editable: boolean;
 }) {
@@ -349,6 +357,7 @@ function SessionLedger({
         const open = session.phase === "upcoming" || session.phase === "live";
         // The badge follows Zoom (meeting.started / meeting.ended), not the clock.
         const badge = liveBadge(session, now);
+        const isHost = !!viewerEmail && isAssignedHost({ email: viewerEmail }, session.host);
         return (
           <li key={session.id} id={anchor} className={styles.ledgerItem}>
             <details className={styles.session}>
@@ -399,14 +408,26 @@ function SessionLedger({
                         <span>{session.host.email}</span>
                         <span className={styles.rowMeta}>
                           {session.host.licensed ? "Licensed Zoom user" : "Not a licensed Zoom user"}
-                          {session.host.active ? "" : " · inactive"} · signs in with this email to start the class
+                          {session.host.active ? "" : " · inactive"} · only the account signed in with this email can start the class
                         </span>
                       </span>
-                      {canStart && open && session.zoomMeetingId ? (
+                      {editable && open && session.zoomMeetingId && (isHost || (canCohost && session.phase === "live")) ? (
                         <div className={styles.rowActions}>
-                          <a href={session.startPath} target="_blank" rel="noopener noreferrer" className={styles.secondarySmall}>
-                            Start as host
-                          </a>
+                          {isHost ? (
+                            <a href={session.startPath} target="_blank" rel="noopener noreferrer" className={styles.secondarySmall}>
+                              Start as host
+                            </a>
+                          ) : (
+                            <a
+                              href={cohostPath(session.id)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={styles.secondarySmall}
+                              title="Joins with your own Zoom identity. Signed in to Zoom as an alternative host you become co-host; otherwise the host promotes you."
+                            >
+                              Join as co-host
+                            </a>
+                          )}
                         </div>
                       ) : null}
                     </li>
@@ -579,8 +600,11 @@ export default async function LiveSessionsAdminPage({
   const standalone = contentAvailable ? await standaloneRecordings() : [];
   const bunnyReady = bunnyConfigured();
   const uploadReady = bunnyUploadConfigured();
-  // The start route admits the env super admin or the host's own account.
-  const canStart = access.role === "SUPER_ADMIN";
+  // Only the session's assigned host may start it (the start route enforces
+  // this); everyone else on the team joins a live class as co-host.
+  const canDelete = access.role === "SUPER_ADMIN";
+  const canCohost = access.role === "SUPER_ADMIN" || access.role === "MANAGER";
+  const viewerEmail = (await getSessionIdentity())?.email ?? null;
   const nextUp = data?.upcoming.find((s) => s.phase !== "cancelled");
 
   return (
@@ -673,8 +697,9 @@ export default async function LiveSessionsAdminPage({
                 externalRecordings={externalRecordings}
                 zone={zone}
                 now={now}
-                canStart={canStart}
-                canDelete={canStart}
+                viewerEmail={viewerEmail}
+                canCohost={canCohost}
+                canDelete={canDelete}
                 editable
               />
             )}
@@ -701,8 +726,9 @@ export default async function LiveSessionsAdminPage({
                 bunny={{ ready: bunnyReady, uploadReady }}
                 zone={zone}
                 now={now}
-                canStart={false}
-                canDelete={canStart}
+                viewerEmail={null}
+                canCohost={false}
+                canDelete={canDelete}
                 editable={false}
               />
             )}
