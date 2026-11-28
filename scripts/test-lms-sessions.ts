@@ -31,6 +31,7 @@ let access: typeof import("../lib/lms/access");
 let token: typeof import("../lib/zoom/token");
 let joinRoute: typeof import("../app/api/sirah/lms/sessions/[id]/join/route");
 let startRoute: typeof import("../app/api/sirah/lms/sessions/[id]/start/route");
+let cohostRoute: typeof import("../app/api/sirah/lms/sessions/[id]/cohost/route");
 let SIRAH_BATCH: string;
 let SIRAH_SLUG: string;
 before(async () => {
@@ -41,6 +42,7 @@ before(async () => {
   token = await import("../lib/zoom/token");
   joinRoute = await import("../app/api/sirah/lms/sessions/[id]/join/route");
   startRoute = await import("../app/api/sirah/lms/sessions/[id]/start/route");
+  cohostRoute = await import("../app/api/sirah/lms/sessions/[id]/cohost/route");
   ({ SIRAH_BATCH, SIRAH_SLUG } = await import("../lib/sirah/catalog"));
 });
 
@@ -101,6 +103,7 @@ beforeEach(() => {
   meetingSeq = 0;
   startSeq = 0;
   Object.assign(process.env, FAKE_ENV);
+  delete process.env.ZOOM_ALTERNATIVE_HOST_EMAILS;
   token.clearZoomTokenCache();
   global.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -192,8 +195,10 @@ const get = (path: string, headers: Record<string, string> = {}) => new Request(
 const withCookie = (cookie: string) => ({ cookie: `ga_session=${cookie}` });
 const join = (id: string, cookie?: string) =>
   joinRoute.GET(get(`/api/sirah/lms/sessions/${id}/join`, cookie ? withCookie(cookie) : {}), { params: Promise.resolve({ id }) });
-const start = (id: string, headers: Record<string, string> = {}) =>
-  startRoute.GET(get(`/api/sirah/lms/sessions/${id}/start`, headers), { params: Promise.resolve({ id }) });
+const start = (id: string, headers: Record<string, string> = {}, query = "") =>
+  startRoute.GET(get(`/api/sirah/lms/sessions/${id}/start${query}`, headers), { params: Promise.resolve({ id }) });
+const cohost = (id: string, headers: Record<string, string> = {}) =>
+  cohostRoute.GET(get(`/api/sirah/lms/sessions/${id}/cohost`, headers), { params: Promise.resolve({ id }) });
 
 // ── Encryption ─────────────────────────────────────────────────────────────
 
@@ -548,14 +553,42 @@ describe("start route", () => {
     assert.equal(first.headers.get("location"), "https://us02web.zoom.us/s/555?zak=fresh1");
     assert.equal(second.headers.get("location"), "https://us02web.zoom.us/s/555?zak=fresh2");
     assert.equal(first.headers.get("cache-control"), "private, no-store");
-    assert.deepEqual(apiCalls().map((c) => `${c.method} ${c.url}`), ["GET https://api.zoom.us/v2/meetings/555", "GET https://api.zoom.us/v2/meetings/555"]);
+    // The LMS settings (waiting room off, muted) are re-applied before each start.
+    assert.deepEqual(apiCalls().map((c) => `${c.method} ${c.url}`), [
+      "PATCH https://api.zoom.us/v2/meetings/555",
+      "GET https://api.zoom.us/v2/meetings/555",
+      "PATCH https://api.zoom.us/v2/meetings/555",
+      "GET https://api.zoom.us/v2/meetings/555",
+    ]);
+    const settings = apiCalls()[0].body?.settings as Record<string, unknown>;
+    assert.equal(settings.waiting_room, false);
+    assert.equal(settings.mute_upon_entry, true);
+    assert.equal(settings.join_before_host, false);
     assert.ok(!JSON.stringify(table("lmsSession")).includes("zak="));
   });
 
-  test("an admin (ADMIN_API_TOKEN) may start any session", async () => {
+  test("start is exclusive: an admin (ADMIN_API_TOKEN) or manager is sent to Join as co-host, never given the host link", async () => {
     const { row } = seedSession(new Date(Date.now() + 60 * MIN));
-    const response = await start(row.id, { "x-admin-token": FAKE_ENV.ADMIN_API_TOKEN });
-    assert.equal(response.status, 302);
+    const { cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
+    for (const headers of [{ "x-admin-token": FAKE_ENV.ADMIN_API_TOKEN }, withCookie(reviewer)]) {
+      const response = await start(row.id, headers);
+      assert.equal(response.status, 403);
+      assert.equal(response.headers.get("location"), null);
+      assert.match(await response.text(), new RegExp(`/api/sirah/lms/sessions/${row.id}/cohost`));
+    }
+    assert.equal(apiCalls().length, 0);
+  });
+
+  test("once live, the host must confirm before the host link opens again, and settings are not re-applied mid-class", async () => {
+    const { cookie } = seedUser("host@example.test");
+    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    const warned = await start(row.id, withCookie(cookie));
+    assert.equal(warned.status, 409);
+    assert.match(await warned.text(), /start\?confirm=1/);
+    assert.equal(apiCalls().length, 0);
+    const confirmed = await start(row.id, withCookie(cookie), "?confirm=1");
+    assert.equal(confirmed.status, 302);
+    assert.deepEqual(apiCalls().map((c) => c.method), ["GET"]);
   });
 
   test("students, staff who are not the host, wrong admin tokens and anonymous users are refused without a Zoom call", async () => {
@@ -582,10 +615,93 @@ describe("start route", () => {
   });
 
   test("a Zoom failure is a 502, not a redirect", async () => {
+    const { cookie } = seedUser("host@example.test");
     const { row } = seedSession(new Date(Date.now() + 60 * MIN));
     failNext = { method: "GET", status: 404, body: { code: 3001, message: "Meeting does not exist" } };
-    const response = await start(row.id, { "x-admin-token": FAKE_ENV.ADMIN_API_TOKEN });
+    const response = await start(row.id, withCookie(cookie));
     assert.equal(response.status, 502);
     assert.equal(response.headers.get("location"), null);
   });
 });
+
+// ── Co-host route ──────────────────────────────────────────────────────────
+
+describe("co-host route", () => {
+  beforeEach(() => {
+    seedHost();
+    seedCohorts();
+  });
+
+  test("staff join a live class with the ordinary join link (own identity), never the start link, and it is not student attendance", async () => {
+    const { row, joinUrl } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    const { cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
+    for (const headers of [withCookie(reviewer), { "x-admin-token": FAKE_ENV.ADMIN_API_TOKEN }]) {
+      const response = await cohost(row.id, headers);
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), joinUrl);
+    }
+    assert.equal(apiCalls().length, 0, "no start_url is fetched");
+    assert.equal(table("sessionJoinIntent").length, 0);
+  });
+
+  test("a teacher (another active host's account) may join as co-host", async () => {
+    seedHost({ id: "host_2", zoomUserId: "zoomuser_other", email: "teacher@example.test" });
+    const { cookie } = seedUser("teacher@example.test");
+    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    assert.equal((await cohost(row.id, withCookie(cookie))).status, 302);
+  });
+
+  test("students and anonymous users are refused; the host is pointed to Start; closed classes do not redirect", async () => {
+    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    const { cookie: student } = seedUser("student@example.test");
+    const { cookie: host } = seedUser("host@example.test");
+    const { cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
+    assert.equal((await cohost(row.id)).status, 401);
+    assert.equal((await cohost(row.id, withCookie(student))).status, 403);
+    const own = await cohost(row.id, withCookie(host));
+    assert.equal(own.status, 409);
+    assert.equal(own.headers.get("location"), null);
+    const later = seedSession(new Date(Date.now() + 120 * MIN)).row;
+    assert.equal((await cohost(later.id, withCookie(reviewer))).status, 409);
+    const cancelled = seedSession(new Date(Date.now() - 10 * MIN), { status: "CANCELLED" }).row;
+    assert.equal((await cohost(cancelled.id, withCookie(reviewer))).status, 410);
+  });
+});
+
+// ── Alternative hosts ──────────────────────────────────────────────────────
+
+describe("alternative hosts", () => {
+  const input = { cohortId: "", title: "Week 2", startsAt: new Date("2026-12-13T18:00:00Z"), durationMin: 60, hostId: "host_1" };
+  beforeEach(() => {
+    seedHost();
+    seedCohorts();
+    input.cohortId = SIRAH_BATCH;
+  });
+
+  test("other licensed hosts and ZOOM_ALTERNATIVE_HOST_EMAILS become alternative hosts, never the session's own host", async () => {
+    seedHost({ id: "host_2", zoomUserId: "z2", email: "Teacher@Example.test", licensed: true });
+    seedHost({ id: "host_3", zoomUserId: "z3", email: "basic@example.test", licensed: false });
+    process.env.ZOOM_ALTERNATIVE_HOST_EMAILS = "staff@example.test, host@example.test; not-an-email ,teacher@example.test";
+    assert.deepEqual(await sessions.lmsAlternativeHosts("host_1"), ["teacher@example.test", "staff@example.test"]);
+    await sessions.createSession(input);
+    const [create, patchCall] = apiCalls();
+    assert.equal((create.body?.settings as Record<string, unknown>).waiting_room, false);
+    assert.equal(patchCall.method, "PATCH");
+    const settings = patchCall.body?.settings as Record<string, unknown>;
+    assert.equal(settings.alternative_hosts, "teacher@example.test,staff@example.test");
+    assert.equal(settings.alternative_hosts_email_notification, false);
+    assert.equal(settings.waiting_room, false);
+  });
+
+  test("if Zoom refuses the alternative hosts, the session is still scheduled and the settings are applied without them", async () => {
+    process.env.ZOOM_ALTERNATIVE_HOST_EMAILS = "outsider@example.test";
+    failNext = { method: "PATCH", status: 400, body: { code: 1115, message: "Invalid alternative host" } };
+    const row = await sessions.createSession(input);
+    assert.equal(row.status, "SCHEDULED");
+    const patches = apiCalls().filter((c) => c.method === "PATCH");
+    assert.equal(patches.length, 2);
+    assert.equal((patches[1].body?.settings as Record<string, unknown>).alternative_hosts, undefined);
+    assert.equal(table("lmsSession").length, 1);
+  });
+});
+

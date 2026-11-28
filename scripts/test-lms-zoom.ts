@@ -193,7 +193,7 @@ describe("client", () => {
     assert.equal(body.start_time, "2026-12-01T18:30:00Z");
     assert.equal(body.timezone, "UTC");
     assert.equal(body.type, 2);
-    assert.equal(body.settings.waiting_room, true);
+    assert.equal(body.settings.waiting_room, false);
   });
 
   test("a missing scope error names the scope", async () => {

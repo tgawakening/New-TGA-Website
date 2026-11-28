@@ -56,6 +56,9 @@ export type ZoomMeetingSettings = {
   mute_upon_entry?: boolean;
   waiting_room?: boolean;
   approval_type?: 0 | 1 | 2;
+  /** Emails of users on the same Zoom account, comma-separated. */
+  alternative_hosts?: string;
+  alternative_hosts_email_notification?: boolean;
   auto_recording?: "local" | "cloud" | "none";
   meeting_authentication?: boolean;
   [key: string]: unknown;
@@ -164,7 +167,7 @@ export const ZOOM_LICENSED_USER_TYPE = 2;
 
 const DEFAULT_SETTINGS: ZoomMeetingSettings = {
   join_before_host: false,
-  waiting_room: true,
+  waiting_room: false,
   mute_upon_entry: true,
   approval_type: 2,
 };

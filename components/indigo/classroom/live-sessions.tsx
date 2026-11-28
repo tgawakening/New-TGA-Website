@@ -91,7 +91,7 @@ export function NextLiveClass({
                 Started at <b>{clock.time.format(session.startsAt)}</b> · ends at <b>{clock.time.format(session.endsAt)}</b>
               </p>
             ) : (
-              <p className={s.inroom}>The host admits you from the waiting room.</p>
+              <p className={s.inroom}>You go straight in, muted, as soon as the host starts the class.</p>
             )}
           </div>
         </div>
