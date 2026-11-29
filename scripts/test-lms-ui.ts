@@ -803,7 +803,7 @@ describe("student schedule", () => {
     for (const title of ["Orientation", "Class 01", "Class 02", "Class 01 recording"]) assert.ok(html.includes(title), title);
     assert.doesNotMatch(html, /Hidden recording|Other cohort class|Sessions appear here once the team publishes them|Your calendar/);
     assert.match(html, /No upcoming live session is scheduled/);
-    assert.match(html, /recording available/);
+    assert.match(html, /recording available/i);
     assertNoZoomSecrets(html);
   });
 
