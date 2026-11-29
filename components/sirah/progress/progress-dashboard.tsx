@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { cohortProgress } from "@/lib/lms/student-progress";
 import s from "./progress.module.css";
@@ -22,6 +22,11 @@ export function ProgressDashboard({ data, cohorts, base, initialCohort }: { data
   const [sort, setSort] = useState("name");
   const [selected, setSelected] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [messageKind, setMessageKind] = useState<"REMINDER" | "APPRECIATION">("REMINDER");
+  const [messageBody, setMessageBody] = useState("");
+  const [messageStatus, setMessageStatus] = useState("");
+  const [sending, setSending] = useState(false);
+  const messageRequest = useRef<{ signature: string; key: string } | null>(null);
   const scoped = useMemo(() => data.filter(d => !cohort || d.cohort === cohort), [data, cohort]);
   const tasks = useMemo(() => scoped.flatMap(d => d.tasks.filter(t => t.available).map(t => ({ ...t, cohort: d.cohort }))), [scoped]);
   const rows = useMemo(() => scoped.flatMap(d => {
@@ -44,6 +49,23 @@ export function ProgressDashboard({ data, cohorts, base, initialCohort }: { data
   }).sort((a,b) => (sort === "progress" ? (b.percent ?? -1) - (a.percent ?? -1) : sort === "submitted" ? b.done - a.done : 0) || a.student.fullName.localeCompare(b.student.fullName)), [rows, task, status, access, search, min, max, segment, sort]);
   const ids = filtered.map(r => `${r.cohort}:${r.student.id}`);
   const activeSelected = selected.filter(id => ids.includes(id));
+  const selectedRows = filtered.filter(row => activeSelected.includes(`${row.cohort}:${row.student.id}`));
+  const selectedCohorts = [...new Set(selectedRows.map(row => row.cohort))];
+  const sendBroadcast = async () => {
+    if (sending || !task || selectedCohorts.length !== 1 || !messageBody.trim()) return;
+    const payload = { kind: messageKind, cohort: selectedCohorts[0], taskId: task, studentIds: selectedRows.map(row => row.student.id).sort(), body: messageBody.trim() };
+    const signature = JSON.stringify(payload);
+    if (!messageRequest.current || messageRequest.current.signature !== signature) messageRequest.current = { signature, key: crypto.randomUUID() };
+    setSending(true); setMessageStatus("");
+    try {
+      const result = await fetch("/api/v1/message-broadcasts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, requestKey: messageRequest.current.key }) });
+      const data = await result.json() as { sent?: number; skipped?: number; error?: string };
+      if (!result.ok) throw new Error(data.error || "Could not send messages.");
+      setMessageStatus(`${data.sent ?? 0} messages sent; ${data.skipped ?? 0} students did not match the task status.`);
+      setSelected([]); setMessageBody(""); messageRequest.current = null;
+    } catch (error) { setMessageStatus(error instanceof Error ? error.message : "Could not send messages."); }
+    finally { setSending(false); }
+  };
   const average = rows.filter(r => r.percent !== null);
   const clear = () => { setCohort(""); setTask(""); setStatus("all"); setAccess("all"); setMin(""); setMax(""); setSearch(""); setSegment("all"); setSort("name"); setSelected([]); };
   const toggle = (id: string) => setSelected(current => current.includes(id) ? current.filter(x => x !== id) : [...current, id]);
@@ -76,7 +98,11 @@ export function ProgressDashboard({ data, cohorts, base, initialCohort }: { data
       </div>
       <div className={s.resultBar}><p aria-live="polite"><strong>{filtered.length}</strong> {filtered.length === 1 ? "student" : "students"} shown <span>· {rows.length} in cohort view</span></p><button onClick={clear}>Clear filters</button></div>
       <p className={s.accessNote}>Only students with current course access appear in this roster.{!task && status !== "all" ? " Submission status applies to any available task; select a task for its status." : ""}</p>
-      {activeSelected.length > 0 && <div className={s.selectionBar}><strong>{activeSelected.length} selected</strong><span>Selection ready for future messaging</span><button onClick={() => setSelected([])}>Clear selection</button></div>}
+      {activeSelected.length > 0 && <div className={s.broadcastPanel}>
+        <div className={s.selectionBar}><strong>{activeSelected.length} selected</strong><span>Send a private message to each student</span><button onClick={() => setSelected([])} disabled={sending}>Clear selection</button></div>
+        <div className={s.broadcastForm}><label>Message type<select value={messageKind} onChange={e => setMessageKind(e.target.value as "REMINDER" | "APPRECIATION")} disabled={sending}><option value="REMINDER">Reminder to non-submitters</option><option value="APPRECIATION">Appreciation to submitters</option></select></label><label>Message<textarea value={messageBody} maxLength={20000} onChange={e => setMessageBody(e.target.value)} disabled={sending} placeholder="Write your message to the selected students" /></label><p>{!task ? "Select a task above to send a message." : selectedCohorts.length !== 1 ? "Select students from one cohort at a time." : "Only students matching this task’s submission status will receive it."}</p><button type="button" onClick={sendBroadcast} disabled={sending || !task || selectedCohorts.length !== 1 || !messageBody.trim() || selectedRows.length > 100}>{sending ? "Sending…" : "Send messages"}</button>{selectedRows.length > 100 && <p>Select no more than 100 students at a time.</p>}</div>
+      </div>}
+      {messageStatus && <p className={s.messageStatus} role="status">{messageStatus}</p>}
       <div className={s.tableWrap}><table className={s.dashboardTable}><thead><tr><th><input type="checkbox" aria-label="Select all shown students" checked={ids.length > 0 && activeSelected.length === ids.length} onChange={e => setSelected(e.target.checked ? [...new Set([...selected, ...ids])] : selected.filter(id => !ids.includes(id)))} /></th><th>Student</th><th>Cohort</th><th>Progress</th><th>Submitted</th><th>Status</th><th>Access</th><th><span className={s.srOnly}>Details</span></th></tr></thead><tbody>
         {filtered.map(r => { const id = `${r.cohort}:${r.student.id}`; const open = expanded.includes(id); const label = r.percent === null ? "No tasks" : r.done === 0 ? "At-risk" : r.done === r.tasks.length ? "Fully submitted" : "In progress"; return <tr key={id} className={s.studentRow}>
           <td className={s.checkCell}><input type="checkbox" aria-label={`Select ${r.student.fullName}`} checked={selected.includes(id)} onChange={() => toggle(id)} /></td>

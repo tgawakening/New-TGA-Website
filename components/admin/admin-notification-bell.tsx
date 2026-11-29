@@ -24,12 +24,15 @@ export default function AdminNotificationBell({
   refreshKey?: number;
 }) {
   const [notifications, setNotifications] = useState(initialNotifications);
+  const [messageUnread, setMessageUnread] = useState(0);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [seenAt, setSeenAt] = useState(0);
   const notificationPanelRef = useRef<HTMLDivElement>(null);
   const unreadNotificationsCount = notifications.filter(
     (item) => Date.parse(item.createdAt) > seenAt,
   ).length;
+
+  const totalUnread = unreadNotificationsCount + messageUnread;
 
   useEffect(() => {
     function syncSeen() {
@@ -53,14 +56,14 @@ export default function AdminNotificationBell({
           signal: controller.signal,
         });
         if (response.ok) {
-          const result = await response.json() as { notifications: AdminNotificationItem[] };
-          if (!controller.signal.aborted) setNotifications(result.notifications);
+          const result = await response.json() as { notifications: AdminNotificationItem[]; messageUnread?: number };
+          if (!controller.signal.aborted) { setNotifications(result.notifications); setMessageUnread(result.messageUnread ?? 0); }
         }
       } catch {
         // Keep the last successful feed until the next refresh.
       }
     }
-    if (refreshKey) void refresh();
+    void refresh();
     const interval = window.setInterval(refresh, 45000);
     return () => {
       controller.abort();
@@ -96,7 +99,7 @@ export default function AdminNotificationBell({
       <button
         type="button"
         className="ga-admin-bell-btn"
-        aria-label={unreadNotificationsCount ? `Notifications, ${unreadNotificationsCount} unread` : "Notifications"}
+        aria-label={totalUnread ? `Notifications, ${totalUnread} unread` : "Notifications"}
         aria-expanded={isNotificationsOpen}
         onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
       >
@@ -117,8 +120,8 @@ export default function AdminNotificationBell({
             strokeLinecap="round"
           />
         </svg>
-        {unreadNotificationsCount > 0 ? (
-          <span className="ga-admin-bell-badge">{unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}</span>
+        {totalUnread > 0 ? (
+          <span className="ga-admin-bell-badge">{totalUnread > 9 ? "9+" : totalUnread}</span>
         ) : null}
       </button>
 
@@ -127,7 +130,8 @@ export default function AdminNotificationBell({
           <div className="ga-admin-notification-head">
             <div>
               <strong>Notifications</strong>
-              <p>{unreadNotificationsCount > 0 ? `${unreadNotificationsCount} new updates` : "All caught up"}</p>
+              <p>{totalUnread > 0 ? `${totalUnread} new updates` : "All caught up"}</p>
+              {messageUnread > 0 && <p>{messageUnread} unread {messageUnread === 1 ? "message" : "messages"}</p>}
             </div>
             <div className="ga-admin-actions">
               {unreadNotificationsCount > 0 && (

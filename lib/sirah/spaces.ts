@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /** DigitalOcean Spaces (S3-compatible) for classroom uploads. The bucket stays
@@ -109,6 +109,15 @@ export async function presignUpload(key: string, contentType: string, client = c
   });
 }
 
+/** A messaging upload must have the declared byte length and type. The
+ * browser supplies Content-Length from the Blob; both headers are signed. */
+export async function presignSizedUpload(key: string, contentType: string, size: number, client = connection()) {
+  return getSignedUrl(client.client, new PutObjectCommand({ Bucket: client.bucket, Key: key, ContentType: contentType, ContentLength: size }), {
+    expiresIn: UPLOAD_URL_SECONDS,
+    signableHeaders: new Set(["content-length", "content-type"]),
+  });
+}
+
 /** RFC 6266 Content-Disposition with an ASCII fallback and the UTF-8 name. */
 export function contentDisposition(filename: string, inline: boolean) {
   const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
@@ -148,4 +157,13 @@ export async function headObject(key: string) {
 export async function deleteObject(key: string) {
   const client = connection();
   await client.client.send(new DeleteObjectCommand({ Bucket: client.bucket, Key: key }));
+}
+
+/** Copy a verified upload into a distinct private object that has never had a
+ * client PUT URL. This prevents a still-valid upload URL replacing a file
+ * after verification. */
+export async function copyPrivateObject(source: string, target: string) {
+  const client = connection();
+  const copySource = [client.bucket, ...source.split("/")].map(encodeURIComponent).join("/");
+  await client.client.send(new CopyObjectCommand({ Bucket: client.bucket, Key: target, CopySource: copySource }));
 }
