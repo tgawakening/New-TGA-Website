@@ -37,6 +37,8 @@
     "test:dashboard-lms-card": "node --experimental-test-module-mocks --import tsx --test scripts/test-dashboard-lms-card.ts",
     "test:admin-receipt-upload": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-admin-receipt-upload.ts scripts/test-admin-receipt-upload-api.ts",
     "test:password-reset": "node --conditions=react-server --import tsx --test scripts/test-password-reset.ts",
+    "test:messaging": "node --conditions=react-server --import tsx --test scripts/test-messaging-policy.ts scripts/test-messaging-upload.ts",
+    "test:messaging-integration": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-messaging-integration.ts",
     "test:external-origin": "node --import tsx --test scripts/test-external-origin.ts",
     "email:sender:check": "node --import tsx scripts/check-email-sender.ts",
     "test:lms-zoom": "node --conditions=react-server --import tsx --test scripts/test-lms-zoom.ts",

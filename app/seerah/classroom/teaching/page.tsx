@@ -151,6 +151,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
           <div className={t.heroLinks}>
             <a className={t.btnGhost} href="#schedule">Schedule a class</a>
             <Link className={t.btnGhost} href="/seerah/classroom/teaching/progress">Student progress</Link>
+            <Link className={t.btnGhost} href="/seerah/classroom/teaching/messages">Messages</Link>
             {canViewEarnings ? <Link className={t.btnGhost} href="/seerah/classroom/teaching/revenue">My earnings</Link> : null}
             <a className={t.btnGhost} href="mailto:admin@tgaawakening.com?subject=Schedule%20a%20class">Request a class time</a>
           </div>

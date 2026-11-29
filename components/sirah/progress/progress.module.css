@@ -86,3 +86,11 @@
   .workspaceHead { align-items: flex-start; padding: 1.2rem; }.workspaceHead h2 { font-size: 1.15rem; }.segments { padding: 0 .5rem; }.filterGrid { padding: 1rem; }.resultBar { padding: .3rem 1rem; }.accessNote { padding: 0 1rem .8rem; }
   .tableWrap { max-height: none; overflow: visible; padding: .75rem; background: #f7f9f6; }.dashboardTable, .dashboardTable tbody { display: block; min-width: 0; }.dashboardTable thead { display: none; }.studentRow { display: grid; grid-template-columns: 2rem 1fr 1fr; gap: .25rem .6rem; margin-bottom: .75rem; padding: 1rem; border: 1px solid #e3ebe4; border-radius: .8rem; background: #fff; }.dashboardTable td { display: block; padding: .45rem 0; border: 0; }.dashboardTable td:first-child { width: auto; padding: .7rem 0 0; }.studentCell { grid-column: 2 / 4; }.studentRow td[data-label] { grid-column: span 1; }.studentRow td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .3rem; color: #9aaba0; font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }.studentRow td[data-label="Cohort"] { grid-column: 2; }.studentRow td[data-label="Progress"] { grid-column: 3; }.studentRow td[data-label="Submitted"], .studentRow td[data-label="Status"], .studentRow td[data-label="Access"] { grid-column: 2 / 4; }.expandCell { grid-column: 2 / 4; }.inlineDetails { width: 100%; }.selectionBar { flex-wrap: wrap; }
 }
+.broadcastForm { display: grid; gap: .7rem; padding: 1rem 1.5rem; background: #f3faf6; }
+.broadcastForm label { display: grid; gap: .35rem; color: #355b4b; font-size: .78rem; font-weight: 700; }
+.broadcastForm select, .broadcastForm textarea { width: 100%; padding: .65rem; border: 1px solid #cbded1; border-radius: .5rem; background: white; color: #24493c; font: inherit; }
+.broadcastForm textarea { min-height: 5rem; resize: vertical; }
+.broadcastForm p, .messageStatus { margin: 0; color: #627d6e; font-size: .8rem; }
+.broadcastForm button { justify-self: start; border: 0; border-radius: .5rem; padding: .7rem 1rem; color: white; background: #14715b; font: inherit; font-weight: 700; cursor: pointer; }
+.broadcastForm button:disabled { opacity: .5; cursor: not-allowed; }
+.messageStatus { padding: .8rem 1.5rem; }

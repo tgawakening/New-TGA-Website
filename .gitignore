@@ -55,3 +55,6 @@ next-env.d.ts
 /.claude/
 /.hallmark/
 /.monthly-plan-verification/
+
+# Design reference for the messaging UI; never shipped.
+/messaging-mockup.html

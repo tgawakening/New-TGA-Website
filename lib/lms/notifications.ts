@@ -10,6 +10,8 @@ import { enrolledStudent } from "@/services/sirah-classroom-email.service";
 import { sirahStudentCohortAccess } from "./access";
 import { cohortStudents, type CohortStudent } from "./cohort-students";
 import { lmsContentAvailable } from "./content";
+import { authorizeDirect } from "@/lib/messaging/access";
+import { dispatchMessageDeliveries } from "@/lib/messaging/delivery";
 
 /**
  * LMS notifications: one in-app row per (event, subject, student) under a
@@ -34,6 +36,7 @@ export const NOTIFICATION_TYPES = [
   "SESSION_STARTING_SOON",
   "ANNOUNCEMENT",
   "RESOURCE",
+  "MESSAGE",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -230,6 +233,14 @@ export async function markAllRead(userId: string, now = new Date()) {
 
 /** The email for this notification as of now, or why it should not go out. */
 async function compose(row: LmsNotification, now: Date): Promise<{ to: { id: string; email: string; fullName: string }; email: RenderedEmail } | { cancel: string }> {
+  if (row.type === "MESSAGE") {
+    const delivery = await prisma.messageDelivery.findUnique({ where: { notificationId: row.id }, include: { recipient: { include: { user: true } }, message: { select: { conversationId: true, deletedAt: true } } } });
+    const user = delivery?.recipient.user;
+    if (!delivery || !user || user.id !== row.userId || user.status !== "ACTIVE" || delivery.message.deletedAt) return { cancel: "Message no longer available." };
+    const actor = { principalId: delivery.recipient.id, userId: user.id, email: user.email, role: "STUDENT" as const };
+    if (!await authorizeDirect(actor, delivery.message.conversationId)) return { cancel: "Recipient no longer has access." };
+    return { to: { id: user.id, email: user.email, fullName: user.fullName }, email: renderEmail("New Sīrah classroom message", { masthead: "The Global Awakening · Sīrah classroom", heading: "New message", paragraphs: [`Assalamu alaykum ${firstName(user.fullName)},`, "You have a new message in the Sīrah classroom."], action: row.link ? { label: "Open messages", href: `${appUrl()}${row.link}` } : undefined, footnote: "Sign in to read your message." }) };
+  }
   const student = await enrolledStudent(row.userId, now);
   if (!student) return { cancel: "No longer enrolled." };
   const access = await sirahStudentCohortAccess(row.userId, now);
@@ -330,6 +341,7 @@ export async function dispatchLmsNotificationEmails(options: { now?: Date; limit
 export async function runLmsNotifications(now = new Date()) {
   if (!(await lmsContentAvailable())) return { available: false as const };
   const startingSoon = await queueStartingSoon(now);
+  const messages = await dispatchMessageDeliveries(now, 150);
   const dispatch = await dispatchLmsNotificationEmails({ now, limit: 150 });
-  return { available: true as const, queued: { startingSoon }, ...dispatch };
+  return { available: true as const, queued: { startingSoon }, messages, ...dispatch };
 }
