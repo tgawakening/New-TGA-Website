@@ -1,13 +1,14 @@
 import Link from "next/link";
-import { courseProgress, groupByWeek, lessonStatus, toLessonView } from "@/lib/sirah/classroom";
+import { courseProgress, toLessonView } from "@/lib/sirah/classroom";
 import type { getClassroomData } from "@/services/sirah-classroom.service";
-import { classroomClock, STATUS_TEXT } from "./clock";
+import { classroomClock } from "./clock";
 import { ClassroomHeader, Dispatch, MaterialRows, ProgressBar, SectionHead } from "./parts";
-import { LiveSessionRows, NextLiveClass } from "./live-sessions";
+import { NextLiveClass } from "./live-sessions";
+import { Chronicle } from "./chronicle";
 import type { StudentSessionView } from "@/lib/lms/schedule";
 import type { StudentAnnouncement, StudentResource } from "@/lib/lms/content";
 import { CohortNotices, ResourceList } from "./phase5-sections";
-import { TaskLinks, type TaskLink } from "@/components/sirah/tasks/task-links";
+import { type TaskLink } from "@/components/sirah/tasks/task-links";
 import s from "./classroom.module.css";
 
 type Data = Awaited<ReturnType<typeof getClassroomData>>;
@@ -55,14 +56,9 @@ export function ClassroomOverview({
   const nextLive = live?.next && (!next || live.next.startsAt <= next.scheduledAt) ? live.next : null;
   const pinned = announcements.filter((a) => a.pinned);
   const earlier = announcements.filter((a) => !a.pinned);
-  const weeks = groupByWeek(lessons);
   const liveSessions = live ? [...live.upcoming, ...live.past] : [];
-  const sessionTasks = new Map(liveSessions.map((session) => [session.id, tasks.filter((task) => task.sessionId === session.id)]));
-  const watchBySession = new Map(recordings.map((recording) => [recording.sessionId, recording.href]));
-  const externalBySession = new Map<string, { id: string; title: string; url: string; internal?: boolean }[]>();
-  for (const recording of externalRecordings) {
-    externalBySession.set(recording.sessionId, [...(externalBySession.get(recording.sessionId) ?? []), recording]);
-  }
+  const sessionIds = new Set(liveSessions.map((session) => session.id));
+  const otherResources = phase5?.resources.filter((resource) => !resource.sessionId || !sessionIds.has(resource.sessionId)) ?? [];
   const percent = progress.totalSessions ? Math.round((progress.completed / progress.totalSessions) * 100) : null;
   const weeksLeft = progress.currentWeek ? Math.max(0, progress.totalWeeks - progress.currentWeek) : progress.totalWeeks;
   const herePct =
@@ -200,62 +196,16 @@ export function ClassroomOverview({
         ) : null}
 
         {/* Chronicle */}
-        <section className={s.section} aria-labelledby="chronicle">
+        <section className={s.section} id={otherResources.length ? undefined : "resources"} aria-labelledby="chronicle">
           <SectionHead id="chronicle">The chronicle</SectionHead>
           <p className={s.sectionLede}>
             Every session, week by week. Open one for its notes, materials and recording. Times are your time ({clock.zoneName}).{" "}
             <Link href={`${base}/schedule`}>Full schedule and recordings</Link>
           </p>
-          {weeks.length === 0 && liveSessions.length === 0 && standaloneRecordings.length === 0 ? (
-            <p className={s.emptyLine}>Sessions appear here once the team publishes them.</p>
-          ) : (
-            <>
-            {liveSessions.length > 0 && <LiveSessionRows sessions={liveSessions} clock={clock} nextId={live?.next?.id} recordings={watchBySession} externalRecordings={externalBySession} tasks={sessionTasks} />}
-            {standaloneRecordings.length > 0 && <ol className={s.chapters}>
-              {standaloneRecordings.map((recording) => <li key={recording.id}>
-                <div className={s.chap}>
-                  <span className={s.wkn}>Recording</span>
-                  <span className={s.ti}>{recording.title}{recording.description && <small>{recording.description}</small>}</span>
-                  <Link className={`${s.st} ${s.stNext}`} href={`${base}/schedule#recordings`}>View recordings</Link>
-                </div>
-                <TaskLinks tasks={tasks.filter((task) => task.externalRecordingId === recording.id)} />
-              </li>)}
-            </ol>}
-            {weeks.length > 0 && (
-            <ol className={s.chapters}>
-              {weeks.flatMap((week) =>
-                week.lessons.map((lesson) => {
-                  const status = lessonStatus(lesson.scheduledAt, now);
-                  const done = completedIds.has(lesson.id);
-                  const isNext = next?.id === lesson.id;
-                  const pill = done
-                    ? { text: "✓ Completed", cls: s.stDone }
-                    : status === "live"
-                      ? { text: "● Live now", cls: s.stNext }
-                      : isNext
-                        ? { text: "● Up next", cls: s.stNext }
-                        : { text: STATUS_TEXT[status], cls: s.stLock };
-                  return (
-                    <li key={lesson.id}>
-                      <Link href={`${base}/${lesson.id}`} className={`${s.chap} ${isNext ? s.isNext : ""}`}>
-                        <span className={s.wkn}>Wk {lesson.weekNumber}</span>
-                        <span className={s.ti}>
-                          {lesson.title}
-                          <small>
-                            <time dateTime={lesson.scheduledAt.toISOString()}>{clock.shortDate.format(lesson.scheduledAt)}</time>
-                            {done ? "" : status === "past" ? " · not marked complete" : ""}
-                          </small>
-                        </span>
-                        <span className={`${s.st} ${pill.cls}`}>{pill.text}</span>
-                      </Link>
-                    </li>
-                  );
-                }),
-              )}
-            </ol>
-            )}
-            </>
-          )}
+          <Chronicle base={base} sessions={liveSessions} lessons={lessons} completedIds={completedIds}
+            nextSessionId={live?.next?.id} nextLessonId={next?.id} now={now} clock={clock}
+            recordings={recordings} externalRecordings={externalRecordings} standaloneRecordings={standaloneRecordings}
+            tasks={tasks} resources={phase5?.resources ?? []} />
         </section>
 
         {courseMaterials.length > 0 ? (
@@ -268,7 +218,7 @@ export function ClassroomOverview({
           </section>
         ) : null}
 
-        {phase5 ? <ResourceList resources={phase5.resources} /> : null}
+        {phase5 ? <ResourceList resources={otherResources} /> : null}
 
         {earlier.length > 0 ? (
           <section className={s.section} aria-labelledby="announcements">

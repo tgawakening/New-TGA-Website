@@ -1252,3 +1252,102 @@ a.mat:hover .go {
   color: var(--dim);
   font-size: var(--fs-sm);
 }
+
+/* Chronicle curriculum: each class and its materials share a consistent grid. */
+.curriculum {
+  display: grid;
+  gap: var(--sp-4);
+}
+.curriculumCard {
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: var(--r-xl);
+  background: var(--surface-grad);
+  box-shadow: var(--highlight), var(--shadow-card);
+}
+.curriculumCurrent {
+  border-color: rgba(217, 121, 79, .55);
+}
+.curriculumHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "date status" "title title";
+  align-items: center;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-5);
+  background: rgba(237, 234, 223, .025);
+}
+.curriculumDate {
+  grid-area: date;
+  color: var(--dim);
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.curriculumDate small {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--faint);
+  font-size: .8125rem;
+  font-weight: 400;
+}
+.curriculumTitle {
+  grid-area: title;
+  min-width: 0;
+  font-family: var(--display);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.curriculumTitle a { text-decoration: none; }
+.curriculumTitle a:hover { color: var(--tealb); }
+.curriculumStatus {
+  grid-area: status;
+  justify-self: end;
+  padding: .35rem .7rem;
+  border-radius: var(--r-pill);
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+.curriculumItems { border-top: 1px solid var(--line); }
+.curriculumItems li + li { border-top: 1px solid var(--line); }
+.curriculumItem {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  grid-template-areas: "icon title" ". action";
+  align-items: center;
+  gap: var(--sp-2) var(--sp-4);
+  min-height: 4.5rem;
+  padding: var(--sp-4) var(--sp-5);
+  text-decoration: none;
+  transition: background-color var(--dur) var(--ease);
+}
+.curriculumItem:hover { background: rgba(237, 234, 223, .05); }
+.curriculumIcon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--r-sm);
+  color: var(--tealb);
+  background: rgba(43, 182, 163, .12);
+}
+.curriculumIconTask { color: var(--terrab); background: rgba(217, 121, 79, .13); }
+.curriculumIcon svg { width: 1.125rem; height: 1.125rem; }
+.curriculumItemTitle { grid-area: title; min-width: 0; font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
+.curriculumItemTitle small { display: block; margin-top: .2rem; color: var(--faint); font-size: .8125rem; font-weight: 400; }
+.curriculumAction { grid-area: action; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); color: var(--tealb); font-size: .875rem; font-weight: 600; }
+.curriculumTaskStatus { padding: .25rem .55rem; border-radius: var(--r-pill); color: var(--dim); background: rgba(237, 234, 223, .08); font-size: .8125rem; }
+.curriculumSubmitted { color: var(--tealb); background: rgba(43, 182, 163, .14); }
+.curriculumNote { padding: 0 var(--sp-5) var(--sp-3); color: var(--faint); font-size: .8125rem; }
+@media (min-width: 40rem) {
+  .curriculumHeader { grid-template-columns: 10rem minmax(0, 1fr) auto; grid-template-areas: "date title status"; gap: var(--sp-6); padding: var(--sp-5) var(--sp-6); }
+  .curriculumItems { padding-left: calc(10rem + var(--sp-6)); }
+  .curriculumItem { grid-template-columns: 2.5rem minmax(0, 1fr) auto; grid-template-areas: "icon title action"; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); }
+  .curriculumAction { justify-content: flex-end; text-align: right; }
+  .curriculumNote { padding-left: calc(10rem + 2 * var(--sp-6)); }
+}
