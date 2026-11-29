@@ -110,6 +110,7 @@ model User {
   /// Prisma-side back-relation only: no column on User.
   lmsNotifications        LmsNotification[]
   taskSubmissions         LmsTaskSubmission[]
+  messagingPrincipal      MessagingPrincipal?
 }
 
 model StudentProfile {
@@ -1063,6 +1064,7 @@ model LmsNotification {
   emailError       String?   @db.VarChar(500)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messageDelivery MessageDelivery?
 
   @@index([userId, readAt])
   @@index([userId, createdAt])
@@ -1297,4 +1299,124 @@ model SirahScholarshipApplication {
   @@index([status, createdAt])
   @@index([email, batchCode])
   @@index([orderId])
+}
+
+
+model MessagingPrincipal {
+  id           String @id @default(cuid())
+  userId       String? @unique
+  principalKey String @unique @db.VarChar(191)
+  createdAt    DateTime @default(now()) @db.DateTime(3)
+  user         User? @relation(fields: [userId], references: [id], onDelete: SetNull, map: "MessagingPrincipal_userId_fkey")
+  participants ConversationParticipant[]
+  broadcasts   MessageBroadcast[]
+  messages     Message[]
+  attachments  MessageAttachment[]
+  deliveries   MessageDelivery[]
+}
+
+model Conversation {
+  id            String @id @default(cuid())
+  type          String @db.VarChar(32)
+  title         String? @db.VarChar(191)
+  contextType   String? @db.VarChar(32)
+  contextId     String? @db.VarChar(191)
+  postingPolicy String @default("MEMBERS") @db.VarChar(32)
+  directKey     String? @unique @db.VarChar(191)
+  lastSequence  BigInt @default(0)
+  createdAt     DateTime @default(now()) @db.DateTime(3)
+  updatedAt     DateTime @updatedAt @db.DateTime(3)
+  archivedAt    DateTime? @db.DateTime(3)
+  participants  ConversationParticipant[]
+  messages      Message[]
+  @@index([contextType, contextId], map: "Conversation_context_idx")
+}
+
+model ConversationParticipant {
+  id               String @id @default(cuid())
+  conversationId   String
+  principalId      String
+  role             String @db.VarChar(32)
+  lastReadSequence BigInt @default(0)
+  lastReadAt       DateTime? @db.DateTime(3)
+  joinedAt         DateTime @default(now()) @db.DateTime(3)
+  leftAt           DateTime? @db.DateTime(3)
+  conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, map: "ConversationParticipant_conversation_fkey")
+  principal        MessagingPrincipal @relation(fields: [principalId], references: [id], onDelete: Restrict, map: "ConversationParticipant_principal_fkey")
+  @@unique([conversationId, principalId], map: "ConversationParticipant_conversation_principal_key")
+  @@index([principalId, leftAt], map: "ConversationParticipant_principal_idx")
+}
+
+model MessageBroadcast {
+  id                String @id @default(cuid())
+  senderPrincipalId String
+  requestKey        String @db.VarChar(191)
+  kind              String @db.VarChar(32)
+  cohortId          String @db.VarChar(191)
+  taskId            String? @db.VarChar(191)
+  body              String @db.LongText
+  createdAt         DateTime @default(now()) @db.DateTime(3)
+  sender            MessagingPrincipal @relation(fields: [senderPrincipalId], references: [id], onDelete: Restrict, map: "MessageBroadcast_sender_fkey")
+  messages          Message[]
+  @@unique([senderPrincipalId, requestKey], map: "MessageBroadcast_sender_request_key")
+  @@index([taskId, createdAt], map: "MessageBroadcast_task_created_idx")
+}
+
+model Message {
+  id                String @id @default(cuid())
+  conversationId    String
+  senderPrincipalId String
+  sequence          BigInt
+  clientMessageId   String @db.VarChar(191)
+  kind              String @default("TEXT") @db.VarChar(32)
+  body              String @db.LongText
+  broadcastId       String?
+  createdAt         DateTime @default(now()) @db.DateTime(3)
+  updatedAt         DateTime @updatedAt @db.DateTime(3)
+  editedAt          DateTime? @db.DateTime(3)
+  deletedAt         DateTime? @db.DateTime(3)
+  conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, map: "Message_conversation_fkey")
+  sender            MessagingPrincipal @relation(fields: [senderPrincipalId], references: [id], onDelete: Restrict, map: "Message_sender_fkey")
+  broadcast         MessageBroadcast? @relation(fields: [broadcastId], references: [id], onDelete: Restrict, map: "Message_broadcast_fkey")
+  attachments       MessageAttachment[]
+  deliveries        MessageDelivery[]
+  @@unique([conversationId, sequence], map: "Message_conversation_sequence_key")
+  @@unique([senderPrincipalId, clientMessageId], map: "Message_sender_client_key")
+  @@unique([broadcastId, conversationId], map: "Message_broadcast_conversation_key")
+  @@index([conversationId, createdAt], map: "Message_conversation_created_idx")
+}
+
+model MessageAttachment {
+  id                  String @id @default(cuid())
+  messageId           String?
+  uploaderPrincipalId String
+  storageKey          String @unique @db.VarChar(191)
+  filename            String @db.VarChar(255)
+  contentType         String @db.VarChar(191)
+  sizeBytes           BigInt
+  state               String @db.VarChar(32)
+  expiresAt           DateTime? @db.DateTime(3)
+  createdAt           DateTime @default(now()) @db.DateTime(3)
+  message             Message? @relation(fields: [messageId], references: [id], onDelete: Restrict, map: "MessageAttachment_message_fkey")
+  uploader            MessagingPrincipal @relation(fields: [uploaderPrincipalId], references: [id], onDelete: Restrict, map: "MessageAttachment_uploader_fkey")
+  @@index([messageId], map: "MessageAttachment_message_idx")
+  @@index([state, expiresAt], map: "MessageAttachment_cleanup_idx")
+}
+
+model MessageDelivery {
+  id                   String @id @default(cuid())
+  messageId            String
+  recipientPrincipalId String
+  notificationId       String? @unique
+  state                String @default("PENDING") @db.VarChar(32)
+  attempts             Int @default(0)
+  lockedUntil          DateTime? @db.DateTime(3)
+  completedAt          DateTime? @db.DateTime(3)
+  lastError            String? @db.VarChar(500)
+  createdAt            DateTime @default(now()) @db.DateTime(3)
+  message              Message @relation(fields: [messageId], references: [id], onDelete: Restrict, map: "MessageDelivery_message_fkey")
+  recipient            MessagingPrincipal @relation(fields: [recipientPrincipalId], references: [id], onDelete: Restrict, map: "MessageDelivery_recipient_fkey")
+  notification         LmsNotification? @relation(fields: [notificationId], references: [id], onDelete: SetNull, map: "MessageDelivery_notification_fkey")
+  @@unique([messageId, recipientPrincipalId], map: "MessageDelivery_message_recipient_key")
+  @@index([state, lockedUntil], map: "MessageDelivery_queue_idx")
 }
