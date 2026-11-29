@@ -1,4 +1,4 @@
-﻿CREATE TABLE `MessagingPrincipal` (
+CREATE TABLE `MessagingPrincipal` (
   `id` VARCHAR(191) NOT NULL,
   `userId` VARCHAR(191) NULL,
   `principalKey` VARCHAR(191) NOT NULL,
