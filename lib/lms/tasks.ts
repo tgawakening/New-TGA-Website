@@ -37,7 +37,7 @@ export function validateAnswer(answer: string, link: string) {
   return { answer, link: link || null };
 }
 
-function visibleWhere(cohortId: string, now: Date): Prisma.LmsTaskWhereInput {
+export function visibleWhere(cohortId: string, now: Date): Prisma.LmsTaskWhereInput {
   return {
     publishedAt: { lte: now },
     OR: [

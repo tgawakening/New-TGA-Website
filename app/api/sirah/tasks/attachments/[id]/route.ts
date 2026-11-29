@@ -1,5 +1,6 @@
 import { getSessionIdentity } from "@/lib/auth/session";
 import { taskAdminRole } from "@/lib/lms/task-admin-access";
+import { teacherMayReadSubmission } from "@/lib/lms/student-progress";
 import { studentTaskDetail } from "@/lib/lms/tasks";
 import { prisma } from "@/lib/prisma";
 import { presignPrivateAttachment } from "@/lib/sirah/direct-upload";
@@ -14,7 +15,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const admin = await taskAdminRole();
     if (!admin) {
       const user = await getSessionIdentity(request);
-      if (!user || user.id !== file.submission.studentId || !await studentTaskDetail(user.id, file.submission.taskId)) throw new SirahError("File not found.", 404);
+      const owner = user?.id === file.submission.studentId && await studentTaskDetail(user.id, file.submission.taskId);
+      const teacher = user && !owner && await teacherMayReadSubmission(user, file.submission.studentId, file.submission.taskId);
+      if (!owner && !teacher) throw new SirahError("File not found.", 404);
     }
     const url = await presignPrivateAttachment({ key: file.storageKey, contentType: file.contentType, filename: file.filename, expiresIn: DOCUMENT_URL_SECONDS });
     return new Response(null, { status: 303, headers: { Location: url, "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" } });
