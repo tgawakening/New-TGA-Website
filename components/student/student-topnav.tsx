@@ -12,7 +12,7 @@ import s from "./student-topnav.module.css";
  * the dashboard sections keep their hash links (#overview, #course,
  * #payments). Dark celestial, on the classroom tokens (styles/tokens.css). */
 
-export type StudentNavKey = "overview" | "course" | "live" | "resources" | "payments";
+export type StudentNavKey = "overview" | "course" | "live" | "resources" | "messages" | "payments";
 export type DashboardSectionKey = "overview" | "course" | "payments";
 
 type Item = { key: StudentNavKey; label: string; href: string; section?: DashboardSectionKey; classroom?: boolean };
@@ -22,6 +22,7 @@ const ITEMS: Item[] = [
   { key: "course", label: "My course", href: "/dashboard#course", section: "course" },
   { key: "live", label: "Live classes", href: "/seerah/classroom/schedule", classroom: true },
   { key: "resources", label: "Resources & notices", href: "/seerah/classroom#resources", classroom: true },
+  { key: "messages", label: "Messages", href: "/seerah/classroom/messages", classroom: true },
   { key: "payments", label: "Payments & subscription", href: "/dashboard#payments", section: "payments" },
 ];
 
