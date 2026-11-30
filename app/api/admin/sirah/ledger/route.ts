@@ -62,8 +62,10 @@ export async function POST(request: Request) {
         await lockLedgerOrder(tx, order.id);
         await assertLedgerUnlocked(tx, order.id);
         if (await tx.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } })) throw new SirahError("This registration has a monthly plan. Edit its plan instead.", 409);
-        const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, select: { currency: true } });
+        const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, select: { currency: true, totalMinor: true } });
         if (current.currency !== order.currency) throw new SirahError("Registration currency changed. Try again.", 409);
+        const reduced = await tx.sirahAudit.findFirst({ where: { orderId: order.id, action: "AGREED_FEE_REDUCED" }, select: { id: true } });
+        if (reduced && amount !== current.totalMinor) throw new SirahError("The ledger course fee must match the reduced registration total.", 409);
         await tx.sirahOrder.update({ where: { id: order.id }, data: { ledgerFeeMinor: amount, ledgerFeeCurrency: order.currency } });
       });
     } else if (body.action === "payment") {

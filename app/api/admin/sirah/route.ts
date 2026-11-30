@@ -68,11 +68,11 @@ export async function POST(request: Request) {
     // the super admin and managers only (stated explicitly, not just implied
     // by canManageEnrolments).
     if (
-      parsed.data.action === "COMPLETE_MANUALLY" &&
+      ["COMPLETE_MANUALLY", "REDUCE_FEE"].includes(parsed.data.action) &&
       access.role !== "SUPER_ADMIN" &&
       access.role !== "MANAGER"
     )
-      throw new SirahError("Only the Super Admin or a Manager can complete a payment manually.", 403);
+      throw new SirahError("Only the Super Admin or a Manager can complete a payment manually or reduce a fee.", 403);
     const isSuperAdmin = requireAdminAccess(request) === null;
     // Refunds remain restricted to the main administrator.
     if (REFUND_ACTIONS.has(parsed.data.action) && !isSuperAdmin)

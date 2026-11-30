@@ -80,6 +80,7 @@ export const sirahAdminActionSchema = z
     revision: z.number().int().nonnegative(),
     action: z.enum([
       "APPROVE",
+      "REDUCE_FEE",
       "PENDING",
       "REJECT",
       "CANCEL",
@@ -121,7 +122,9 @@ export const sirahAdminActionSchema = z
         path: ["unusedEligibleMonths"],
         message: "Specify the staff-reviewed whole unused eligible months.",
       });
-    if (["REFUND"].includes(v.action) && !v.note)
+    if (v.action === "REDUCE_FEE" && !v.verifiedAmount)
+      ctx.addIssue({ code: "custom", path: ["verifiedAmount"], message: "Enter the reduced fee." });
+    if (["REFUND", "REDUCE_FEE"].includes(v.action) && !v.note)
       ctx.addIssue({
         code: "custom",
         path: ["note"],

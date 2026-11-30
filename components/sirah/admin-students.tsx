@@ -37,6 +37,7 @@ const paymentStates = [
 const enrolmentStates = ["PENDING", "ACTIVE", "CANCELLED", "COMPLETED"];
 const actionLabels = {
   APPROVE: "Approve / complete payment",
+  REDUCE_FEE: "Set reduced agreed fee",
   COMPLETE_MANUALLY: "Complete payment manually",
   PENDING: "Set pending",
   REJECT: "Reject",
@@ -81,6 +82,7 @@ function purgeLabel(purgeAt: Date | string) {
 
 const actionResults: Record<Action, string> = {
   APPROVE: "Payment completed. Course enrolment is active.",
+  REDUCE_FEE: "Reduced fee saved. Approve the verified payment to activate access.",
   COMPLETE_MANUALLY:
     "Manual payment recorded and the online checkout closed. Course enrolment is active.",
   PENDING:
@@ -112,6 +114,7 @@ function availableActions(student: Student): Action[] {
     !student.events.some((entry) => ["FIRST", "RENEWAL"].includes(entry.kind))
   )
     actions.push("COMPLETE_MANUALLY");
+  if (student.enrolmentState === "PENDING" && !student.cancelledAt && !student.paidCount && !student.paidMinor && (review || canRecoverSirahManualPayment(student))) actions.push("REDUCE_FEE");
   if (review) actions.push("REJECT");
   if (
     manual &&
@@ -282,7 +285,7 @@ export function SirahAdminStudents({
   // super-admin only (readOnly === false only for the env super-admin).
   const actions =
     selected && canManageEnrolments
-      ? availableActions(selected).filter((entry) => entry !== "REFUND" || !readOnly)
+      ? availableActions(selected).filter((entry) => (entry !== "REFUND" || !readOnly) && (entry !== "REDUCE_FEE" || canExcludeRecords))
       : [];
   const [action, setAction] = useState<Action | "">("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -1652,6 +1655,14 @@ export function SirahAdminStudents({
                     className={styles.form}
                   >
                     <legend className="sr-only">{actionLabels[action]}</legend>
+                    {action === "REDUCE_FEE" && (
+                      <>
+                        <p>Current {selected.plan === "MONTHLY" ? "monthly" : "course"} fee: {formatSirahMoney(selected.amountMinor, selected.currency)}. {selected.plan === "MONTHLY" ? "The ledger course fee will be 12 times the reduced monthly fee." : "The ledger course fee will match the reduced fee."} Payment approval is a separate step.</p>
+                        <label>Reduced {selected.plan === "MONTHLY" ? "monthly" : "course"} fee ({selected.currency})
+                          <input name="verifiedAmount" inputMode="decimal" required />
+                        </label>
+                      </>
+                    )}
                     {action === "APPROVE" && (
                       <>
                         <p>
@@ -1691,8 +1702,7 @@ export function SirahAdminStudents({
                           <summary>Optional payment details</summary>
                           <p>
                             The saved fee and student’s receipt reference are
-                            used automatically. If no transfer reference was
-                            supplied, an internal review reference is recorded.
+                            used automatically. For a reduced fee, enter the actual transfer reference below if the student did not supply it.
                           </p>
                           <div className={styles.amountFields}>
                             <label>
@@ -1843,7 +1853,7 @@ export function SirahAdminStudents({
                       <label>
                         {action === "COMPLETE_MANUALLY"
                           ? "How staff verified the funds"
-                          : action === "REFUND" ||
+                          : action === "REFUND" || action === "REDUCE_FEE" ||
                         (action === "APPROVE" &&
                           (selected.enrolmentState === "CANCELLED" || canRecoverSirahManualPayment(selected)))
                           ? "Reason / review note"
@@ -1853,6 +1863,7 @@ export function SirahAdminStudents({
                           maxLength={1500}
                           required={
                             action === "REFUND" ||
+                            action === "REDUCE_FEE" ||
                             action === "COMPLETE_MANUALLY" ||
                             (action === "APPROVE" &&
                               (selected.enrolmentState === "CANCELLED" || canRecoverSirahManualPayment(selected)))
@@ -1913,7 +1924,7 @@ export function SirahAdminStudents({
             )}
 
             <div className={`ga-admin-modal-section ${styles.records}`}>
-              <AdminLedger key={selected.id} id={selected.id} canEdit={canManageEnrolments} canRemovePayment={canManageRecords} onPaymentRemoved={() => {
+              <AdminLedger key={`${selected.id}-${selected.revision}`} id={selected.id} canEdit={canManageEnrolments} canRemovePayment={canManageRecords} onPaymentRemoved={() => {
                 const { id, reference } = selected;
                 setReload((current) => current + 1);
                 void readSnapshot(new URLSearchParams({ q: reference }).toString()).then((detail) => {

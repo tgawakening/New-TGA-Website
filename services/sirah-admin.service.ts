@@ -20,6 +20,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import {
   SIRAH_SLUG,
+  SIRAH_MONTHS,
   SIRAH_TITLE,
   decimalToMinor,
   formatSirahMoney,
@@ -55,6 +56,7 @@ import {
   verifySirahPaypal,
   confirmSirahGatewayUnsettled,
 } from "./sirah-online.service";
+import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
 /** Payment-ledger kinds that move money: a verified payment received (first or
@@ -723,6 +725,33 @@ export async function actOnSirahOrder(
     include: { events: { where: { kind: { in: ["FIRST", "RENEWAL"] } } } },
   });
   if (!order) throw new SirahError("Registration not found.", 404);
+  if (input.action === "REDUCE_FEE") {
+    let amount: number;
+    try { amount = decimalToMinor(input.verifiedAmount || "", order.currency); }
+    catch { throw new SirahError("Enter a valid reduced fee in the registration currency."); }
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount >= order.amountMinor)
+      throw new SirahError("The agreed fee must be greater than zero and lower than the current fee.");
+    const reason = input.note?.trim();
+    if (!reason) throw new SirahError("A reason for the reduction is required.");
+    const total = order.plan === "MONTHLY" ? amount * SIRAH_MONTHS : amount;
+    if (!Number.isSafeInteger(total) || total > 2147483647) throw new SirahError("The fee is too large.");
+    return serializable(async (tx) => {
+      await lockLedgerOrder(tx, order.id);
+      await assertLedgerUnlocked(tx, order.id);
+      const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, include: {
+        paymentPlan: true, ledgerPayments: { select: { id: true }, take: 1 },
+        settlements: { where: { status: "PENDING" }, select: { id: true }, take: 1 },
+        events: { where: { kind: { in: ["FIRST", "RENEWAL"] } }, select: { id: true }, take: 1 },
+      } });
+      if (current.revision !== input.revision) throw new SirahError("Another admin or student changed this record. Reload first.", 409);
+      if (current.enrolmentState !== "PENDING" || current.cancelledAt || current.archivedAt || current.paidCount || current.paidMinor || current.events.length || current.ledgerPayments.length || current.paymentPlan || current.settlements.length || current.providerOrderId || current.providerSubscriptionId || !["UNPAID", "AWAITING_REVIEW", "REJECTED", "FAILED"].includes(current.paymentState) || !(["BANK_TRANSFER", "JAZZCASH"].includes(current.method || "") || canRecoverSirahManualPayment(current)))
+        throw new SirahError("Only an unpaid pending manual registration without ledger payments, a payment plan or an open payment link can be reduced. Reconcile existing records first.", 409);
+      if (amount >= current.amountMinor) throw new SirahError("The agreed fee must be lower than the current fee.");
+      await tx.sirahOrder.update({ where: { id: current.id }, data: { amountMinor: amount, totalMinor: total, ledgerFeeMinor: total, ledgerFeeCurrency: current.currency, revision: { increment: 1 } } });
+      await auditSirah(tx, current.id, actor, "AGREED_FEE_REDUCED", { oldAmountMinor: current.amountMinor, newAmountMinor: amount, oldTotalMinor: current.totalMinor, newTotalMinor: total, currency: current.currency, reason });
+      return { reduced: true };
+    });
+  }
   if (input.action === "RETRY_NOTIFICATIONS") {
     await prisma.$transaction(async (tx) => {
       await auditSirah(tx, order.id, actor, "NOTIFICATIONS_RETRY", {});
@@ -790,10 +819,14 @@ export async function actOnSirahOrder(
       typeof detail?.transactionReference === "string"
         ? detail.transactionReference.trim()
         : "";
+    const reduction = await prisma.sirahAudit.findFirst({ where: { orderId: order.id, action: "AGREED_FEE_REDUCED" }, select: { id: true } });
+    if (reduction && !input.transactionReference?.trim() && !submittedReference)
+      throw new SirahError("Enter the actual transfer transaction reference to approve a reduced fee.");
     const reference =
       input.transactionReference?.trim() ||
       submittedReference ||
       `TGA-REVIEW-${order.id}-${input.revision}`;
+    if (reduction && /^TGA-REVIEW-/i.test(reference)) throw new SirahError("Enter the actual transfer transaction reference, not an internal review reference.");
     const source = input.transactionReference?.trim()
       ? "admin-entered transfer reference"
       : submittedReference
@@ -805,7 +838,7 @@ export async function actOnSirahOrder(
       : order.amountMinor;
     const eventId = manualPaymentEventId(method, reference);
     await assertManualReferenceUnused(eventId, reference, order.id, amount, currency, source === "admin-entered transfer reference");
-    return confirmSirahPayment({
+    const payment = {
       orderId: order.id,
       eventId,
       provider: method as "BANK_TRANSFER" | "JAZZCASH",
@@ -819,7 +852,24 @@ export async function actOnSirahOrder(
         order.enrolmentState === "CANCELLED" &&
         !!input.note &&
         !!input.verifiedTransfer,
+    };
+    if (!reduction) return confirmSirahPayment(payment);
+    const result = await serializable(async (tx) => {
+      await lockLedgerOrder(tx, order.id);
+      await assertLedgerUnlocked(tx, order.id);
+      const ledgerOrder = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, include: { paymentPlan: true } });
+      if (ledgerOrder.ledgerFeeMinor !== ledgerOrder.totalMinor || ledgerOrder.ledgerFeeCurrency !== ledgerOrder.currency || ledgerOrder.paymentPlan)
+        throw new SirahError("The ledger fee or payment plan changed after the reduction. Reconcile the registration before approving.", 409);
+      const existingLedger = await tx.sirahLedgerPayment.count({ where: { orderId: order.id } });
+      if (existingLedger) throw new SirahError("This registration already has ledger payments. Reconcile them before approving to avoid recording a duplicate.", 409);
+      const confirmed = await confirmSirahPaymentInTransaction(tx, payment);
+      if (!confirmed.duplicate) await tx.sirahLedgerPayment.create({ data: {
+        orderId: order.id, amountMinor: amount, currency, method: method === "BANK_TRANSFER" ? "BANK" : method, receivedAt: new Date(),
+        note: `Verified transfer reference: ${reference}`, createdBy: actor,
+      } });
+      return confirmed;
     });
+    return afterSirahPaymentConfirmed(order.id, result);
   }
   if (order.revision !== input.revision)
     throw new SirahError(
