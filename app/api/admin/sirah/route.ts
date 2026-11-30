@@ -74,6 +74,8 @@ export async function POST(request: Request) {
     )
       throw new SirahError("Only the Super Admin or a Manager can complete a payment manually or reduce a fee.", 403);
     const isSuperAdmin = requireAdminAccess(request) === null;
+    if (parsed.data.action === "CLEAR_REDUCED_FEE" && !isSuperAdmin)
+      throw new SirahError("Only the Super Admin can clear a reduced agreed fee.", 403);
     // Refunds remain restricted to the main administrator.
     if (REFUND_ACTIONS.has(parsed.data.action) && !isSuperAdmin)
       throw new SirahError("Refunds require the main administrator.", 403);

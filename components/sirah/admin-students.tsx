@@ -38,6 +38,7 @@ const enrolmentStates = ["PENDING", "ACTIVE", "CANCELLED", "COMPLETED"];
 const actionLabels = {
   APPROVE: "Approve / complete payment",
   REDUCE_FEE: "Set reduced agreed fee",
+  CLEAR_REDUCED_FEE: "Clear reduced agreed fee",
   COMPLETE_MANUALLY: "Complete payment manually",
   PENDING: "Set pending",
   REJECT: "Reject",
@@ -83,6 +84,7 @@ function purgeLabel(purgeAt: Date | string) {
 const actionResults: Record<Action, string> = {
   APPROVE: "Payment completed. Course enrolment is active.",
   REDUCE_FEE: "Reduced fee saved. Approve the verified payment to activate access.",
+  CLEAR_REDUCED_FEE: "Reduced fee cleared and the previous registration fee restored.",
   COMPLETE_MANUALLY:
     "Manual payment recorded and the online checkout closed. Course enrolment is active.",
   PENDING:
@@ -115,6 +117,7 @@ function availableActions(student: Student): Action[] {
   )
     actions.push("COMPLETE_MANUALLY");
   if (student.enrolmentState === "PENDING" && !student.cancelledAt && !student.paidCount && !student.paidMinor && (review || canRecoverSirahManualPayment(student))) actions.push("REDUCE_FEE");
+  if (student.hasReducedAgreedFee && !student.archivedAt) actions.push("CLEAR_REDUCED_FEE");
   if (review) actions.push("REJECT");
   if (
     manual &&
@@ -285,7 +288,7 @@ export function SirahAdminStudents({
   // super-admin only (readOnly === false only for the env super-admin).
   const actions =
     selected && canManageEnrolments
-      ? availableActions(selected).filter((entry) => (entry !== "REFUND" || !readOnly) && (entry !== "REDUCE_FEE" || canExcludeRecords))
+      ? availableActions(selected).filter((entry) => (entry !== "REFUND" || !readOnly) && (entry !== "REDUCE_FEE" || canExcludeRecords) && (entry !== "CLEAR_REDUCED_FEE" || canManageRecords))
       : [];
   const [action, setAction] = useState<Action | "">("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -544,11 +547,11 @@ export function SirahAdminStudents({
         ? `Issue a refund of ${field("currency")} ${field("verifiedAmount")} for ${student.user.fullName}?`
         : `${actionLabels[action]} for ${student.user.fullName}?`;
     if (
-      ["CANCEL", "REFUND"].includes(action) &&
+      ["CANCEL", "REFUND", "CLEAR_REDUCED_FEE"].includes(action) &&
       !(await confirmDialog({
-        title: action === "REFUND" ? "Issue this refund?" : "Cancel this enrolment?",
+        title: action === "REFUND" ? "Issue this refund?" : action === "CLEAR_REDUCED_FEE" ? "Clear the reduced agreed fee?" : "Cancel this enrolment?",
         message: confirmation,
-        confirmLabel: action === "REFUND" ? "Issue refund" : "Cancel enrolment",
+        confirmLabel: action === "REFUND" ? "Issue refund" : action === "CLEAR_REDUCED_FEE" ? "Clear reduced fee" : "Cancel enrolment",
         cancelLabel: "Go back",
         tone: "danger",
       }))
@@ -1655,6 +1658,9 @@ export function SirahAdminStudents({
                     className={styles.form}
                   >
                     <legend className="sr-only">{actionLabels[action]}</legend>
+                    {action === "CLEAR_REDUCED_FEE" && (
+                      <p>This restores the registration fee from before the reduction. Existing ledger fees, payment plans and recorded payments remain in place.</p>
+                    )}
                     {action === "REDUCE_FEE" && (
                       <>
                         <p>Current {selected.plan === "MONTHLY" ? "monthly" : "course"} fee: {formatSirahMoney(selected.amountMinor, selected.currency)}. {selected.plan === "MONTHLY" ? "The ledger course fee will be 12 times the reduced monthly fee." : "The ledger course fee will match the reduced fee."} Payment approval is a separate step.</p>
@@ -1853,17 +1859,18 @@ export function SirahAdminStudents({
                       <label>
                         {action === "COMPLETE_MANUALLY"
                           ? "How staff verified the funds"
-                          : action === "REFUND" || action === "REDUCE_FEE" ||
+                          : action === "REFUND" || action === "REDUCE_FEE" || action === "CLEAR_REDUCED_FEE" ||
                         (action === "APPROVE" &&
                           (selected.enrolmentState === "CANCELLED" || canRecoverSirahManualPayment(selected)))
                           ? "Reason / review note"
                           : "Review note (optional)"}
                         <textarea
                           name="note"
-                          maxLength={1500}
+                          maxLength={action === "CLEAR_REDUCED_FEE" ? 500 : 1500}
                           required={
                             action === "REFUND" ||
                             action === "REDUCE_FEE" ||
+                            action === "CLEAR_REDUCED_FEE" ||
                             action === "COMPLETE_MANUALLY" ||
                             (action === "APPROVE" &&
                               (selected.enrolmentState === "CANCELLED" || canRecoverSirahManualPayment(selected)))

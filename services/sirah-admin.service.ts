@@ -56,6 +56,8 @@ import {
   verifySirahPaypal,
   confirmSirahGatewayUnsettled,
 } from "./sirah-online.service";
+import { activeFeeReduction } from "@/lib/sirah/agreed-fee";
+import { clearAgreedFee, FEE_CHANGE_ACTIONS, getActiveFeeReduction } from "./sirah-agreed-fee.service";
 import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
@@ -271,14 +273,15 @@ export async function listSirahAdmin(search: URLSearchParams) {
     }),
   ]);
   const ids = rows.map(row => row.id);
-  const [ledgerOrders, planOrders, receiptUploads, keptArchives] = ids.length ? await Promise.all([
+  const [ledgerOrders, planOrders, receiptUploads, keptArchives, feeChanges] = ids.length ? await Promise.all([
     prisma.sirahLedgerPayment.findMany({ where: { orderId: { in: ids } }, select: { orderId: true }, distinct: ["orderId"] }),
     prisma.sirahPaymentPlan.findMany({ where: { orderId: { in: ids } }, select: { orderId: true } }),
     // Receipts staff attached on the student's behalf (audit trail, not a column).
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: ADMIN_RECEIPT_UPLOADED }, select: { actor: true, detail: true, createdAt: true } }),
     // Kept archives (never purged).
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: ARCHIVED_RETAINED }, select: { orderId: true }, distinct: ["orderId"] }),
-  ]) : [[], [], [], []];
+    prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: { in: FEE_CHANGE_ACTIONS } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { orderId: true, action: true, detail: true } }),
+  ]) : [[], [], [], [], []];
   const keptIds = new Set(keptArchives.map(entry => entry.orderId));
   const ledgerIds = new Set(ledgerOrders.map(entry => entry.orderId));
   const planIds = new Set(planOrders.map(entry => entry.orderId));
@@ -305,6 +308,7 @@ export async function listSirahAdmin(search: URLSearchParams) {
         ...row,
         receipts: row.receipts.map(receipt => ({ ...receipt, adminUpload: adminUploads.get(receipt.id) ?? null })),
         hasMonthlyPlan: planIds.has(row.id),
+        hasReducedAgreedFee: !!activeFeeReduction(feeChanges.filter(entry => entry.orderId === row.id)),
         deleteRefusal,
         // Archived and kept: never purged.
         archiveKept: !!row.archivedAt && keptIds.has(row.id),
@@ -725,6 +729,12 @@ export async function actOnSirahOrder(
     include: { events: { where: { kind: { in: ["FIRST", "RENEWAL"] } } } },
   });
   if (!order) throw new SirahError("Registration not found.", 404);
+  if (input.action === "CLEAR_REDUCED_FEE") {
+    return serializable(async (tx) => {
+      await lockLedgerOrder(tx, order.id);
+      return clearAgreedFee(tx, order.id, input.revision, actor, input.note || "");
+    });
+  }
   if (input.action === "REDUCE_FEE") {
     let amount: number;
     try { amount = decimalToMinor(input.verifiedAmount || "", order.currency); }
@@ -819,7 +829,7 @@ export async function actOnSirahOrder(
       typeof detail?.transactionReference === "string"
         ? detail.transactionReference.trim()
         : "";
-    const reduction = await prisma.sirahAudit.findFirst({ where: { orderId: order.id, action: "AGREED_FEE_REDUCED" }, select: { id: true } });
+    const reduction = await getActiveFeeReduction(prisma, order.id);
     if (reduction && !input.transactionReference?.trim() && !submittedReference)
       throw new SirahError("Enter the actual transfer transaction reference to approve a reduced fee.");
     const reference =

@@ -81,6 +81,7 @@ export const sirahAdminActionSchema = z
     action: z.enum([
       "APPROVE",
       "REDUCE_FEE",
+      "CLEAR_REDUCED_FEE",
       "PENDING",
       "REJECT",
       "CANCEL",
@@ -124,12 +125,14 @@ export const sirahAdminActionSchema = z
       });
     if (v.action === "REDUCE_FEE" && !v.verifiedAmount)
       ctx.addIssue({ code: "custom", path: ["verifiedAmount"], message: "Enter the reduced fee." });
-    if (["REFUND", "REDUCE_FEE"].includes(v.action) && !v.note)
+    if (["REFUND", "REDUCE_FEE", "CLEAR_REDUCED_FEE"].includes(v.action) && !v.note)
       ctx.addIssue({
         code: "custom",
         path: ["note"],
         message: "A reason is required.",
       });
+    if (v.action === "CLEAR_REDUCED_FEE" && v.note && v.note.length > 500)
+      ctx.addIssue({ code: "custom", path: ["note"], message: "Use at most 500 characters." });
     if (v.action === "COMPLETE_MANUALLY") {
       if (!v.manualMethod)
         ctx.addIssue({ code: "custom", path: ["manualMethod"], message: "Select the account that received the funds." });

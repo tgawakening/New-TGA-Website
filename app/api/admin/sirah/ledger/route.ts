@@ -3,6 +3,7 @@ import { decimalToMinor } from "@/lib/sirah/catalog";
 import { checkSirahOrigin, privateJson, sirahAdmin, sirahExclusionActor, sirahReadAccess, sirahResponseError } from "@/lib/sirah/http";
 import { serializable } from "@/services/sirah-confirmation.service";
 import { assertLedgerUnlocked, lockLedgerOrder } from "@/services/sirah-settlement.service";
+import { getActiveFeeReduction } from "@/services/sirah-agreed-fee.service";
 import { auditSirah, SirahError } from "@/services/sirah-registration.service";
 import { freezePeriods, planSnapshot, savePaymentPlan } from "@/services/sirah-payment-plan.service";
 
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
         if (await tx.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } })) throw new SirahError("This registration has a monthly plan. Edit its plan instead.", 409);
         const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, select: { currency: true, totalMinor: true } });
         if (current.currency !== order.currency) throw new SirahError("Registration currency changed. Try again.", 409);
-        const reduced = await tx.sirahAudit.findFirst({ where: { orderId: order.id, action: "AGREED_FEE_REDUCED" }, select: { id: true } });
+        const reduced = await getActiveFeeReduction(tx, order.id);
         if (reduced && amount !== current.totalMinor) throw new SirahError("The ledger course fee must match the reduced registration total.", 409);
         await tx.sirahOrder.update({ where: { id: order.id }, data: { ledgerFeeMinor: amount, ledgerFeeCurrency: order.currency } });
       });
