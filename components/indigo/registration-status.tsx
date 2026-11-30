@@ -5,7 +5,12 @@ import { createContext, useContext, type ReactNode } from "react";
  * server by IndigoRoot). Open by default, so a component rendered outside the
  * provider keeps today's behaviour. */
 const RegistrationClosedContext = createContext(false);
-export const RegistrationClosedProvider = RegistrationClosedContext.Provider;
+/** A function component, not `Context.Provider`: a server component (IndigoRoot)
+ * renders it, and React cannot render a context object passed across the
+ * server/client boundary (React error #306). */
+export function RegistrationClosedProvider({ value, children }: { value: boolean; children: ReactNode }) {
+  return <RegistrationClosedContext value={value}>{children}</RegistrationClosedContext>;
+}
 export const useRegistrationClosed = () => useContext(RegistrationClosedContext);
 
 /** Renders `children` (a signup call to action) only while registration is
