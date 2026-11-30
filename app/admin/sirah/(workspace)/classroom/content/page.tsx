@@ -168,7 +168,6 @@ export default async function LmsContentAdminPage({
         </div>
         <div className={styles.introActions}>
           {canEditExisting && <Link href="/admin/sirah/classroom/tasks" className={styles.secondary}>Class tasks</Link>}
-          {canEditExisting && <Link href="/seerah/classroom/teaching/notes" className={styles.secondary}>Review student notes</Link>}
           <a href="#new-resource" className={styles.primary}>
             Add resource
           </a>
