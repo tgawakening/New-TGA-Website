@@ -888,6 +888,34 @@ a.mat:hover .go {
 }
 
 /* ---------- Chronicle ---------- */
+.chronicleTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.5rem 0;
+}
+
+.chronicleTabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.chronicleTabs a[aria-current="page"] {
+  background: var(--ink, #252341);
+  color: white;
+  border-color: transparent;
+}
+
+.chronicleTabs a:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
 .chapters {
   display: flex;
   flex-direction: column;

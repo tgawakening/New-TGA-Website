@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function SirahClassroomPage() {
+export default async function SirahClassroomPage({ searchParams }: { searchParams?: Promise<{ tab?: string }> } = {}) {
   const { user, allowed } = await getSirahStudentAccess();
   if (!user) redirect("/login");
   if (!allowed) redirect("/dashboard");
@@ -45,6 +45,7 @@ export default async function SirahClassroomPage() {
   return (
     <ClassroomOverview
       base="/seerah/classroom"
+      chronicleTab={(await searchParams)?.tab}
       data={data}
       completedIds={completedIds}
       timezone={(await viewerTimeZone()) ?? user.studentProfile?.timezone}

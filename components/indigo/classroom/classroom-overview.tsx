@@ -27,8 +27,10 @@ export function ClassroomOverview({
   externalRecordings = [],
   standaloneRecordings = [],
   tasks = [],
+  chronicleTab,
 }: {
   base: string;
+  chronicleTab?: string;
   data: Data;
   completedIds: Set<string>;
   timezone: string | null | undefined;
@@ -202,7 +204,7 @@ export function ClassroomOverview({
             Every session, week by week. Open one for its notes, materials and recording. Times are your time ({clock.zoneName}).{" "}
             <Link href={`${base}/schedule`}>Full schedule and recordings</Link>
           </p>
-          <Chronicle base={base} sessions={liveSessions} lessons={lessons} completedIds={completedIds}
+          <Chronicle base={base} tab={chronicleTab} sessions={liveSessions} lessons={lessons} completedIds={completedIds}
             nextSessionId={live?.next?.id} nextLessonId={next?.id} now={now} clock={clock}
             recordings={recordings} externalRecordings={externalRecordings} standaloneRecordings={standaloneRecordings}
             tasks={tasks} resources={phase5?.resources ?? []} />
