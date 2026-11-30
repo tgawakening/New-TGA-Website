@@ -2,8 +2,8 @@ export const UPLOAD_TYPES: Record<string, string> = {
   jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif",
   pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
-export type UploadPurpose = "registration" | "evidence" | "task" | "agreement" | "admin-registration" | "legacy-evidence" | "admin-evidence";
-export const UPLOAD_MAX_BYTES: Record<UploadPurpose, number> = { registration: 4 * 1024 * 1024, evidence: 4 * 1024 * 1024, task: 25 * 1024 * 1024, agreement: 5 * 1024 * 1024, "admin-registration": 4 * 1024 * 1024, "legacy-evidence": 4 * 1024 * 1024, "admin-evidence": 5 * 1024 * 1024 };
+export type UploadPurpose = "note" | "registration" | "evidence" | "task" | "agreement" | "admin-registration" | "legacy-evidence" | "admin-evidence";
+export const UPLOAD_MAX_BYTES: Record<UploadPurpose, number> = { note: 25 * 1024 * 1024, registration: 4 * 1024 * 1024, evidence: 4 * 1024 * 1024, task: 25 * 1024 * 1024, agreement: 5 * 1024 * 1024, "admin-registration": 4 * 1024 * 1024, "legacy-evidence": 4 * 1024 * 1024, "admin-evidence": 5 * 1024 * 1024 };
 /** Staff-attached receipts (received by WhatsApp or email): images or PDF only. */
 export const ADMIN_EVIDENCE_TYPES = ["image/jpeg", "image/png", "application/pdf"];
 /** Audit action marking a receipt that staff attached on the student's behalf. */

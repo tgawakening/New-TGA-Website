@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
     const { purpose, scope, token } = await request.json() as { purpose: UploadPurpose; scope: string; token: string };
-    if (!(["registration", "evidence", "task", "agreement", "admin-registration", "legacy-evidence", "admin-evidence"] as string[]).includes(purpose) || typeof scope !== "string" || !/^[A-Za-z0-9_-]{1,191}$/.test(scope) || typeof token !== "string") throw new SirahError("Invalid upload request.");
+    if (!(["note", "registration", "evidence", "task", "agreement", "admin-registration", "legacy-evidence", "admin-evidence"] as string[]).includes(purpose) || typeof scope !== "string" || !/^[A-Za-z0-9_-]{1,191}$/.test(scope) || typeof token !== "string") throw new SirahError("Invalid upload request.");
     const owner = await directUploadOwner(request, purpose, scope);
     const file = await verifyDirectUpload(token, purpose, scope, owner);
     if (purpose === "registration" || purpose === "evidence" || purpose === "admin-registration" || purpose === "legacy-evidence") await validateSirahReceipt(await readDirectUpload(file.key), file.filename);

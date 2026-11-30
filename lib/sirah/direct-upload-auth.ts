@@ -5,6 +5,7 @@ import { studentTaskDetail } from "@/lib/lms/tasks";
 import { sirahExclusionActor, sirahUser } from "@/lib/sirah/http";
 import { ownedSirahOrder, SirahError } from "@/services/sirah-registration.service";
 import { prisma } from "@/lib/prisma";
+import { studentNoteTarget } from "@/lib/lms/student-notes";
 import type { UploadPurpose } from "./direct-upload-policy";
 export async function directUploadOwner(request: Request, purpose: UploadPurpose, scope: string) {
   let owner: string;
@@ -17,6 +18,10 @@ export async function directUploadOwner(request: Request, purpose: UploadPurpose
       const user = await sirahUser();
       const registration = await prisma.registration.findFirst({ where: { id: scope, userId: user.id }, select: { id: true } });
       if (!registration) throw new SirahError("Registration not found.", 404);
+      owner = user.id;
+    } else if (purpose === "note") {
+      const user = await getSessionIdentity(request);
+      if (!user || !await studentNoteTarget(user.id, scope)) throw new SirahError("This lesson is not available.", 403);
       owner = user.id;
     } else if (purpose === "task") {
       const user = await getSessionIdentity(request); if (!user || !await studentTaskDetail(user.id, scope)) throw new SirahError("This task is not available.", 403); owner = user.id;
