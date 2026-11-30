@@ -8,6 +8,7 @@ import { Experience } from "@/components/indigo/motion/experience";
 import { Wordmark } from "@/components/indigo/nav";
 import { SirahNotice } from "@/components/sirah/sirah-notice";
 import { getCurrentUser } from "@/lib/auth/session";
+import { isRegistrationClosed } from "@/lib/registration-status";
 import { DATABASE_UNAVAILABLE_MESSAGE, isDatabaseUnavailable } from "@/lib/db-errors";
 import { indigoFontVariables } from "@/lib/fonts";
 import "@/styles/indigo-motion.css";
@@ -47,6 +48,7 @@ export default async function LoginPage({
   if (user) redirect(teacherEntry ? "/seerah/classroom/teaching" : "/dashboard");
   const finishing = isUnfinishedRegistration(params.next);
   const passwordReset = params.reset === "1";
+  const registrationOpen = !isRegistrationClosed();
 
   return (
     <div className={`${s.page} ${s.solo} ${s.compact} ${indigoFontVariables}`} data-experience="">
@@ -85,12 +87,12 @@ export default async function LoginPage({
                 Your password has been changed. Sign in with the new one.
               </p>
             ) : null}
-            <IndigoLoginForm teacherEntry={teacherEntry} />
+            <IndigoLoginForm teacherEntry={teacherEntry} registrationOpen={registrationOpen} />
             <div className={s.links}>
               <Link href="/forgot-password">Forgot password?</Link>
-              {!teacherEntry && <><span>
+              {!teacherEntry && <>{registrationOpen && <span>
                 No account yet? <Link href="/seerah/register">Create your registration</Link>
-              </span>
+              </span>}
               {/* Teachers / hosts: sign in, then land in the teacher portal. */}
               <span>
                 Teaching a session? <Link href="/login?next=/seerah/classroom/teaching">Teacher portal sign in</Link>

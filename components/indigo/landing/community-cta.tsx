@@ -1,6 +1,7 @@
 import { Button } from "../button";
 import { Card } from "../card";
 import { Rosette } from "../ornaments";
+import { WhenRegistrationOpen } from "../registration-status";
 import s from "./landing.module.css";
 
 export function CommunityCta({ registerHref = "/seerah/register" }: { registerHref?: string }) {
@@ -19,9 +20,11 @@ export function CommunityCta({ registerHref = "/seerah/register" }: { registerHr
             <Button href="#courses" arrow>
               Explore courses
             </Button>
-            <Button href={registerHref} variant="ghost">
-              Start your journey
-            </Button>
+            <WhenRegistrationOpen>
+              <Button href={registerHref} variant="ghost">
+                Start your journey
+              </Button>
+            </WhenRegistrationOpen>
           </div>
         </Card>
       </div>

@@ -6,6 +6,7 @@ import { saveResidence, useResidenceSelection } from "@/lib/sirah/use-residence"
 import { Footer } from "../footer";
 import { Experience } from "../motion/experience";
 import { Nav } from "../nav";
+import { WhenRegistrationOpen } from "../registration-status";
 import { liveLinks, type SiteLinks } from "../site-links";
 import { SiteLinksProvider } from "../site-links-context";
 import { Eyebrow, SectionHeading } from "../section-heading";
@@ -312,9 +313,11 @@ export function SeerahPage({
         <Footer site={site} />
 
         {/* Phones: the register action stays in reach. */}
-        <div className={s.mobileBar}>
-          <RegisterButton placement="mobile-sticky" country={heroCountry} requireBillingCountry={needsCountryChoice} block />
-        </div>
+        <WhenRegistrationOpen>
+          <div className={s.mobileBar}>
+            <RegisterButton placement="mobile-sticky" country={heroCountry} requireBillingCountry={needsCountryChoice} block />
+          </div>
+        </WhenRegistrationOpen>
         <Experience />
       </div>
     </SiteLinksProvider>

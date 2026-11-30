@@ -2,6 +2,7 @@
 import Image from "next/image";
 import { Nav } from "../nav";
 import { Footer } from "../footer";
+import { WhenRegistrationOpen } from "../registration-status";
 import { liveLinks, type SiteLinks } from "../site-links";
 import { HomeMotion } from "./home-motion";
 import s from "./home-redesign.module.css";
@@ -56,7 +57,7 @@ export function LandingPage({ site = liveLinks }: { site?: SiteLinks }) {
 
         <section id="projects" className={s.community + " " + s.section}><div className={s.wrap + " " + s.communityLayout}><div className={s.communityImage} data-home-reveal><Image src="/images/mission/online-learning.webp" alt="Learning together online" fill sizes="(min-width: 900px) 45vw, 100vw" /></div><div data-home-reveal><p className={s.label}>04 / OUR COMMUNITY</p><h2>Learning is better <em>together.</em></h2><p>From live teaching and discussion to a global community of learners, TGA is a place to grow in knowledge and carry it forward together.</p><div className={s.communityStats}><div><strong>200+</strong><span>students</span></div><div><strong>10+</strong><span>countries</span></div><div><strong>15+</strong><span>courses</span></div></div><Link className={s.darkLink} href={site.about}>Get to know TGA</Link></div></div></section>
 
-        <section className={s.cta}><div className={s.wrap + " " + s.ctaInner} data-home-reveal><div><p className={s.label}>YOUR NEXT CHAPTER</p><h2>Let’s learn, grow<br /><em>and build together.</em></h2><p>Wherever you are in the world, there’s a place for you here.</p></div><Link className={s.primary} href={site.register}>Begin your journey</Link></div></section>
+        <section className={s.cta}><div className={s.wrap + " " + s.ctaInner} data-home-reveal><div><p className={s.label}>YOUR NEXT CHAPTER</p><h2>Let’s learn, grow<br /><em>and build together.</em></h2><p>Wherever you are in the world, there’s a place for you here.</p></div><WhenRegistrationOpen fallback={<Link className={s.primary} href={site.seerah}>Explore the course</Link>}><Link className={s.primary} href={site.register}>Begin your journey</Link></WhenRegistrationOpen></div></section>
       </main>
       <Footer site={site} />
       <HomeMotion />
