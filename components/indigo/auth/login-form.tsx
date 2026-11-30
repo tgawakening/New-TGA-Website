@@ -5,7 +5,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight } from "../ornaments";
 import s from "./login.module.css";
 
-export function IndigoLoginForm({ teacherEntry = false }: { teacherEntry?: boolean }) {
+export function IndigoLoginForm({
+  teacherEntry = false,
+  registrationOpen = true,
+}: {
+  teacherEntry?: boolean;
+  /** False while REGISTRATION_CLOSED is set: no "Create account" action. */
+  registrationOpen?: boolean;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
@@ -119,7 +126,7 @@ export function IndigoLoginForm({ teacherEntry = false }: { teacherEntry?: boole
           </>
         )}
       </button>
-      {!teacherEntry && <button
+      {!teacherEntry && registrationOpen && <button
         type="button"
         className={s.ghost}
         onClick={() => router.push("/seerah/register")}

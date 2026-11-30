@@ -2,6 +2,7 @@
 
 import { trackSeerah } from "@/components/seerah/analytics";
 import { Button } from "../button";
+import { useRegistrationClosed } from "../registration-status";
 import { useSiteLinks } from "../site-links-context";
 
 /** Same URL rule as PrimaryAction in components/seerah/seerah-page.tsx:
@@ -40,6 +41,14 @@ export function RegisterButton({
   requireBillingCountry?: boolean;
 }) {
   const site = useSiteLinks();
+  const closed = useRegistrationClosed();
+  // REGISTRATION_CLOSED: the action stays in place but leads nowhere.
+  if (closed)
+    return (
+      <Button variant="ghost" block={block} disabled>
+        Registration currently closed
+      </Button>
+    );
   return (
     <Button
       href={registerHref({ ...target, base: site.register })}

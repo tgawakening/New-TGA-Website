@@ -4,6 +4,7 @@ import { Card } from "../card";
 import { Footer } from "../footer";
 import { Experience } from "../motion/experience";
 import { Nav } from "../nav";
+import { WhenRegistrationOpen } from "../registration-status";
 import { liveLinks, type SiteLinks } from "../site-links";
 import { Eyebrow } from "../section-heading";
 import { difference, invitation, whyWeExist } from "./content";
@@ -70,9 +71,11 @@ export function AboutPage({ site = liveLinks }: { site?: SiteLinks }) {
                 <Button href={`${site.home}#courses`} arrow>
                   Explore courses
                 </Button>
-                <Button href="/seerah/register" variant="ghost">
-                  Start your journey
-                </Button>
+                <WhenRegistrationOpen>
+                  <Button href="/seerah/register" variant="ghost">
+                    Start your journey
+                  </Button>
+                </WhenRegistrationOpen>
               </div>
               {/* The hero's sunrise, small: the page ends where it began. */}
               <span className={s.ctaSun} aria-hidden="true" />

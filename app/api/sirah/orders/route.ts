@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { getCurrentUser, attachSessionCookie } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import { isRegistrationClosed } from "@/lib/registration-status";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { sirahPaymentRegistrationSchema } from "@/lib/sirah/registration-payment";
 import { readSirahMultipart } from "@/lib/sirah/multipart";
@@ -30,6 +31,13 @@ export const runtime = "nodejs";
 export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
+    // REGISTRATION_CLOSED: no new bookings, even from a form left open in a
+    // tab. Paying an existing order uses the /orders/[id] routes, unaffected.
+    if (isRegistrationClosed())
+      throw new SirahError(
+        "Registration is currently closed. Please email admin@tgaawakening.com to ask about the next intake.",
+        403,
+      );
     // GENTLE: registration must tolerate many students from one shared IP
     // (schools, families). This is only a runaway-script guard — per IP, no
     // per-email limit (one registration per email is already enforced by a

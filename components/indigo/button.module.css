@@ -68,6 +68,21 @@
   color: var(--tealb);
 }
 
+/* An unavailable action (e.g. registration closed): visible, inert. */
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+  box-shadow: none;
+}
+
+.btn:disabled::after {
+  display: none;
+}
+
+.btn:disabled:active {
+  transform: none;
+}
+
 .block {
   display: flex;
   width: 100%;
