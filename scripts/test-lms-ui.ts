@@ -799,8 +799,11 @@ describe("student schedule", () => {
       { ...base, id: "visible", sessionId: past.id, title: "Class 01 recording", url: "https://example.test/recording", visibility: "PUBLISHED" },
       { ...base, id: "hidden", sessionId: null, title: "Hidden recording", url: "https://example.test/hidden", visibility: "HIDDEN" },
     );
-    const html = await render(ClassroomPage());
+    const upcoming = await render(ClassroomPage());
+    assert.doesNotMatch(upcoming, /Class 01 recording|Other cohort class/);
+    const html = await render(ClassroomPage({ searchParams: Promise.resolve({ tab: "past" }) }));
     for (const title of ["Orientation", "Class 01", "Class 02", "Class 01 recording"]) assert.ok(html.includes(title), title);
+    assert.ok(html.indexOf("Class 02") < html.indexOf("Class 01"), "past classes are newest first");
     assert.doesNotMatch(html, /Hidden recording|Other cohort class|Sessions appear here once the team publishes them|Your calendar/);
     assert.match(html, /No upcoming live session is scheduled/);
     assert.match(html, /recording available/i);

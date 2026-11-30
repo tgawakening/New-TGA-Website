@@ -53,19 +53,29 @@ const resourceItem = (resource: StudentResource): Item => ({
   description: `${resource.kind === "LINK" ? "Link" : "File"}${resource.sizeBytes === null ? "" : resource.sizeBytes >= 1024 ** 3 ? ` · ${(resource.sizeBytes / 1024 ** 3).toFixed(1)} GB` : resource.sizeBytes >= 1024 ** 2 ? ` · ${(resource.sizeBytes / 1024 ** 2).toFixed(1)} MB` : ` · ${Math.max(1, Math.round(resource.sizeBytes / 1024))} KB`}`,
 });
 
-export function Chronicle({ base, sessions, lessons, completedIds, nextSessionId, nextLessonId, now, clock, recordings, externalRecordings, standaloneRecordings, tasks, resources }: {
-  base: string; sessions: StudentSessionView[]; lessons: Lesson[]; completedIds: Set<string>; nextSessionId?: string; nextLessonId?: string; now: Date; clock: ClassroomClock;
+export function Chronicle({ base, tab, sessions, lessons, completedIds, nextSessionId, nextLessonId, now, clock, recordings, externalRecordings, standaloneRecordings, tasks, resources }: {
+  base: string; tab?: string; sessions: StudentSessionView[]; lessons: Lesson[]; completedIds: Set<string>; nextSessionId?: string; nextLessonId?: string; now: Date; clock: ClassroomClock;
   recordings: { sessionId: string; href: string }[]; externalRecordings: ExternalRecording[];
   standaloneRecordings: { id: string; title: string; description: string | null }[]; tasks: Task[]; resources: StudentResource[];
 }) {
   // These are separate source types with no shared identifier: don't guess that
   // a legacy lesson and an LMS session are the same class based on their title.
+  const selected = tab === "past" || tab === "tasks" ? tab : "live";
   const dated = [
     ...sessions.map((session) => ({ kind: "session" as const, date: session.startsAt, session })),
     ...lessons.map((lesson) => ({ kind: "lesson" as const, date: lesson.scheduledAt, lesson })),
-  ].sort((a, b) => a.date.getTime() - b.date.getTime());
-  if (!dated.length && !standaloneRecordings.length) return <p className={s.emptyLine}>Sessions appear here once the team publishes them.</p>;
-  return <ol className={s.curriculum}>
+  ].filter((entry) => {
+    const past = entry.kind === "session"
+      ? entry.session.phase === "past" || (entry.session.phase === "cancelled" && entry.session.endsAt <= now)
+      : lessonStatus(entry.lesson.scheduledAt, now) === "past";
+    return selected === "past" ? past : !past;
+  }).sort((a, b) => (selected === "past" ? -1 : 1) * (a.date.getTime() - b.date.getTime()));
+  return <>
+    <nav className={s.chronicleTabs} aria-label="Chronicle views">
+      {([["live", "Live & upcoming"], ["past", "Past & recordings"], ["tasks", "Tasks"]] as const).map(([value, label]) =>
+        <Link key={value} href={`${base}?tab=${value}#chronicle`} aria-current={selected === value ? "page" : undefined}>{label}</Link>)}
+    </nav>
+    {selected === "tasks" ? (tasks.length ? <Rows items={tasks.map(taskItem)} /> : <p className={s.emptyLine}>There are no tasks available yet.</p>) : !dated.length && !(selected === "past" && standaloneRecordings.length) ? <p className={s.emptyLine}>{selected === "live" ? "No live or upcoming sessions are scheduled." : "Past sessions and recordings will appear here."}</p> : <ol className={s.curriculum}>
     {dated.map((entry) => {
       if (entry.kind === "session") {
         const session = entry.session;
@@ -90,6 +100,6 @@ export function Chronicle({ base, sessions, lessons, completedIds, nextSessionId
       const items: Item[] = view.materials.filter((m) => m.url).map((m) => ({ key: `material:${m.id}`, icon: m.kind === "RECORDING" ? "recording" : m.kind === "SLIDES" ? "slides" : m.kind === "LINK" ? "link" : "file", title: m.title, href: m.url!, action: m.kind === "RECORDING" ? "View recording" : m.kind === "LINK" ? "Open link" : "View material", external: true }));
       return <ClassCard key={`lesson:${lesson.id}`} date={<time dateTime={lesson.scheduledAt.toISOString()}>{clock.shortDate.format(lesson.scheduledAt)}</time>} detail={`Week ${lesson.weekNumber}`} title={<Link href={`${base}/${lesson.id}`}>{lesson.title}</Link>} status={done ? "Completed" : status === "live" ? "Live now" : isNext ? "Up next" : STATUS_TEXT[status]} tone={done ? "done" : status === "live" || isNext ? "next" : "neutral"} current={isNext}>{!done && status === "past" && <p className={s.curriculumNote}>Not marked complete</p>}<Rows items={items} /></ClassCard>;
     })}
-    {standaloneRecordings.map((recording) => <ClassCard key={`standalone:${recording.id}`} date="Recording" detail="" title={recording.title} status="Recording available" tone="done"><Rows items={[{ key: `recording:${recording.id}`, icon: "recording", title: recording.title, href: `${base}/schedule#recordings`, action: "View recordings", description: recording.description ?? undefined }, ...tasks.filter((task) => task.externalRecordingId === recording.id).map(taskItem)]} /></ClassCard>)}
-  </ol>;
+    {selected === "past" && standaloneRecordings.map((recording) => <ClassCard key={`standalone:${recording.id}`} date="Recording" detail="" title={recording.title} status="Recording available" tone="done"><Rows items={[{ key: `recording:${recording.id}`, icon: "recording", title: recording.title, href: `${base}/schedule#recordings`, action: "View recordings", description: recording.description ?? undefined }, ...tasks.filter((task) => task.externalRecordingId === recording.id).map(taskItem)]} /></ClassCard>)}
+  </ol>}</>;
 }
