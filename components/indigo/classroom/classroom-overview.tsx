@@ -59,8 +59,8 @@ export function ClassroomOverview({
   const pinned = announcements.filter((a) => a.pinned);
   const earlier = announcements.filter((a) => !a.pinned);
   const liveSessions = live ? [...live.upcoming, ...live.past] : [];
-  const sessionIds = new Set(liveSessions.map((session) => session.id));
-  const otherResources = phase5?.resources.filter((resource) => !resource.sessionId || !sessionIds.has(resource.sessionId)) ?? [];
+  const recordingIds = new Set([...externalRecordings, ...standaloneRecordings].map((recording) => recording.id));
+  const otherResources = phase5?.resources.filter((resource) => !recordingIds.has(resource.id)) ?? [];
   const percent = progress.totalSessions ? Math.round((progress.completed / progress.totalSessions) * 100) : null;
   const weeksLeft = progress.currentWeek ? Math.max(0, progress.totalWeeks - progress.currentWeek) : progress.totalWeeks;
   const herePct =

@@ -72,17 +72,19 @@ function cleanBody(value: unknown) {
 
 /* ---------- Scope: a cohort, or one of its sessions ---------- */
 
-export type ResourceScope = { cohortId: string; sessionId?: never; parentRecordingId?: never } | { sessionId: string; cohortId?: never; parentRecordingId?: never } | { parentRecordingId: string; cohortId?: never; sessionId?: never };
+export type ResourceScope = { cohortId: string; sessionId?: never; parentRecordingId?: never } | { sessionId: string; cohortId?: string; parentRecordingId?: never } | { parentRecordingId: string; cohortId: string; sessionId?: never };
 
 async function checkScope(scope: ResourceScope) {
   if (scope.parentRecordingId) {
     const recording = await prisma.lmsResource.findFirst({ where: { id: scope.parentRecordingId, sessionId: null, cohortId: null, parentRecordingId: null, kind: "LINK", contentType: "video/x-external-recording" }, select: { id: true } });
     if (!recording) throw new LmsContentError("That recording no longer exists.");
-    return { cohortId: null, sessionId: null, parentRecordingId: recording.id };
+    const cohort = await prisma.sirahCohort.findUnique({ where: { batchCode: scope.cohortId }, select: { batchCode: true } });
+    if (!cohort) throw new LmsContentError("Choose a valid cohort for this recording resource.");
+    return { cohortId: cohort.batchCode, sessionId: null, parentRecordingId: recording.id };
   }
   if (scope.sessionId) {
     const session = await prisma.lmsSession.findUnique({ where: { id: scope.sessionId }, select: { id: true, cohortId: true } });
-    if (!session) throw new LmsContentError("That session no longer exists.");
+    if (!session || (scope.cohortId && session.cohortId !== scope.cohortId)) throw new LmsContentError("That session is not part of the selected cohort.");
     return { cohortId: null, sessionId: session.id, parentRecordingId: null };
   }
   if (!scope.cohortId) throw new LmsContentError("Choose a cohort or a session.");
@@ -93,10 +95,10 @@ async function checkScope(scope: ResourceScope) {
 
 /** The cohort a resource belongs to: its own, else its session's. */
 export async function resourceCohortId(resource: Pick<LmsResource, "cohortId" | "sessionId">) {
-  if (resource.cohortId) return resource.cohortId;
-  if (!resource.sessionId) return null;
+  if (!resource.sessionId) return resource.cohortId;
   const session = await prisma.lmsSession.findUnique({ where: { id: resource.sessionId }, select: { cohortId: true } });
-  return session?.cohortId ?? null;
+  if (!session || (resource.cohortId && resource.cohortId !== session.cohortId)) return null;
+  return session.cohortId;
 }
 
 /** A host may manage the resources of the sessions they are the assigned host of. */
@@ -169,6 +171,19 @@ export async function createFileResource(input: {
   });
 }
 
+/** Assign an older recording resource whose original form did not save a cohort. */
+export async function assignRecordingResourceCohort(id: string, cohortId: string) {
+  const cohort = await prisma.sirahCohort.findUnique({ where: { batchCode: cohortId }, select: { batchCode: true } });
+  const resource = await prisma.lmsResource.findUnique({ where: { id }, select: { parentRecordingId: true, cohortId: true, sessionId: true } });
+  if (!cohort || !resource?.parentRecordingId || resource.cohortId || resource.sessionId) throw new LmsContentError("This resource is no longer unassigned.");
+  const parent = await prisma.lmsResource.findFirst({ where: { id: resource.parentRecordingId, parentRecordingId: null, kind: "LINK", contentType: EXTERNAL_RECORDING_CONTENT_TYPE }, select: { cohortId: true, sessionId: true } });
+  if (!parent) throw new LmsContentError("The recording no longer exists.");
+  const parentCohort = await resourceCohortId(parent);
+  if (parentCohort && parentCohort !== cohortId) throw new LmsContentError("The recording belongs to a different cohort.");
+  const result = await prisma.lmsResource.updateMany({ where: { id, parentRecordingId: resource.parentRecordingId, cohortId: null, sessionId: null }, data: { cohortId } });
+  if (result.count !== 1) throw new LmsContentError("This resource changed; reload and try again.");
+}
+
 /** Publish or hide. publishedAt keeps the first publication time. Returns
  * whether this call made it PUBLISHED (the caller then notifies; the
  * notification keys make a re-publish a no-op anyway). */
@@ -215,7 +230,7 @@ export async function adminCohortContent(cohortId: string) {
   const sessionTitle = new Map(sessions.map((s) => [s.id, s.title]));
   const [resources, announcements, recordings] = await Promise.all([
     prisma.lmsResource.findMany({
-      where: { OR: [{ cohortId }, { parentRecordingId: { not: null } }, ...(sessions.length ? [{ sessionId: { in: sessions.map((s) => s.id) } }] : [])] },
+      where: { OR: [{ cohortId }, { parentRecordingId: { not: null }, cohortId: null, sessionId: null }, ...(sessions.length ? [{ sessionId: { in: sessions.map((s) => s.id) } }] : [])] },
       orderBy: { createdAt: "desc" },
     }),
     prisma.lmsAnnouncement.findMany({ where: { cohortId }, orderBy: { createdAt: "desc" } }),
@@ -245,6 +260,7 @@ export type StudentResource = {
   href: string;
   fileHref?: string | null;
   fileName?: string | null;
+  parentRecordingId?: string | null;
   sessionId: string | null;
   sessionTitle: string | null;
   publishedAt: Date | null;
@@ -261,19 +277,37 @@ export async function studentContent(userId: string, now = new Date()) {
   const cohortId = access.cohortId;
   const sessions = await prisma.lmsSession.findMany({ where: { cohortId }, select: { id: true, title: true } });
   const sessionTitle = new Map(sessions.map((s) => [s.id, s.title]));
+  const recordings = await prisma.lmsResource.findMany({
+    where: { parentRecordingId: null, kind: "LINK", contentType: EXTERNAL_RECORDING_CONTENT_TYPE, visibility: "PUBLISHED",
+      OR: [{ cohortId }, { cohortId: null, sessionId: null }, ...(sessions.length ? [{ sessionId: { in: sessions.map((s) => s.id) } }] : [])] },
+    select: { id: true, title: true, cohortId: true, sessionId: true },
+  });
+  const parents = new Map(recordings.map((recording) => [recording.id, recording]));
   const [resources, announcements] = await Promise.all([
     prisma.lmsResource.findMany({
-      where: {
-        visibility: "PUBLISHED",
-        OR: [{ cohortId }, ...(sessions.length ? [{ sessionId: { in: sessions.map((s) => s.id) } }] : [])],
-      },
+      where: { visibility: "PUBLISHED", OR: [{ cohortId },
+        ...(sessions.length ? [{ sessionId: { in: sessions.map((s) => s.id) } }] : []),
+        ...(recordings.length ? [{ parentRecordingId: { in: recordings.map((r) => r.id) } }] : [])] },
     }),
     prisma.lmsAnnouncement.findMany({ where: { cohortId, publishedAt: { not: null } } }),
   ]);
+  const scopeFor = (item: { cohortId: string | null; sessionId: string | null }) => {
+    if (!item.sessionId) return item.cohortId;
+    const belongs = sessions.some((session) => session.id === item.sessionId);
+    return belongs && (!item.cohortId || item.cohortId === cohortId) ? cohortId : null;
+  };
   return {
     allowed: true as const,
     resources: resources
-      .filter((r) => r.visibility === "PUBLISHED")
+      .filter((r) => {
+        if (r.visibility !== "PUBLISHED") return false;
+        if (!r.parentRecordingId) return scopeFor(r) === cohortId;
+        const parent = parents.get(r.parentRecordingId);
+        if (!parent) return false;
+        const ownScope = scopeFor(r), parentScope = scopeFor(parent);
+        if ((r.sessionId && !ownScope) || (parent.sessionId && !parentScope)) return false;
+        return (ownScope === cohortId || (!ownScope && parentScope === cohortId)) && (!parentScope || parentScope === cohortId);
+      })
       .sort(byPublishedNewest)
       .map(
         (r): StudentResource => ({
@@ -283,8 +317,9 @@ export async function studentContent(userId: string, now = new Date()) {
           // A link is shown as itself (https only, checked on save); a file
           // only ever as the enrolment-checked route.
           href: r.kind === "LINK" ? (r.url ?? "") : resourceFilePath(r.id),
-          fileHref: r.fileKey && r.url ? resourceFilePath(r.id) : null,
-          fileName: r.fileName,
+          fileHref: (r.fileKey || (r.kind === "FILE" && r.storageKey)) ? resourceFilePath(r.id) : null,
+          fileName: r.fileName ?? r.originalFilename,
+          parentRecordingId: r.parentRecordingId,
           sessionId: r.sessionId,
           sessionTitle: r.sessionId ? (sessionTitle.get(r.sessionId) ?? null) : null,
           publishedAt: r.publishedAt,
@@ -321,8 +356,11 @@ export async function resolveResourceFile(resourceId: string, userId: string | n
   const resource = await prisma.lmsResource.findUnique({ where: { id: resourceId } });
   if (!resource || resource.visibility !== "PUBLISHED" || !(resource.fileKey || (resource.kind === "FILE" && resource.storageKey))) return { kind: "missing" };
   if (resource.parentRecordingId) {
-    const recording = await prisma.lmsResource.findFirst({ where: { id: resource.parentRecordingId, sessionId: null, cohortId: null, parentRecordingId: null, kind: "LINK", contentType: "video/x-external-recording", visibility: "PUBLISHED" }, select: { id: true } });
+    const recording = await prisma.lmsResource.findFirst({ where: { id: resource.parentRecordingId, parentRecordingId: null, kind: "LINK", contentType: EXTERNAL_RECORDING_CONTENT_TYPE, visibility: "PUBLISHED" }, select: { cohortId: true, sessionId: true } });
     if (!recording) return { kind: "missing" };
+    const ownCohort = await resourceCohortId(resource);
+    const parentCohort = await resourceCohortId(recording);
+    if ((resource.sessionId && !ownCohort) || (recording.sessionId && !parentCohort) || (ownCohort ?? parentCohort) !== access.cohortId || (parentCohort && parentCohort !== access.cohortId)) return { kind: "missing" };
   } else if ((await resourceCohortId(resource)) !== access.cohortId) return { kind: "missing" };
   const expiresIn = isMedia(resource.contentType) && !resource.fileKey ? RECORDING_URL_SECONDS : DOCUMENT_URL_SECONDS;
   const url = resource.fileKey

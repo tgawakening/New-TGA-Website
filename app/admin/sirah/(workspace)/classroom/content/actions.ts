@@ -5,6 +5,7 @@ import { getCurrentAdmin } from "@/lib/auth/admin-session";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import {
+  assignRecordingResourceCohort,
   createAnnouncement,
   createResourceWithAttachment,
   deleteAnnouncement,
@@ -78,8 +79,8 @@ export async function requestResourceUpload(input: { kind: string; filename: str
 /** "cohort" = the whole cohort; otherwise a session id of that cohort. */
 function scopeFrom(form: FormData, cohort: string): ResourceScope {
   const target = text(form, "target");
-  if (target.startsWith("recording:")) return { parentRecordingId: safe(target.slice("recording:".length)) || "-" };
-  return target && target !== "cohort" ? { sessionId: safe(target) || "-" } : { cohortId: cohort };
+  if (target.startsWith("recording:")) return { parentRecordingId: safe(target.slice("recording:".length)) || "-", cohortId: cohort };
+  return target && target !== "cohort" ? { sessionId: safe(target) || "-", cohortId: cohort } : { cohortId: cohort };
 }
 
 export async function addResource(form: FormData) {
@@ -96,6 +97,17 @@ export async function addResource(form: FormData) {
   }
   if (error) back({ error, cohort, anchor: "new-resource" });
   done("Resource added. It stays hidden from students until you publish it.", cohort, "resources");
+}
+
+export async function assignResourceCohort(form: FormData) {
+  await requireEditor();
+  const cohort = text(form, "cohortId");
+  const id = text(form, "id");
+  let error = "";
+  try { await assignRecordingResourceCohort(id, cohort); }
+  catch (failure) { error = describe(failure); }
+  if (error) back({ error, cohort, anchor: "resources" });
+  done("Resource assigned to this cohort.", cohort, `resource-${id}`);
 }
 
 export async function changeResourceVisibility(form: FormData) {

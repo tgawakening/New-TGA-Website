@@ -101,12 +101,12 @@ describe("resources", () => {
     const unpaid = student("UnpaidRecordingStudent", { paid: false });
     const recording = { id: "recording", cohortId: null, sessionId: null, parentRecordingId: null, kind: "LINK", contentType: "video/x-external-recording", visibility: "PUBLISHED", title: "Recording", url: "https://example.test/video", createdAt: NOW };
     table("lmsResource").push(recording);
-    await assert.rejects(content.createLinkResource({ scope: { parentRecordingId: "missing" }, title: "Task", url: "https://example.test/task", uploadedBy: "admin" }), content.LmsContentError);
-    const link = await content.createLinkResource({ scope: { parentRecordingId: recording.id }, title: "Task", url: "https://example.test/task", uploadedBy: "admin" });
+    await assert.rejects(content.createLinkResource({ scope: { parentRecordingId: "missing", cohortId: OTHER }, title: "Task", url: "https://example.test/task", uploadedBy: "admin" }), content.LmsContentError);
+    const link = await content.createLinkResource({ scope: { parentRecordingId: recording.id, cohortId: OTHER }, title: "Task", url: "https://example.test/task", uploadedBy: "admin" });
     assert.equal(link.sessionId, null);
     assert.equal(link.parentRecordingId, recording.id);
     await content.setResourceVisibility(link.id, "PUBLISHED");
-    const file = await content.createFileResource({ scope: { parentRecordingId: recording.id }, title: "File", storageKey: "recording-task", contentType: "application/pdf", sizeBytes: 10, originalFilename: "task.pdf", uploadedBy: "admin" });
+    const file = await content.createFileResource({ scope: { parentRecordingId: recording.id, cohortId: OTHER }, title: "File", storageKey: "recording-task", contentType: "application/pdf", sizeBytes: 10, originalFilename: "task.pdf", uploadedBy: "admin" });
     await content.setResourceVisibility(file.id, "PUBLISHED");
     assert.equal((await external.studentStandaloneRecordings(enrolled, NOW))[0].resources.length, 2);
     assert.equal((await external.studentStandaloneRecordings(unpaid, NOW)).length, 0);

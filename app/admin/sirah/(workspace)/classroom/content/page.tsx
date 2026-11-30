@@ -12,6 +12,7 @@ import "@/app/seerah/classroom/tokens.css";
 import styles from "@/components/sirah/admin-classroom.module.css";
 import {
   addResource,
+  assignResourceCohort,
   changeAnnouncementPublished,
   changeResourceVisibility,
   removeAnnouncement,
@@ -89,13 +90,18 @@ function ResourceRows({ resources, cohortId, canDeleteRecording }: { resources: 
                 {resource.url ? `Link \u00b7 ${host(resource.url)}` : "File"}
                 {(resource.fileKey || resource.storageKey) && ` \u00b7 ${resource.fileName ?? resource.originalFilename ?? "file"}${(resource.fileSize ?? resource.sizeBytes) !== null ? ` \u00b7 ${fileSize(resource.fileSize ?? resource.sizeBytes)}` : ""}`}
                 {" · "}
-                {resource.recordingTitle ? `Recording: ${resource.recordingTitle}` : resource.sessionTitle ? `Session: ${resource.sessionTitle}` : "Whole cohort"}
+                {resource.recordingTitle ? `Recording: ${resource.recordingTitle}${!resource.cohortId && !resource.sessionId ? " (cohort not assigned)" : ""}` : resource.sessionTitle ? `Session: ${resource.sessionTitle}` : "Whole cohort"}
                 {" · "}
                 {published && resource.publishedAt ? `Published ${listDate.format(resource.publishedAt)}` : `Added ${listDate.format(resource.createdAt)}`} by{" "}
                 {resource.uploadedBy}
               </span>
             </span>
             <span className={styles.rowActions}>
+              {resource.parentRecordingId && !resource.cohortId && !resource.sessionId && <form action={assignResourceCohort}>
+                <input type="hidden" name="id" value={resource.id} />
+                <input type="hidden" name="cohortId" value={cohortId} />
+                <button type="submit" className={styles.secondarySmall}>Assign to {cohortId}</button>
+              </form>}
               {(resource.fileKey || (resource.kind === "FILE" && resource.storageKey)) && <a className={styles.secondarySmall} href={`/admin/sirah/classroom/content/files/${encodeURIComponent(resource.id)}`} target="_blank" rel="noopener noreferrer">Download file</a>}
               <form action={changeResourceVisibility}>
                 <input type="hidden" name="id" value={resource.id} />

@@ -141,6 +141,16 @@ export const presignDownload: FileSigner = async ({ key, contentType, filename, 
   );
 };
 
+/** Force a download for a legacy classroom document after entitlement checks. */
+export const presignDownloadAttachment: FileSigner = async ({ key, contentType, filename, expiresIn }) => {
+  const client = connection();
+  return getSignedUrl(client.client, new GetObjectCommand({ Bucket: client.bucket, Key: key,
+    ResponseContentType: contentType || undefined,
+    ResponseContentDisposition: contentDisposition(filename || key.split("/").pop() || "file", false),
+    ResponseCacheControl: "private, max-age=0, no-store",
+  }), { expiresIn });
+};
+
 /** The stored object's real size and type, or null if it is not there. */
 export async function headObject(key: string) {
   const client = connection();
