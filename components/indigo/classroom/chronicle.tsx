@@ -84,6 +84,7 @@ export function Chronicle({ base, tab, sessions, lessons, completedIds, nextSess
         const isNext = session.id === nextSessionId;
         const status = session.phase === "live" ? "Live now" : session.phase === "cancelled" ? "Cancelled" : isNext && session.phase === "upcoming" ? "Up next" : session.phase === "past" && (watch || external.length) ? "Recording available" : session.phase === "past" ? "Took place" : "Upcoming";
         const items: Item[] = [
+          { key: `notes:${session.id}`, icon: "file", title: "Your notes", href: `${base}/notes/s_${session.id}`, action: "Upload your notes" },
           ...(watch ? [{ key: `watch:${session.id}`, icon: "recording" as const, title: "Class recording", href: watch.href, action: "View recording" }] : []),
           ...external.map((r): Item => ({ key: `recording:${r.id}`, icon: "recording", title: r.title, href: r.url, action: "View recording", external: !r.internal })),
           ...resources.filter((r) => r.sessionId === session.id && !external.some((recording) => recording.id === r.id)).map(resourceItem),

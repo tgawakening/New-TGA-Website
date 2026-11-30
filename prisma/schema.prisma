@@ -110,6 +110,7 @@ model User {
   /// Prisma-side back-relation only: no column on User.
   lmsNotifications        LmsNotification[]
   taskSubmissions         LmsTaskSubmission[]
+  studentLessonNotes       StudentLessonNote[]
   messagingPrincipal      MessagingPrincipal?
 }
 
@@ -703,6 +704,7 @@ model SirahLesson {
   updatedAt     DateTime        @updatedAt @db.DateTime(3)
   materials     SirahMaterial[]
   progress      SirahLessonProgress[]
+  studentNotes  StudentLessonNote[]
 
   @@index([scheduledAt])
   @@index([weekNumber])
@@ -873,6 +875,7 @@ model LmsSession {
   cohort      SirahCohort         @relation(fields: [cohortId], references: [batchCode], onDelete: Restrict)
   zoomHost    ZoomHost            @relation(fields: [zoomHostId], references: [id], onDelete: Restrict)
   /// Prisma-side back-relations only: no column on LmsSession.
+  studentNotes StudentLessonNote[]
   joinIntents SessionJoinIntent[]
   attendanceIntervals AttendanceInterval[]
   attendance  Attendance[]
@@ -1419,4 +1422,31 @@ model MessageDelivery {
   notification         LmsNotification? @relation(fields: [notificationId], references: [id], onDelete: SetNull, map: "MessageDelivery_notification_fkey")
   @@unique([messageId, recipientPrincipalId], map: "MessageDelivery_message_recipient_key")
   @@index([state, lockedUntil], map: "MessageDelivery_queue_idx")
+}
+
+model StudentLessonNote {
+  id          String @id @default(cuid())
+  studentId   String
+  cohortId    String
+  lessonId    String?
+  sessionId   String?
+  storageKey  String @unique @db.VarChar(191)
+  filename    String @db.VarChar(255)
+  contentType String @db.VarChar(191)
+  sizeBytes   BigInt
+  text        String? @db.Text
+  reviewed    Boolean @default(false)
+  feedback    String? @db.Text
+  reviewedBy  String? @db.VarChar(320)
+  reviewedAt  DateTime? @db.DateTime(3)
+  createdAt   DateTime @default(now()) @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @db.DateTime(3)
+  student     User @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  lesson      SirahLesson? @relation(fields: [lessonId], references: [id], onDelete: Restrict)
+  session     LmsSession? @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  @@unique([studentId, cohortId, lessonId], map: "StudentLessonNote_student_cohort_lesson_key")
+  @@unique([studentId, cohortId, sessionId], map: "StudentLessonNote_student_cohort_session_key")
+  @@index([cohortId, reviewed, updatedAt], map: "StudentLessonNote_cohort_reviewed_idx")
+  @@index([lessonId], map: "StudentLessonNote_lesson_idx")
+  @@index([sessionId], map: "StudentLessonNote_session_idx")
 }

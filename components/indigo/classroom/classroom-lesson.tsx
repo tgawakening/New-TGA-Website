@@ -73,6 +73,7 @@ export function ClassroomLesson({
           completed={Boolean(completedAt)}
           returnTo={`${base}/${lesson.id}`}
         />
+        <p><Link href={`${base}/notes/l_${lesson.id}`}>Upload your notes</Link></p>
 
         <section className={s.section} aria-labelledby="recording">
           <SectionHead id="recording">Recording</SectionHead>
