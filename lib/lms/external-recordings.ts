@@ -85,8 +85,8 @@ export async function studentStandaloneRecordings(userId: string, now = new Date
   const access = await sirahStudentCohortAccess(userId, now);
   if (!access.allowed || !access.cohortId) return [];
   const recordings = await standaloneRecordings(true);
-  const resources = await prisma.lmsResource.findMany({ where: { parentRecordingId: { in: recordings.map((recording) => recording.id) }, visibility: "PUBLISHED" }, select: { id: true, title: true, kind: true, url: true, parentRecordingId: true }, orderBy: { createdAt: "desc" } });
-  return recordings.map((recording) => ({ ...recording, resources: resources.filter((resource) => resource.parentRecordingId === recording.id).map((resource) => ({ id: resource.id, title: resource.title, href: resource.kind === "FILE" ? `/api/sirah/lms/resources/${encodeURIComponent(resource.id)}` : resource.url ?? "" })).filter((resource) => resource.href) }));
+  const resources = await prisma.lmsResource.findMany({ where: { parentRecordingId: { in: recordings.map((recording) => recording.id) }, visibility: "PUBLISHED" }, select: { id: true, title: true, kind: true, url: true, parentRecordingId: true, fileKey: true, fileName: true }, orderBy: { createdAt: "desc" } });
+  return recordings.map((recording) => ({ ...recording, resources: resources.filter((resource) => resource.parentRecordingId === recording.id).flatMap((resource) => [{ id: resource.id, title: resource.title, href: resource.kind === "FILE" ? `/api/sirah/lms/resources/${encodeURIComponent(resource.id)}` : resource.url ?? "" }, ...(resource.kind === "LINK" && resource.fileKey ? [{ id: `${resource.id}-file`, title: resource.fileName || `${resource.title} file`, href: `/api/sirah/lms/resources/${encodeURIComponent(resource.id)}` }] : [])]).filter((resource) => resource.href) }));
 }
 
 export async function saveStandaloneRecording(input: { id?: string; title: string; source: RecordingSource; url: string; bunnyVideoId: string; description: string; published: boolean; actor: string }) {

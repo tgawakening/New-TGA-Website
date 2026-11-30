@@ -120,6 +120,22 @@ export async function createLinkResource(input: { scope: ResourceScope; title: u
   });
 }
 
+/** Create a hidden resource with an optional private direct-upload attachment. */
+export async function createResourceWithAttachment(input: { scope: ResourceScope; title: unknown; url: unknown; file: { key: string; filename: string; type: string; size: number } | null; uploadedBy: string }) {
+  const title = cleanTitle(input.title);
+  const rawUrl = typeof input.url === "string" ? input.url.trim() : "";
+  const url = rawUrl ? cleanHttpsUrl(rawUrl) : null;
+  if (!url && !input.file) throw new LmsContentError("Enter a link or attach a file.");
+  const { cohortId, sessionId, parentRecordingId } = await checkScope(input.scope);
+  if (input.file && await prisma.lmsResource.findFirst({ where: { fileKey: input.file.key }, select: { id: true } })) throw new LmsContentError("That file is already attached.");
+  return prisma.lmsResource.create({ data: {
+    cohortId, sessionId, parentRecordingId, title, kind: url ? "LINK" : "FILE", url,
+    fileKey: input.file?.key ?? null, fileName: input.file?.filename ?? null,
+    fileSize: input.file ? BigInt(input.file.size) : null, fileContentType: input.file?.type ?? null,
+    visibility: "HIDDEN", publishedAt: null, uploadedBy: input.uploadedBy.slice(0, 320),
+  } });
+}
+
 /** Step two of an upload, after the server has read the stored object back. */
 export async function createFileResource(input: {
   scope: ResourceScope;
@@ -172,13 +188,13 @@ export const EXTERNAL_RECORDING_CONTENT_TYPE = "video/x-external-recording";
 /** Recording links may be deleted only by the Super Admin. The conditional
  * delete also protects against a concurrent change to the resource type. */
 export async function deleteResource(id: string, allowRecording = false) {
-  const resource = await prisma.lmsResource.findUnique({ where: { id }, select: { storageKey: true, contentType: true } });
+  const resource = await prisma.lmsResource.findUnique({ where: { id }, select: { storageKey: true, fileKey: true, contentType: true } });
   if (!resource) return null;
   if (!allowRecording && resource.contentType === EXTERNAL_RECORDING_CONTENT_TYPE)
     throw new LmsContentError("Only the super admin can delete a recording.");
   const result = await prisma.lmsResource.deleteMany({ where: { id, ...(allowRecording ? {} : { OR: [{ contentType: null }, { contentType: { not: EXTERNAL_RECORDING_CONTENT_TYPE } }] }) } });
   if (!result.count) throw new LmsContentError("That resource changed or can no longer be removed.");
-  return { storageKey: resource.storageKey };
+  return { storageKey: resource.storageKey, fileKey: resource.fileKey };
 }
 
 export async function getResource(id: string) {
@@ -227,6 +243,8 @@ export type StudentResource = {
   title: string;
   kind: "FILE" | "LINK";
   href: string;
+  fileHref?: string | null;
+  fileName?: string | null;
   sessionId: string | null;
   sessionTitle: string | null;
   publishedAt: Date | null;
@@ -265,11 +283,13 @@ export async function studentContent(userId: string, now = new Date()) {
           // A link is shown as itself (https only, checked on save); a file
           // only ever as the enrolment-checked route.
           href: r.kind === "LINK" ? (r.url ?? "") : resourceFilePath(r.id),
+          fileHref: r.fileKey && r.url ? resourceFilePath(r.id) : null,
+          fileName: r.fileName,
           sessionId: r.sessionId,
           sessionTitle: r.sessionId ? (sessionTitle.get(r.sessionId) ?? null) : null,
           publishedAt: r.publishedAt,
-          contentType: r.kind === "FILE" ? r.contentType : null,
-          sizeBytes: r.kind === "FILE" && r.sizeBytes !== null ? Number(r.sizeBytes) : null,
+          contentType: r.fileContentType ?? (r.kind === "FILE" ? r.contentType : null),
+          sizeBytes: r.fileSize != null ? Number(r.fileSize) : r.kind === "FILE" && r.sizeBytes !== null ? Number(r.sizeBytes) : null,
         }),
       )
       .filter((r) => r.href),
@@ -294,18 +314,20 @@ const isMedia = (contentType: string | null) => Boolean(contentType && /^(audio|
  * PUBLISHED file -> a short-lived presigned GET. Anything else never causes a
  * signature, and a missing or hidden resource looks the same as one in
  * another cohort. */
-export async function resolveResourceFile(resourceId: string, userId: string | null, sign: FileSigner, now = new Date()): Promise<ResourceFileAccess> {
+export async function resolveResourceFile(resourceId: string, userId: string | null, sign: FileSigner, now = new Date(), signAttachment: FileSigner = sign): Promise<ResourceFileAccess> {
   if (!userId) return { kind: "login" };
   const access = await sirahStudentCohortAccess(userId, now);
   if (!access.allowed || !access.cohortId) return { kind: "denied" };
   const resource = await prisma.lmsResource.findUnique({ where: { id: resourceId } });
-  if (!resource || resource.kind !== "FILE" || resource.visibility !== "PUBLISHED" || !resource.storageKey) return { kind: "missing" };
+  if (!resource || resource.visibility !== "PUBLISHED" || !(resource.fileKey || (resource.kind === "FILE" && resource.storageKey))) return { kind: "missing" };
   if (resource.parentRecordingId) {
     const recording = await prisma.lmsResource.findFirst({ where: { id: resource.parentRecordingId, sessionId: null, cohortId: null, parentRecordingId: null, kind: "LINK", contentType: "video/x-external-recording", visibility: "PUBLISHED" }, select: { id: true } });
     if (!recording) return { kind: "missing" };
   } else if ((await resourceCohortId(resource)) !== access.cohortId) return { kind: "missing" };
-  const expiresIn = isMedia(resource.contentType) ? RECORDING_URL_SECONDS : DOCUMENT_URL_SECONDS;
-  const url = await sign({ key: resource.storageKey, contentType: resource.contentType, filename: resource.originalFilename, expiresIn });
+  const expiresIn = isMedia(resource.contentType) && !resource.fileKey ? RECORDING_URL_SECONDS : DOCUMENT_URL_SECONDS;
+  const url = resource.fileKey
+    ? await signAttachment({ key: resource.fileKey, contentType: resource.fileContentType, filename: resource.fileName, expiresIn })
+    : await sign({ key: resource.storageKey!, contentType: resource.contentType, filename: resource.originalFilename, expiresIn });
   return { kind: "redirect", url, expiresIn };
 }
 

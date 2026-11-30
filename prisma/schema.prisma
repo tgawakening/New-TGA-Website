@@ -995,8 +995,8 @@ enum LmsVisibility {
 /// (sessionId set; its cohort is the session's). Exactly one of the two is
 /// set, enforced by the service. FILE: the object lives in the private Spaces
 /// bucket under storageKey and reaches students only as a short-lived
-/// presigned GET from the enrolment-checked route; url stays null. LINK: url
-/// is the https link; storageKey stays null. Hidden until published.
+/// presigned GET from the enrolment-checked route. LINK: url is the https link.
+/// New resources may also include a private direct-upload file. Hidden until published.
 model LmsResource {
   id               String          @id @default(cuid())
   cohortId         String?
@@ -1009,6 +1009,10 @@ model LmsResource {
   contentType      String?         @db.VarChar(191)
   sizeBytes        BigInt?
   originalFilename String?         @db.VarChar(255)
+  fileKey          String?         @db.VarChar(191)
+  fileName         String?         @db.VarChar(191)
+  fileSize         BigInt?
+  fileContentType  String?         @db.VarChar(191)
   /// Bunny Stream video GUID for a protected recording (played via a server-signed embed); null for links and files.
   bunnyVideoId     String?         @db.VarChar(36)
   visibility       LmsVisibility   @default(HIDDEN)

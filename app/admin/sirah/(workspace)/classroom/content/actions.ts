@@ -6,7 +6,7 @@ import { getSessionIdentity } from "@/lib/auth/session";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import {
   createAnnouncement,
-  createLinkResource,
+  createResourceWithAttachment,
   deleteAnnouncement,
   deleteResource,
   LmsContentError,
@@ -17,7 +17,11 @@ import {
 } from "@/lib/lms/content";
 import { notifyAnnouncement, notifyResource } from "@/lib/lms/notifications";
 import { notifyLater } from "@/lib/lms/notify-later";
-import { confirmUploadedResource, removeStoredObject, resourceUploadTicket, type UploadTicket } from "@/lib/lms/resource-upload";
+import { removeStoredObject, resourceUploadTicket, type UploadTicket } from "@/lib/lms/resource-upload";
+
+import { verifyDirectUpload, deletePrivateAttachment } from "@/lib/sirah/direct-upload";
+import { resourceUploadOwner } from "@/lib/sirah/direct-upload-auth";
+import { SirahError } from "@/services/sirah-registration.service";
 
 const PAGE = "/admin/sirah/classroom/content";
 
@@ -57,7 +61,7 @@ function done(notice: string, cohort: string, anchor?: string): never {
 }
 
 function describe(error: unknown) {
-  if (error instanceof LmsContentError) return error.message;
+  if (error instanceof LmsContentError || error instanceof SirahError) return error.message;
   console.error("[lms-content] action failed", error instanceof Error ? error.name : "error");
   return "That could not be saved. Please try again.";
 }
@@ -84,15 +88,9 @@ export async function addResource(form: FormData) {
   const scope = scopeFrom(form, cohort);
   let error = "";
   try {
-    if (text(form, "storage") === "UPLOAD")
-      await confirmUploadedResource({
-        scope,
-        title: text(form, "title"),
-        objectKey: text(form, "objectKey"),
-        originalFilename: text(form, "originalFilename") || null,
-        uploadedBy: actor,
-      });
-    else await createLinkResource({ scope, title: text(form, "title"), url: text(form, "url"), uploadedBy: actor });
+    const token = text(form, "uploadToken");
+    const file = token ? await verifyDirectUpload(token, "resource", cohort, await resourceUploadOwner()) : null;
+    await createResourceWithAttachment({ scope, title: text(form, "title"), url: text(form, "url"), file, uploadedBy: actor });
   } catch (failure) {
     error = describe(failure);
   }
@@ -122,6 +120,7 @@ export async function removeResource(form: FormData) {
   const removed = await deleteResource(text(form, "id"), access.role === "SUPER_ADMIN");
   // The row is gone, so no student can reach the file; the object goes too.
   await removeStoredObject(removed?.storageKey);
+  if (removed?.fileKey) await deletePrivateAttachment(removed.fileKey).catch(() => {});
   done("Resource removed.", cohort, "resources");
 }
 

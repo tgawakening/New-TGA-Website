@@ -102,10 +102,11 @@ export default async function HostResourcesPage({
                       {resource.title}
                     </a>
                     <span className={styles.rowMeta}>
-                      {resource.kind === "FILE" ? `File · ${resource.originalFilename ?? "file"}` : `Link · ${host(resource.url)}`} · added by {resource.uploadedBy}
+                      {resource.kind === "FILE" ? `File · ${resource.fileName ?? resource.originalFilename ?? "file"}` : `Link · ${host(resource.url)}`} · added by {resource.uploadedBy}
                     </span>
                   </span>
                   <span className={styles.rowActions}>
+                    {resource.fileKey && resource.url && <a className={styles.secondarySmall} href={`/seerah/classroom/teaching/files/${encodeURIComponent(resource.id)}`} target="_blank" rel="noopener noreferrer">View file</a>}
                     <form action={changeHostResourceVisibility}>
                       <input type="hidden" name="sessionId" value={session.id} />
                       <input type="hidden" name="id" value={resource.id} />

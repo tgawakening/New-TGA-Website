@@ -86,7 +86,7 @@ export function Chronicle({ base, tab, sessions, lessons, completedIds, nextSess
         const items: Item[] = [
           ...(watch ? [{ key: `watch:${session.id}`, icon: "recording" as const, title: "Class recording", href: watch.href, action: "View recording" }] : []),
           ...external.map((r): Item => ({ key: `recording:${r.id}`, icon: "recording", title: r.title, href: r.url, action: "View recording", external: !r.internal })),
-          ...resources.filter((r) => r.sessionId === session.id && !external.some((recording) => recording.id === r.id)).map(resourceItem),
+          ...resources.filter((r) => r.sessionId === session.id && !external.some((recording) => recording.id === r.id)).flatMap((r) => [resourceItem(r), ...(r.fileHref ? [{ key: `resource-file:${r.id}`, icon: "file" as const, title: r.fileName || `${r.title} file`, href: r.fileHref, action: "View file", external: true }] : [])]),
           ...tasks.filter((task) => task.sessionId === session.id).map(taskItem),
           ...(session.joinable && !watch ? [{ key: `join:${session.id}`, icon: "link" as const, title: "Live class", href: session.joinPath, action: "Join class", external: true }] : []),
         ];

@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { CompleteMultipartUploadCommand, CreateMultipartUploadCommand, GetObjectCommand, HeadObjectCommand, ListPartsCommand, UploadPartCommand } from "@aws-sdk/client-s3";
+import { CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListPartsCommand, UploadPartCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { contentDisposition, createSpacesClient, safeFilename, type FileSigner } from "./spaces";
 import { recordingSpacesConfig, RecordingStorageConfigError } from "@/lib/lms/recording-storage";
@@ -114,3 +114,18 @@ export const presignPrivateAttachment: FileSigner = async ({ key, filename, expi
     ResponseCacheControl: "private, max-age=0, no-store",
   }), { expiresIn });
 };
+
+/** Classroom resources are private documents; a browser can preview a PDF. */
+export const presignResourceAttachment: FileSigner = async ({ key, contentType, filename, expiresIn }) => {
+  const { client, bucket } = storage();
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key,
+    ResponseContentType: contentType || "application/octet-stream",
+    ResponseContentDisposition: contentDisposition(filename || "file", true),
+    ResponseCacheControl: "private, max-age=0, no-store",
+  }), { expiresIn });
+};
+
+export async function deletePrivateAttachment(key: string) {
+  const { client, bucket } = storage();
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+}

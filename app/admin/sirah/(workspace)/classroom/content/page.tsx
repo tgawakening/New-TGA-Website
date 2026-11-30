@@ -4,10 +4,9 @@ import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { sirahFont } from "@/lib/sirah/font";
 import { SIRAH_BATCH } from "@/lib/sirah/catalog";
 import { SIRAH_DEFAULT_TIMEZONE } from "@/lib/sirah/classroom";
-import { spacesConfigured } from "@/lib/sirah/spaces";
 import { listCohorts } from "@/lib/lms/schedule";
 import { adminCohortContent, lmsContentAvailable, type AdminResourceRow } from "@/lib/lms/content";
-import { MaterialSource } from "@/components/sirah/classroom-material-source";
+import { DirectUpload } from "@/components/sirah/uploads/direct-upload";
 import { SelectField } from "@/components/sirah/classroom-pickers";
 import "@/app/seerah/classroom/tokens.css";
 import styles from "@/components/sirah/admin-classroom.module.css";
@@ -17,7 +16,6 @@ import {
   changeResourceVisibility,
   removeAnnouncement,
   removeResource,
-  requestResourceUpload,
   saveAnnouncement,
 } from "./actions";
 
@@ -88,9 +86,8 @@ function ResourceRows({ resources, cohortId, canDeleteRecording }: { resources: 
                 {resource.title}
               </a>
               <span className={styles.rowMeta}>
-                {resource.kind === "FILE"
-                  ? `File · ${resource.originalFilename ?? "file"}${resource.sizeBytes !== null ? ` · ${fileSize(resource.sizeBytes)}` : ""}`
-                  : `Link · ${host(resource.url)}`}
+                {resource.url ? `Link \u00b7 ${host(resource.url)}` : "File"}
+                {(resource.fileKey || resource.storageKey) && ` \u00b7 ${resource.fileName ?? resource.originalFilename ?? "file"}${(resource.fileSize ?? resource.sizeBytes) !== null ? ` \u00b7 ${fileSize(resource.fileSize ?? resource.sizeBytes)}` : ""}`}
                 {" · "}
                 {resource.recordingTitle ? `Recording: ${resource.recordingTitle}` : resource.sessionTitle ? `Session: ${resource.sessionTitle}` : "Whole cohort"}
                 {" · "}
@@ -99,6 +96,7 @@ function ResourceRows({ resources, cohortId, canDeleteRecording }: { resources: 
               </span>
             </span>
             <span className={styles.rowActions}>
+              {(resource.fileKey || (resource.kind === "FILE" && resource.storageKey)) && <a className={styles.secondarySmall} href={`/admin/sirah/classroom/content/files/${encodeURIComponent(resource.id)}`} target="_blank" rel="noopener noreferrer">Download file</a>}
               <form action={changeResourceVisibility}>
                 <input type="hidden" name="id" value={resource.id} />
                 <input type="hidden" name="cohortId" value={cohortId} />
@@ -221,8 +219,6 @@ export default async function LmsContentAdminPage({
 
             <form action={addResource} className={styles.inlineForm} id="new-resource">
               <input type="hidden" name="cohortId" value={cohortId} />
-              {/* MaterialSource reads a "kind" field; file rules follow the file's own type. */}
-              <input type="hidden" name="kind" value="FILE" />
               <p className={styles.inlineTitle}>Add a resource</p>
               <div className={styles.grid}>
                 <label className={`${styles.field} ${styles.span2}`}>
@@ -235,7 +231,15 @@ export default async function LmsContentAdminPage({
                   </span>
                   <SelectField name="target" labelId="resource-target" options={targets} defaultValue="cohort" />
                 </div>
-                <MaterialSource idPrefix="new-resource" requestUpload={requestResourceUpload} uploadsEnabled={spacesConfigured()} />
+                <label className={`${styles.field} ${styles.span2}`}>
+                  <span className={styles.label}>Link</span>
+                  <input className={styles.input} name="url" type="url" maxLength={1024} placeholder="https://" />
+                </label>
+                <div className={`${styles.field} ${styles.span2}`}>
+                  <span className={styles.label}>File (optional)</span>
+                  <DirectUpload purpose="resource" scope={cohortId} />
+                  <span className={styles.help}>PDF, PPT or PPTX, up to 50 MB. Add a link, a file, or both.</span>
+                </div>
                 <div className={`${styles.field} ${styles.alignEnd}`}>
                   <button type="submit" className={styles.secondary}>
                     Add resource

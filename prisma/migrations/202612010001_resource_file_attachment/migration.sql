@@ -1,0 +1,5 @@
+ALTER TABLE `LmsResource`
+  ADD COLUMN `fileKey` VARCHAR(191) NULL,
+  ADD COLUMN `fileName` VARCHAR(191) NULL,
+  ADD COLUMN `fileSize` BIGINT NULL,
+  ADD COLUMN `fileContentType` VARCHAR(191) NULL;

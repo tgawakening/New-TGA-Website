@@ -68,6 +68,7 @@ export function ResourceList({ resources }: { resources: StudentResource[] }) {
                   →
                 </span>
               </a>
+              {resource.fileHref && <a href={resource.fileHref} target="_blank" rel="noopener noreferrer">View / download {resource.fileName || "file"}</a>}
             </li>
           );
         })}

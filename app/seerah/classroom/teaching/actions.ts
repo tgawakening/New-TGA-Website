@@ -1,4 +1,5 @@
 "use server";
+import { deletePrivateAttachment } from "@/lib/sirah/direct-upload";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
@@ -109,6 +110,7 @@ export async function removeHostResource(form: FormData) {
   if (!resource) back(sessionId, { error: "That resource is not part of this session." });
   const removed = await deleteResource(resource.id);
   await removeStoredObject(removed?.storageKey);
+  if (removed?.fileKey) await deletePrivateAttachment(removed.fileKey).catch(() => {});
   revalidatePath(page(sessionId));
   revalidatePath("/seerah/classroom");
   back(sessionId, { notice: "Resource removed." });
