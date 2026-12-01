@@ -175,6 +175,29 @@ export function cycleGraceEnd(order: CycleFields, due: Date) {
   return c ? graceEndFor(due, c) : null;
 }
 
+/* ---------- Monthly ledger plans ---------- */
+
+/** When monthly ledger plans joined the cohort cycle (management decision).
+ * Only this start is fixed here; the due and grace days always come from the
+ * cohort setting. Earlier plan dates are history and never move. */
+export const PLAN_CYCLE_START = new Date(Date.UTC(2026, 11, 1));
+
+/**
+ * Due date of a ledger plan period (plan dates are UTC calendar dates).
+ * `planned` is the plan's own date for that month. The first period is never
+ * due before the date agreed for it.
+ */
+export function planPeriodDue(planned: Date, first: boolean, cycle: BillingCycle) {
+  if (planned < PLAN_CYCLE_START) return planned;
+  const due = new Date(Date.UTC(planned.getUTCFullYear(), planned.getUTCMonth(), cycle.billingDay));
+  return first && planned > due ? planned : due;
+}
+
+/** Whether an instant is on or before the grace day of its Pakistan month. */
+export function withinCycleGrace(at: Date, cycle: BillingCycle) {
+  return at < graceEndFor(at, cycle);
+}
+
 /* ---------- Moving existing students ---------- */
 
 /**

@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
+import { DEFAULT_SIRAH_CYCLE, planPeriodDue, withinCycleGrace } from "../lib/sirah/billing-cycle";
 import { monthlyDueDate, nextMonthlyDue, periodStatus, planDate } from "../lib/sirah/payment-plan-dates";
 
 test("billing days clamp in short months without drifting", () => {
@@ -21,4 +22,23 @@ test("periods become overdue after the due date and partial payments remain due"
 test("invalid dates and billing days are rejected", () => {
   assert.throws(() => planDate("2026-02-30"));
   assert.throws(() => monthlyDueDate(2026, 0, 32));
+});
+
+test("plan due dates follow the cohort setting from December 2026 and never move earlier history", () => {
+  const due = (value: string, first = false, cycle = DEFAULT_SIRAH_CYCLE) => planPeriodDue(planDate(value), first, cycle).toISOString().slice(0, 10);
+  assert.equal(due("2026-11-01", true), "2026-11-01");
+  assert.equal(due("2026-11-30"), "2026-11-30");
+  assert.equal(due("2026-12-01"), "2026-12-07");
+  assert.equal(due("2027-01-20"), "2027-01-07");
+  // The days are the cohort's, not constants.
+  assert.equal(due("2026-12-01", false, { billingDay: 10, graceDay: 20 }), "2026-12-10");
+});
+test("a first period is never due before its agreed date, and an earlier one waits for the billing day", () => {
+  assert.equal(planPeriodDue(planDate("2026-12-20"), true, DEFAULT_SIRAH_CYCLE).toISOString().slice(0, 10), "2026-12-20");
+  assert.equal(planPeriodDue(planDate("2026-12-01"), true, DEFAULT_SIRAH_CYCLE).toISOString().slice(0, 10), "2026-12-07");
+});
+test("grace runs to the end of the cohort grace day in Pakistan", () => {
+  assert.equal(withinCycleGrace(new Date("2026-12-15T18:59:59Z"), DEFAULT_SIRAH_CYCLE), true);
+  assert.equal(withinCycleGrace(new Date("2026-12-15T19:00:00Z"), DEFAULT_SIRAH_CYCLE), false);
+  assert.equal(withinCycleGrace(new Date("2026-12-18T00:00:00Z"), { billingDay: 10, graceDay: 20 }), true);
 });

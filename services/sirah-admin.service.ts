@@ -1,3 +1,5 @@
+import { withinCycleGrace } from "@/lib/sirah/billing-cycle";
+import { currentMonthlyMinor } from "@/lib/sirah/payment-plan";
 import {
   ARCHIVED_ORDERS,
   ARCHIVED_RETAINED,
@@ -276,7 +278,7 @@ export async function listSirahAdmin(search: URLSearchParams) {
   const ids = rows.map(row => row.id);
   const [ledgerOrders, planOrders, receiptUploads, keptArchives, feeChanges] = ids.length ? await Promise.all([
     prisma.sirahLedgerPayment.findMany({ where: { orderId: { in: ids } }, select: { orderId: true }, distinct: ["orderId"] }),
-    prisma.sirahPaymentPlan.findMany({ where: { orderId: { in: ids } }, select: { orderId: true } }),
+    prisma.sirahPaymentPlan.findMany({ where: { orderId: { in: ids } }, select: { orderId: true, billingDay: true, monthlyMinor: true, changeAt: true, nextMonthlyMinor: true } }),
     // Receipts staff attached on the student's behalf (audit trail, not a column).
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: ADMIN_RECEIPT_UPLOADED }, select: { actor: true, detail: true, createdAt: true } }),
     // Kept archives (never purged).
@@ -285,7 +287,7 @@ export async function listSirahAdmin(search: URLSearchParams) {
   ]) : [[], [], [], [], []];
   const keptIds = new Set(keptArchives.map(entry => entry.orderId));
   const ledgerIds = new Set(ledgerOrders.map(entry => entry.orderId));
-  const planIds = new Set(planOrders.map(entry => entry.orderId));
+  const planMonthly = new Map(planOrders.map(entry => [entry.orderId, currentMonthlyMinor(entry)]));
   const adminUploads = new Map<string, { actor: string; at: Date }>();
   for (const entry of receiptUploads) {
     const receiptId = (entry.detail as { receiptId?: unknown } | null)?.receiptId;
@@ -303,12 +305,13 @@ export async function listSirahAdmin(search: URLSearchParams) {
       // Whether a super admin may delete it permanently (payment-free junk only).
       const deleteRefusal = sirahDeletionRefusal(
         { ...row, registrationId, providerOrderId, providerSubscriptionId },
-        { paymentEvents: row.events.length, receipts: row.receipts.length, ledgerPayments: Number(ledgerIds.has(row.id)), paymentPlans: Number(planIds.has(row.id)) },
+        { paymentEvents: row.events.length, receipts: row.receipts.length, ledgerPayments: Number(ledgerIds.has(row.id)), paymentPlans: Number(planMonthly.has(row.id)) },
       );
       return {
         ...row,
         receipts: row.receipts.map(receipt => ({ ...receipt, adminUpload: adminUploads.get(receipt.id) ?? null })),
-        hasMonthlyPlan: planIds.has(row.id),
+        hasMonthlyPlan: planMonthly.has(row.id),
+        planMonthlyMinor: planMonthly.get(row.id) ?? null,
         hasReducedAgreedFee: !!activeFeeReduction(feeChanges.filter(entry => entry.orderId === row.id)),
         deleteRefusal,
         // Archived and kept: never purged.
@@ -733,6 +736,7 @@ export async function actOnSirahOrder(
   if (input.action === "CLEAR_REDUCED_FEE") {
     return serializable(async (tx) => {
       await lockLedgerOrder(tx, order.id);
+      await assertLedgerUnlocked(tx, order.id);
       return clearAgreedFee(tx, order.id, input.revision, actor, input.note || "");
     });
   }
@@ -758,8 +762,10 @@ export async function actOnSirahOrder(
       if (current.enrolmentState !== "PENDING" || current.cancelledAt || current.archivedAt || current.paidCount || current.paidMinor || current.events.length || current.ledgerPayments.length || current.paymentPlan || current.settlements.length || current.providerOrderId || current.providerSubscriptionId || !["UNPAID", "AWAITING_REVIEW", "REJECTED", "FAILED"].includes(current.paymentState) || !(["BANK_TRANSFER", "JAZZCASH"].includes(current.method || "") || canRecoverSirahManualPayment(current)))
         throw new SirahError("Only an unpaid pending manual registration without ledger payments, a payment plan or an open payment link can be reduced. Reconcile existing records first.", 409);
       if (amount >= current.amountMinor) throw new SirahError("The agreed fee must be lower than the current fee.");
-      await tx.sirahOrder.update({ where: { id: current.id }, data: { amountMinor: amount, totalMinor: total, ledgerFeeMinor: total, ledgerFeeCurrency: current.currency, revision: { increment: 1 } } });
-      await auditSirah(tx, current.id, actor, "AGREED_FEE_REDUCED", { oldAmountMinor: current.amountMinor, newAmountMinor: amount, oldTotalMinor: current.totalMinor, newTotalMinor: total, currency: current.currency, reason });
+      // A monthly fee is never stored as a 12-month ledger fee: the monthly plan is its source.
+      const ledgerFee = current.plan === "MONTHLY" ? { ledgerFeeMinor: null, ledgerFeeCurrency: null } : { ledgerFeeMinor: total, ledgerFeeCurrency: current.currency };
+      await tx.sirahOrder.update({ where: { id: current.id }, data: { amountMinor: amount, totalMinor: total, ...ledgerFee, revision: { increment: 1 } } });
+      await auditSirah(tx, current.id, actor, "AGREED_FEE_REDUCED", { oldAmountMinor: current.amountMinor, newAmountMinor: amount, oldTotalMinor: current.totalMinor, newTotalMinor: total, oldLedgerFeeMinor: current.ledgerFeeMinor, oldLedgerFeeCurrency: current.ledgerFeeCurrency, newLedgerFeeMinor: ledgerFee.ledgerFeeMinor, currency: current.currency, reason });
       return { reduced: true };
     });
   }
@@ -882,15 +888,17 @@ export async function actOnSirahOrder(
         const terms = await tx.sirahPaymentPlan.findUnique({ where: { orderId: current.id }, select: { firstDueAt: true } });
         const snapshotAt = terms ? new Date(Math.max(Date.now(), terms.firstDueAt.getTime() + 12 * 60 * 60 * 1000)) : new Date();
         const plan = await planSnapshot(tx, current.id, snapshotAt);
-        const period = plan?.periods.at(-1);
-        if (!period?.id || period.amountMinor <= 0 || period.status !== "PAID")
-          throw new SirahError("The current or first monthly period must be fully paid in the ledger before access can be approved.", 409);
+        const currentPeriod = plan?.periods.at(-1);
+        const previousPeriod = plan?.periods.at(-2);
+        const period = currentPeriod?.status === "PAID" ? currentPeriod : plan && withinCycleGrace(new Date(), plan.cycle) && previousPeriod?.status === "PAID" ? previousPeriod : null;
+        if (!period?.id || period.amountMinor <= 0)
+          throw new SirahError("The current period, or the previous period during the grace period, must be fully paid in the ledger before access can be approved.", 409);
         const ledger = await tx.sirahLedgerPayment.findMany({ where: { orderId: current.id, periodId: period.id } });
         const matched = ledger.filter((entry) => entry.amountMinor === amount && entry.method === (method === "BANK_TRANSFER" ? "BANK" : method));
         if (ledger.some((entry) => entry.currency !== currency || entry.amountMinor <= 0 || entry.receivedAt.toISOString().slice(0, 10) > pakistanCalendarDate(new Date())) ||
             ledger.reduce((sum, entry) => sum + entry.amountMinor, 0) !== period.paidMinor ||
             matched.length !== 1)
-          throw new SirahError("The verified amount and method must match one recorded payment in the current period.", 409);
+          throw new SirahError("The verified amount and method must match one recorded payment in the eligible paid period.", 409);
         if (await tx.sirahPaymentEvent.findUnique({ where: { id: eventId } }) || await tx.sirahAudit.findUnique({ where: { id: planReferenceAuditId(eventId) } }))
           throw new SirahError("This payment reference has already been used. Reconcile it before approving.", 409);
         await tx.sirahAudit.create({ data: { id: planReferenceAuditId(eventId), orderId: current.id, actor, action: PLAN_ACTIVATION_ACTION,
@@ -913,7 +921,10 @@ export async function actOnSirahOrder(
       await lockLedgerOrder(tx, order.id);
       await assertLedgerUnlocked(tx, order.id);
       const ledgerOrder = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, include: { paymentPlan: true } });
-      if (ledgerOrder.ledgerFeeMinor !== ledgerOrder.totalMinor || ledgerOrder.ledgerFeeCurrency !== ledgerOrder.currency || ledgerOrder.paymentPlan)
+      // Monthly reductions leave the ledger fee empty; ones made before that still hold the 12-month total.
+      const feeUnchanged = (ledgerOrder.plan === "MONTHLY" && ledgerOrder.ledgerFeeMinor === null) ||
+        (ledgerOrder.ledgerFeeMinor === ledgerOrder.totalMinor && ledgerOrder.ledgerFeeCurrency === ledgerOrder.currency);
+      if (!feeUnchanged || ledgerOrder.paymentPlan)
         throw new SirahError("The ledger fee or payment plan changed after the reduction. Reconcile the registration before approving.", 409);
       const existingLedger = await tx.sirahLedgerPayment.count({ where: { orderId: order.id } });
       if (existingLedger) throw new SirahError("This registration already has ledger payments. Reconcile them before approving to avoid recording a duplicate.", 409);

@@ -1,4 +1,5 @@
 import { SIRAH_SLUG, SIRAH_TITLE } from "./catalog";
+import type { BillingCycle } from "./billing-cycle";
 import { paymentPlanPeriods, type PlanTerms, type StoredPeriod } from "./payment-plan";
 import { monthlyDueDate } from "./payment-plan-dates";
 
@@ -27,12 +28,12 @@ export function moneyGroups(map: Map<string, number>): MoneyGroup[] {
 }
 
 /** Outstanding periods and the next future instalment, however far away it is. */
-export function planNextDueTotals(plan: PlanTerms, saved: StoredPeriod[], now: Date) {
+export function planNextDueTotals(plan: PlanTerms, saved: StoredPeriod[], now: Date, cycle?: BillingCycle) {
   const local = new Date(now.getTime() + 5 * 60 * 60 * 1000);
   const today = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
   const nextMonth = monthlyDueDate(today.getUTCFullYear(), today.getUTCMonth() + 1, today.getUTCDate());
   const end = plan.firstDueAt > nextMonth ? plan.firstDueAt : nextMonth;
-  const periods = paymentPlanPeriods(plan, saved, new Date(end.getTime() + 12 * 60 * 60 * 1000));
+  const periods = paymentPlanPeriods(plan, saved, new Date(end.getTime() + 12 * 60 * 60 * 1000), cycle);
   let dueMinor = 0, upcomingMinor = 0;
   for (const period of periods) {
     const remaining = Math.max(0, period.amountMinor - period.paidMinor);

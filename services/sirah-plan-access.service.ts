@@ -1,28 +1,52 @@
 import "server-only";
 import type { SirahOrder } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { withinCycleGrace } from "@/lib/sirah/billing-cycle";
+import { periodStatus } from "@/lib/sirah/payment-plan-dates";
 import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
-import { PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
+import { isPaidManualMonthly, PERIOD_CORRECTED_ACTION, PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
+import { sirahBillingCycle } from "./sirah-billing-cycle.service";
 import { canAccessSirah } from "./sirah-confirmation.service";
 
-/** An approved plan stays accessible through the next due date, then requires payment. */
-export async function canAccessSirahWithPlan(order: SirahOrder, now = new Date()) {
-  if (canAccessSirah(order, now)) return true;
-  if (order.paidCount || order.paymentState !== "PAID" || order.enrolmentState !== "ACTIVE" || order.cancelledAt || order.archivedAt ||
-      (order.programmeEnd && order.programmeEnd <= now) || (order.accessEndsAt && order.accessEndsAt <= now)) return false;
+/** Whether staff approved this student from a paid period of the plan, and that
+ * payment is still on record (moving it between periods keeps the approval). */
+async function approvedFromPlan(order: SirahOrder, now: Date) {
+  if (order.paidCount || order.paymentState !== "PAID" || (order.accessEndsAt && order.accessEndsAt <= now)) return false;
   const approval = await prisma.sirahAudit.findFirst({ where: { orderId: order.id, action: PLAN_ACTIVATION_ACTION }, select: { detail: true } });
   const detail = approval?.detail;
   if (!detail || typeof detail !== "object" || Array.isArray(detail) || typeof detail.paymentId !== "string" ||
       typeof detail.periodId !== "string" || typeof detail.amountMinor !== "number" || detail.currency !== order.currency ||
       (detail.method !== "JAZZCASH" && detail.method !== "BANK_TRANSFER") || detail.fundsConfirmed !== true) return false;
   const evidence = await prisma.sirahLedgerPayment.findUnique({ where: { id: detail.paymentId } });
-  if (!evidence || evidence.orderId !== order.id || evidence.periodId !== detail.periodId || evidence.currency !== order.currency ||
+  if (!evidence || evidence.orderId !== order.id || evidence.currency !== order.currency ||
       evidence.amountMinor !== detail.amountMinor || evidence.method !== (detail.method === "BANK_TRANSFER" ? "BANK" : detail.method)) return false;
+  if (evidence.periodId === detail.periodId) return true;
+  // The payment sits in another period: only audited corrections may explain it.
+  const corrections = await prisma.sirahAudit.findMany({ where: { orderId: order.id, action: PERIOD_CORRECTED_ACTION }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { detail: true } });
+  const reachable = new Set<string>([detail.periodId]);
+  for (let pass = 0; pass < corrections.length; pass++) {
+    for (const { detail: item } of corrections) {
+      if (item && typeof item === "object" && !Array.isArray(item) && item.paymentId === evidence.id && typeof item.fromPeriodId === "string" && reachable.has(item.fromPeriodId) && typeof item.toPeriodId === "string") reachable.add(item.toPeriodId);
+    }
+  }
+  return Boolean(evidence.periodId && reachable.has(evidence.periodId));
+}
+
+/**
+ * Every monthly-plan student, however they were enrolled, keeps access while
+ * the current period is paid, or while the previous one is and the cohort's
+ * grace day has not passed. Only ever adds to the registration's own access.
+ */
+export async function canAccessSirahWithPlan(order: SirahOrder, now = new Date()) {
+  if (canAccessSirah(order, now)) return true;
+  if (order.enrolmentState !== "ACTIVE" || order.cancelledAt || order.archivedAt || (order.programmeEnd && order.programmeEnd <= now)) return false;
+  if (!isPaidManualMonthly(order) && !(await approvedFromPlan(order, now))) return false;
   const plan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, include: { periods: { include: { payments: true } } } });
   if (!plan) return false;
+  const cycle = await sirahBillingCycle();
   const snapshotAt = new Date(Math.max(now.getTime(), plan.firstDueAt.getTime() + 12 * 60 * 60 * 1000));
-  const periods = paymentPlanPeriods(plan, plan.periods, snapshotAt);
+  const periods = paymentPlanPeriods(plan, plan.periods, snapshotAt, cycle);
   const current = periods.at(-1);
   const previous = periods.at(-2);
   const validPaidPeriod = (period: (typeof periods)[number] | undefined) => {
@@ -30,5 +54,9 @@ export async function canAccessSirahWithPlan(order: SirahOrder, now = new Date()
     return Boolean(period && period.amountMinor > 0 && period.status === "PAID" && stored &&
       stored.payments.every((payment) => payment.orderId === order.id && payment.currency === order.currency && payment.amountMinor > 0 && payment.receivedAt.toISOString().slice(0, 10) <= pakistanCalendarDate(now)));
   };
-  return validPaidPeriod(current) || Boolean(current && current.amountMinor > 0 && current.status === "DUE" && validPaidPeriod(previous));
+  if (validPaidPeriod(current)) return true;
+  if (!current || current.amountMinor <= 0 || !validPaidPeriod(previous)) return false;
+  // A plan whose own date is later than the grace day was already open until
+  // that date; the cohort cycle must not shorten it.
+  return withinCycleGrace(now, cycle) || periodStatus(current.plannedDueAt, current.amountMinor, current.paidMinor, now) !== "OVERDUE";
 }

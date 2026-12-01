@@ -26,7 +26,7 @@ export async function clearAgreedFee(tx: Prisma.TransactionClient, orderId: stri
   const amount = detail?.oldAmountMinor, total = detail?.oldTotalMinor;
   if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0 || typeof total !== "number" || !Number.isSafeInteger(total) || total < 0 || detail?.currency !== current.currency)
     throw new SirahError("The previous fee cannot be safely restored from the audit history. Reconcile this registration manually.", 409);
-  await tx.sirahOrder.update({ where: { id: orderId }, data: { amountMinor: amount, totalMinor: total, revision: { increment: 1 } } });
-  await auditSirah(tx, orderId, actor, "AGREED_FEE_CLEARED", { previousAmountMinor: current.amountMinor, previousTotalMinor: current.totalMinor, restoredAmountMinor: amount, restoredTotalMinor: total, currency: current.currency, reason: note });
+  await tx.sirahOrder.update({ where: { id: orderId }, data: { amountMinor: amount, totalMinor: total, ledgerFeeMinor: null, ledgerFeeCurrency: null, revision: { increment: 1 } } });
+  await auditSirah(tx, orderId, actor, "AGREED_FEE_CLEARED", { previousAmountMinor: current.amountMinor, previousTotalMinor: current.totalMinor, restoredAmountMinor: amount, restoredTotalMinor: total, previousLedgerFeeMinor: current.ledgerFeeMinor, previousLedgerFeeCurrency: current.ledgerFeeCurrency, restoredLedgerFeeMinor: null, currency: current.currency, reason: note });
   return { cleared: true };
 }

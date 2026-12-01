@@ -9,6 +9,7 @@ function fixture() {
   let plan: Record<string, unknown> | null = null;
   const periods: Period[] = [], payments: Payment[] = [];
   const tx = {
+    sirahCohort: { findUnique: async () => null },
     sirahPaymentPlan: {
       findUnique: async () => plan && ({ ...plan, periods: periods.map(period => ({ ...period, payments: payments.filter(payment => payment.periodId === period.id) })) }),
       create: async ({ data }: { data: Record<string, unknown> }) => { plan = { id: "plan", ...data }; return plan; },

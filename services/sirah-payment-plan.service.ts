@@ -2,7 +2,8 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 import { monthlyDueDate, planDate } from "@/lib/sirah/payment-plan-dates";
-import { paymentPlanPeriods, remainingArrears, totalPlanOutstanding } from "@/lib/sirah/payment-plan";
+import { currentMonthlyMinor, paymentPlanPeriods, remainingArrears, totalPlanOutstanding } from "@/lib/sirah/payment-plan";
+import { sirahBillingCycle } from "./sirah-billing-cycle.service";
 import { SirahError } from "./sirah-registration.service";
 
 const include = { periods: { include: { payments: { select: { amountMinor: true } } } } } as const;
@@ -10,8 +11,9 @@ const include = { periods: { include: { payments: { select: { amountMinor: true 
 export async function planSnapshot(tx: Prisma.TransactionClient, orderId: string, now?: Date) {
   const plan = await tx.sirahPaymentPlan.findUnique({ where: { orderId }, include });
   if (!plan) return null;
-  const periods = paymentPlanPeriods(plan, plan.periods, now);
-  return { ...plan, periods, remainingArrearsMinor: remainingArrears(plan.openingArrearsMinor, periods), outstandingMinor: totalPlanOutstanding(plan.openingArrearsMinor, periods) };
+  const cycle = await sirahBillingCycle(tx);
+  const periods = paymentPlanPeriods(plan, plan.periods, now, cycle);
+  return { ...plan, periods, cycle, currentMonthlyMinor: currentMonthlyMinor(plan), remainingArrearsMinor: remainingArrears(plan.openingArrearsMinor, periods), outstandingMinor: totalPlanOutstanding(plan.openingArrearsMinor, periods) };
 }
 
 /** Persist calculated periods before changing terms or allocating a payment. Call with the order row locked. */
@@ -19,7 +21,7 @@ export async function freezePeriods(tx: Prisma.TransactionClient, orderId: strin
   const snapshot = await planSnapshot(tx, orderId, now);
   if (!snapshot) return null;
   for (const period of snapshot.periods) if (!period.id) {
-    await tx.sirahPaymentPeriod.create({ data: { planId: snapshot.id, periodMonth: period.periodMonth, dueAt: period.dueAt, amountMinor: period.amountMinor, arrearsPartMinor: period.arrearsPartMinor } });
+    await tx.sirahPaymentPeriod.create({ data: { planId: snapshot.id, periodMonth: period.periodMonth, dueAt: period.plannedDueAt, amountMinor: period.amountMinor, arrearsPartMinor: period.arrearsPartMinor } });
   }
   return planSnapshot(tx, orderId, now);
 }

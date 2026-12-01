@@ -10,6 +10,7 @@ type Payment = { id: string; orderId: string; periodId: string | null; amountMin
 type Period = { id: string; planId: string; periodMonth: string; dueAt: Date; amountMinor: number; arrearsPartMinor: number };
 let order: Record<string, unknown>, plan: Record<string, unknown> | null, payments: Payment[], periods: Period[];
 const tx = {
+  sirahCohort: { findUnique: async () => null },
   user: { findUnique: async () => null, create: async () => ({ id: "user", status: "ACTIVE" }) },
   sirahOrder: { findUnique: async () => null },
   sirahLedgerPayment: {

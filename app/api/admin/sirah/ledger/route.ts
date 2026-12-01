@@ -1,10 +1,12 @@
 import { prisma } from "@/lib/prisma";
+import { PERIOD_CORRECTED_ACTION } from "@/lib/sirah/plan-activation";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 import { checkSirahOrigin, privateJson, sirahAdmin, sirahExclusionActor, sirahReadAccess, sirahResponseError } from "@/lib/sirah/http";
 import { serializable } from "@/services/sirah-confirmation.service";
 import { assertLedgerUnlocked, lockLedgerOrder } from "@/services/sirah-settlement.service";
 import { getActiveFeeReduction } from "@/services/sirah-agreed-fee.service";
 import { auditSirah, SirahError } from "@/services/sirah-registration.service";
+import { sirahBillingCycle } from "@/services/sirah-billing-cycle.service";
 import { freezePeriods, planSnapshot, savePaymentPlan } from "@/services/sirah-payment-plan.service";
 
 export async function GET(request: Request) {
@@ -15,7 +17,7 @@ export async function GET(request: Request) {
     const order = await prisma.sirahOrder.findUnique({ where: { id }, select: { currency: true, ledgerFeeMinor: true, ledgerFeeCurrency: true, settlements: { where: { status: "PENDING" }, select: { id: true, currency: true, amountMinor: true }, take: 1 }, ledgerPayments: { orderBy: { receivedAt: "desc" } }, agreement: { select: { filename: true } } } });
     if (!order) throw new SirahError("Registration not found.", 404);
     const plan = await planSnapshot(prisma, id);
-    return privateJson({ ...order, paymentPlan: plan });
+    return privateJson({ ...order, cycle: plan?.cycle ?? await sirahBillingCycle(), paymentPlan: plan });
   } catch (error) { return sirahResponseError(error); }
 }
 
@@ -23,7 +25,7 @@ export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
     const body = await request.json();
-    const actor = body.action === "removePayment" ? await sirahAdmin(request) : await sirahExclusionActor(request);
+    const actor = (body.action === "removePayment" || body.action === "correctPeriod") ? await sirahAdmin(request) : await sirahExclusionActor(request);
     if (typeof body.id !== "string") throw new SirahError("Invalid registration.");
     const order = await prisma.sirahOrder.findUnique({ where: { id: body.id }, select: { id: true, currency: true } });
     if (!order) throw new SirahError("Registration not found.", 404);
@@ -37,6 +39,27 @@ export async function POST(request: Request) {
         await auditSirah(tx, order.id, actor, "LEDGER_PAYMENT_REMOVED", { paymentId: payment.id, amountMinor: payment.amountMinor, currency: payment.currency, method: payment.method, receivedAt: payment.receivedAt, note: payment.note, periodId: payment.periodId, createdBy: payment.createdBy });
         const removed = await tx.sirahLedgerPayment.deleteMany({ where: { id: payment.id, orderId: order.id } });
         if (removed.count !== 1) throw new SirahError("The payment changed. Please refresh and retry.", 409);
+      });
+      return privateJson({ ok: true });
+    }
+    if (body.action === "correctPeriod") {
+      if (typeof body.paymentId !== "string" || typeof body.fromPeriodId !== "string" || typeof body.periodMonth !== "string" ||
+          typeof body.reason !== "string" || body.reason.trim().length < 5 || body.reason.length > 1000)
+        throw new SirahError("Choose a payment and period and explain the correction.");
+      await serializable(async tx => {
+        await lockLedgerOrder(tx, order.id);
+        await assertLedgerUnlocked(tx, order.id);
+        const payment = await tx.sirahLedgerPayment.findFirst({ where: { id: body.paymentId, orderId: order.id } });
+        if (!payment || payment.periodId !== body.fromPeriodId || payment.currency !== order.currency || payment.amountMinor <= 0)
+          throw new SirahError("The payment changed. Refresh and review the correction.", 409);
+        const plan = await freezePeriods(tx, order.id);
+        const source = plan?.periods.find(item => item.id === payment.periodId);
+        const target = plan?.periods.find(item => item.periodMonth === body.periodMonth);
+        if (!source || !target?.id || target.id === source.id || target.amountMinor - target.paidMinor < payment.amountMinor)
+          throw new SirahError("Choose a different period with enough unpaid balance for this payment.", 409);
+        const updated = await tx.sirahLedgerPayment.updateMany({ where: { id: payment.id, orderId: order.id, periodId: source.id }, data: { periodId: target.id } });
+        if (updated.count !== 1) throw new SirahError("The payment changed. Refresh and retry.", 409);
+        await auditSirah(tx, order.id, actor, PERIOD_CORRECTED_ACTION, { paymentId: payment.id, fromPeriodId: source.id, fromPeriodMonth: source.periodMonth, toPeriodId: target.id, toPeriodMonth: target.periodMonth, amountMinor: payment.amountMinor, currency: payment.currency, reason: body.reason.trim() });
       });
       return privateJson({ ok: true });
     }
