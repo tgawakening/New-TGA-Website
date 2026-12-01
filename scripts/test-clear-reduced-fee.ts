@@ -8,7 +8,7 @@ import { sirahAdminActionSchema } from "../lib/sirah/validation";
 const file = (p: string) => pathToFileURL(path.resolve(__dirname, p)).href;
 class SirahError extends Error { constructor(message: string, public status = 400) { super(message); } }
 const entries: { action: string; detail: unknown }[] = [];
-let order: Record<string, unknown> & { amountMinor: number; totalMinor: number; revision: number } = { id: "order", revision: 3, currency: "PKR", amountMinor: 100000, totalMinor: 1200000, ledgerFeeMinor: 1200000, ledgerFeeCurrency: "PKR" };
+let order: Record<string, unknown> & { amountMinor: number; totalMinor: number; revision: number } = { plan: "MONTHLY", paymentPlan: { id: "plan" }, id: "order", revision: 3, currency: "PKR", amountMinor: 100000, totalMinor: 1200000, ledgerFeeMinor: 1200000, ledgerFeeCurrency: "PKR" };
 const payments = [{ id: "payment", amount: 100000 }];
 const ledger = [{ id: "ledger", amount: 100000 }];
 const plan = { monthlyMinor: 100000 };

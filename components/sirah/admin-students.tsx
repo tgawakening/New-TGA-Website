@@ -1659,7 +1659,7 @@ export function SirahAdminStudents({
                   >
                     <legend className="sr-only">{actionLabels[action]}</legend>
                     {action === "CLEAR_REDUCED_FEE" && (
-                      <p>This restores the registration fee from before the reduction. The ledger course fee is cleared (set it again for a one-off course fee). Payment plans and recorded payments remain in place.</p>
+                      <p>This restores the registration fee from before the reduction. A one-off course fee is restored too; with a monthly plan the old ledger fee is removed. Payment plans and recorded payments remain in place.</p>
                     )}
                     {action === "REDUCE_FEE" && (
                       <>

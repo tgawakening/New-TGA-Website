@@ -202,3 +202,17 @@ test("a student's own longer access is never reduced by the plan", async () => {
     assert.equal(await canAccess({ ...order, method: "CASH", cycleFirstDueAt: null, accessEndsAt: null } as any, at("2027-02-20T12:00:00Z")), true);
   } finally { entry.receivedAt = due; }
 });
+
+test("a misconfigured cohort row never takes access from a paid student, and grace falls back to 7/15", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: at("2026-12-01T12:00:00Z") });
+  try {
+    novemberPlan("2026-12"); await approve();
+    cohort = { billingDay: 20, graceDay: 5 };
+    assert.equal(await canAccess(order as any, at("2026-12-28T12:00:00Z")), true);
+    Object.assign(order, { plan: "MONTHLY", paidCount: 1, programmeStart: at("2026-11-01T00:00:00Z") });
+    assert.equal(await canAccess(order as any, at("2026-12-28T12:00:00Z")), true);
+    novemberPlan("2026-11");
+    assert.equal(await canAccess(order as any, at("2026-12-15T18:59:59Z")), true);
+    assert.equal(await canAccess(order as any, at("2026-12-15T19:00:00Z")), false);
+  } finally { entry.receivedAt = due; }
+});

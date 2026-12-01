@@ -1,7 +1,7 @@
 import "server-only";
 import type { SirahOrder } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { withinCycleGrace } from "@/lib/sirah/billing-cycle";
+import { DEFAULT_SIRAH_CYCLE, withinCycleGrace } from "@/lib/sirah/billing-cycle";
 import { periodStatus } from "@/lib/sirah/payment-plan-dates";
 import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
 import { isPaidManualMonthly, PERIOD_CORRECTED_ACTION, PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
@@ -44,9 +44,8 @@ export async function canAccessSirahWithPlan(order: SirahOrder, now = new Date()
   if (!isPaidManualMonthly(order) && !(await approvedFromPlan(order, now))) return false;
   const plan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, include: { periods: { include: { payments: true } } } });
   if (!plan) return false;
-  const cycle = await sirahBillingCycle();
   const snapshotAt = new Date(Math.max(now.getTime(), plan.firstDueAt.getTime() + 12 * 60 * 60 * 1000));
-  const periods = paymentPlanPeriods(plan, plan.periods, snapshotAt, cycle);
+  const periods = paymentPlanPeriods(plan, plan.periods, snapshotAt);
   const current = periods.at(-1);
   const previous = periods.at(-2);
   const validPaidPeriod = (period: (typeof periods)[number] | undefined) => {
@@ -54,8 +53,11 @@ export async function canAccessSirahWithPlan(order: SirahOrder, now = new Date()
     return Boolean(period && period.amountMinor > 0 && period.status === "PAID" && stored &&
       stored.payments.every((payment) => payment.orderId === order.id && payment.currency === order.currency && payment.amountMinor > 0 && payment.receivedAt.toISOString().slice(0, 10) <= pakistanCalendarDate(now)));
   };
+  // A paid current period is enough on its own: nothing below may take it away.
   if (validPaidPeriod(current)) return true;
   if (!current || current.amountMinor <= 0 || !validPaidPeriod(previous)) return false;
+  // A misconfigured cohort row must not lock students out.
+  const cycle = await sirahBillingCycle().catch(() => DEFAULT_SIRAH_CYCLE);
   // A plan whose own date is later than the grace day was already open until
   // that date; the cohort cycle must not shorten it.
   return withinCycleGrace(now, cycle) || periodStatus(current.plannedDueAt, current.amountMinor, current.paidMinor, now) !== "OVERDUE";
