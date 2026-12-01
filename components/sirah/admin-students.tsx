@@ -1659,11 +1659,11 @@ export function SirahAdminStudents({
                   >
                     <legend className="sr-only">{actionLabels[action]}</legend>
                     {action === "CLEAR_REDUCED_FEE" && (
-                      <p>This restores the registration fee from before the reduction. Existing ledger fees, payment plans and recorded payments remain in place.</p>
+                      <p>This restores the registration fee from before the reduction. A one-off course fee is restored too; with a monthly plan the old ledger fee is removed. Payment plans and recorded payments remain in place.</p>
                     )}
                     {action === "REDUCE_FEE" && (
                       <>
-                        <p>Current {selected.plan === "MONTHLY" ? "monthly" : "course"} fee: {formatSirahMoney(selected.amountMinor, selected.currency)}. {selected.plan === "MONTHLY" ? "The ledger course fee will be 12 times the reduced monthly fee." : "The ledger course fee will match the reduced fee."} Payment approval is a separate step.</p>
+                        <p>Current {selected.plan === "MONTHLY" ? "monthly" : "course"} fee: {formatSirahMoney(selected.amountMinor, selected.currency)}. {selected.plan === "MONTHLY" ? "No 12-month ledger fee is stored; set the monthly plan for this amount." : "The ledger course fee will match the reduced fee."} Payment approval is a separate step.</p>
                         <label>Reduced {selected.plan === "MONTHLY" ? "monthly" : "course"} fee ({selected.currency})
                           <input name="verifiedAmount" inputMode="decimal" required />
                         </label>
@@ -1675,7 +1675,7 @@ export function SirahAdminStudents({
                           Record received funds of{" "}
                           <strong>
                             {formatSirahMoney(
-                              selected.amountMinor,
+                              selected.planMonthlyMinor ?? selected.amountMinor,
                               selected.currency,
                             )}
                           </strong>
@@ -1708,7 +1708,7 @@ export function SirahAdminStudents({
                           <summary>Optional payment details</summary>
                           <p>
                             The saved fee and student’s receipt reference are
-                            used automatically. For a reduced fee, enter the actual transfer reference below if the student did not supply it. For a monthly ledger plan, enter the amount and reference of a payment already recorded in the current paid period.
+                            used automatically. For a reduced fee, enter the actual transfer reference below if the student did not supply it. For a monthly ledger plan, enter the amount and reference of a payment already recorded in the current paid period, or in the previous paid month during the grace period.
                           </p>
                           <div className={styles.amountFields}>
                             <label>
@@ -1717,7 +1717,7 @@ export function SirahAdminStudents({
                                 name="verifiedAmount"
                                 inputMode="decimal"
                                 placeholder={minorToDecimal(
-                                  selected.amountMinor,
+                                  selected.planMonthlyMinor ?? selected.amountMinor,
                                   selected.currency,
                                 )}
                               />
@@ -1938,10 +1938,10 @@ export function SirahAdminStudents({
                   const fresh = detail.rows.find((entry) => entry.id === id);
                   if (fresh) setSelected((current) => current?.id === id ? fresh : current);
                 }).catch(() => {});
-              }} onPlanSaved={() => {
+              }} onPlanSaved={(planMonthlyMinor) => {
                 const id = selected.id;
-                setSelected((current) => current?.id === id ? { ...current, hasMonthlyPlan: true } : current);
-                setData((current) => current ? { ...current, rows: current.rows.map((row) => row.id === id ? { ...row, hasMonthlyPlan: true } : row) } : current);
+                setSelected((current) => current?.id === id ? { ...current, hasMonthlyPlan: true, planMonthlyMinor } : current);
+                setData((current) => current ? { ...current, rows: current.rows.map((row) => row.id === id ? { ...row, hasMonthlyPlan: true, planMonthlyMinor } : row) } : current);
                 setReload((current) => current + 1);
               }} onFeeSaved={(fee) => {
                 const id = selected.id;

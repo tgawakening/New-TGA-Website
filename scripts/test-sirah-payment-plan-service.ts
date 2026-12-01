@@ -7,6 +7,7 @@ test("saving edits freezes current terms and keeps earlier ledger history separa
   let plan: Record<string, unknown> | null = null;
   const periods: Record<string, unknown>[] = [];
   const tx = {
+    sirahCohort: { findUnique: async () => null },
     sirahPaymentPlan: {
       findUnique: async () => plan && ({ ...plan, periods: periods.map(period => ({ ...period, payments: [] })) }),
       create: async ({ data }: { data: Record<string, unknown> }) => { plan = { id: "plan", ...data }; return plan; },

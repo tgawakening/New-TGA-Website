@@ -5,10 +5,15 @@ import test, { mock } from "node:test";
 
 const file = (p: string) => pathToFileURL(path.resolve(__dirname, p)).href;
 const queries: Record<string, unknown>[] = [];
-mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: { sirahOrder: { findMany: async ({ where }: { where: Record<string, unknown> }) => { queries.push(where); return []; } } } } });
+mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: { sirahOrder: { findMany: async ({ where }: { where: Record<string, unknown> }) => { queries.push(where); return "nextBillingAt" in where ? dueOrders : []; } },
+  $transaction: async (work: (tx: unknown) => Promise<unknown>) => work({ sirahOrder: { updateMany: async ({ where }: { where: { id: string } }) => { paused.push(where.id); return { count: 1 }; } } }) } } });
+const dueOrders: Record<string, unknown>[] = [];
+const paused: string[] = [], notices: string[] = [];
+const paidMonths: Record<string, boolean> = { paid: true, unpaid: false };
+mock.module(file("../services/sirah-payment-plan.service.ts"), { namedExports: { planSnapshot: async (_db: unknown, id: string) => ({ periods: [{ periodMonth: "2026-12", status: paidMonths[id] ? "PAID" : "OVERDUE" }] }) } });
 mock.module(file("../lib/sirah/readiness.ts"), { namedExports: { sirahSchemaAvailable: async () => true } });
 mock.module(file("../services/sirah-admin.service.ts"), { namedExports: { cancelSirahProvider: async () => {} } });
-mock.module(file("../services/sirah-notifications.service.ts"), { namedExports: { queuePendingInvitations: async () => {}, dispatchSirahNotifications: async () => ({}), queueSirahNotice: async () => {} } });
+mock.module(file("../services/sirah-notifications.service.ts"), { namedExports: { queuePendingInvitations: async () => {}, dispatchSirahNotifications: async () => ({}), queueSirahNotice: async (_tx: unknown, id: string) => { notices.push(id); } } });
 mock.module(file("../services/sirah-confirmation.service.ts"), { namedExports: { addMonthsClamped: (d: Date) => d, serializable: async () => {} } });
 mock.module(file("../services/sirah-online.service.ts"), { namedExports: { verifySirahStripeSession: async () => {}, verifySirahPaypal: async () => {}, resetUnsettledSirahCheckout: async () => {}, paypalRequest: async () => {} } });
 mock.module(file("../services/sirah-classroom-email.service.ts"), { namedExports: { runClassroomEmails: async () => ({}) } });
@@ -25,6 +30,21 @@ test("legacy maintenance excludes plan-approved orders from its end and renewal 
   assert.equal(processing.audits, undefined);
   const endedConditions = ended.OR as Record<string, unknown>[];
   assert.equal(endedConditions.find((item) => "programmeEnd" in item)?.audits, undefined);
+  // Students added as paid, or approved from a receipt, follow their ledger plan too.
+  assert.deepEqual(endedConditions.find((item) => "accessEndsAt" in item)?.NOT, {
+    paymentPlan: { isNot: null }, plan: "MONTHLY", method: { in: ["BANK_TRANSFER", "JAZZCASH"] }, paidCount: { gt: 0 },
+    cancelledAt: null, paymentState: { notIn: ["REFUNDED", "REFUND_PENDING"] },
+  });
+  assert.equal(endedConditions.find((item) => "programmeEnd" in item)?.NOT, undefined);
   assert.deepEqual(endedConditions.find((item) => "accessEndsAt" in item)?.audits, { none: { action: "MONTHLY_PLAN_ACCESS_APPROVED" } });
   assert.deepEqual(due.audits, { none: { action: "MONTHLY_PLAN_ACCESS_APPROVED" } });
+});
+
+test("the renewal sweep reminds but never pauses a paid student on a ledger plan", async () => {
+  const base = { plan: "MONTHLY", method: "JAZZCASH", paidCount: 1, cancelledAt: null, paymentState: "PAID", enrolmentState: "ACTIVE", nextBillingAt: new Date("2026-12-06T19:00:00Z"), programmeStart: new Date("2026-11-07T00:00:00Z"), revision: 1 };
+  dueOrders.push({ ...base, id: "paid", paymentPlan: { id: "p1" } }, { ...base, id: "unpaid", paymentPlan: { id: "p2" } }, { ...base, id: "no-plan", paymentPlan: null });
+  const { maintainSirahOrders } = await import("../services/sirah-maintenance.service");
+  await maintainSirahOrders();
+  assert.deepEqual(notices, ["unpaid", "no-plan"]);
+  assert.deepEqual(paused, ["no-plan"]);
 });

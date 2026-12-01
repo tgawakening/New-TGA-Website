@@ -21,7 +21,9 @@ import {
 import { runClassroomEmails } from "./sirah-classroom-email.service";
 import { runLmsNotifications } from "@/lib/lms/notifications";
 import { purgeExpiredArchivedSirahOrders } from "./sirah-records.service";
-import { PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
+import { isPaidManualMonthly, PAID_MANUAL_MONTHLY_WITH_PLAN, PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
+import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
+import { planSnapshot } from "./sirah-payment-plan.service";
 
 /** Minutes a checkout may sit in PROCESSING before the sweep reconciles it. */
 const SIRAH_PROCESSING_GRACE_MS = 20 * 60 * 1000;
@@ -114,7 +116,13 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
   );
   const ended = await prisma.sirahOrder.findMany({
     where: {
-      OR: [{ programmeEnd: { lte: now } }, { accessEndsAt: { lte: now }, audits: { none: { action: PLAN_ACTIVATION_ACTION } } }],
+      OR: [{ programmeEnd: { lte: now } }, {
+        // Monthly-plan students are never paused here: their access follows
+        // the paid ledger periods and the cohort grace day.
+        accessEndsAt: { lte: now },
+        audits: { none: { action: PLAN_ACTIVATION_ACTION } },
+        NOT: PAID_MANUAL_MONTHLY_WITH_PLAN,
+      }],
       enrolmentState: { in: ["ACTIVE", "PENDING"] },
       archivedAt: null,
     },
@@ -251,9 +259,17 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
       archivedAt: null,
       audits: { none: { action: PLAN_ACTIVATION_ACTION } },
     },
+    include: { paymentPlan: { select: { id: true } } },
     take: 100,
   });
   for (const order of due) {
+    const onLedgerPlan = !!order.paymentPlan && isPaidManualMonthly(order);
+    if (onLedgerPlan) {
+      const month = pakistanCalendarDate(order.nextBillingAt!).slice(0, 7);
+      // Unreadable plan: remind as before rather than fail the whole sweep.
+      const period = (await planSnapshot(prisma, order.id, now).catch(() => null))?.periods.find((item) => item.periodMonth === month);
+      if (period?.status === "PAID") continue;
+    }
     await prisma.$transaction(async (tx) => {
       await queueSirahNotice(
         tx,
@@ -263,6 +279,8 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
       );
       // Cohort cycle: the renewal is now due and unpaid, but access stays
       // open through the grace day; the boundary pass above pauses it after.
+      // A ledger plan keeps its state: its periods decide access.
+      if (onLedgerPlan) return;
       const graceEnd = cycleGraceEnd(order, order.nextBillingAt!);
       if (order.paymentState === "PAID")
         await tx.sirahOrder.updateMany({

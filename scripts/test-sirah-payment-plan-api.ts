@@ -8,11 +8,12 @@ class TestError extends Error { constructor(message: string, public status = 400
 let allowed = true, planEnabled = true, superAdmin = false;
 const audits: Record<string, unknown>[] = [];
 const payments: Record<string, unknown>[] = [];
-const plan = { periods: [{ id: "period-a", periodMonth: "2026-11", amountMinor: 5000, paidMinor: 2000 }] };
+const plan = { periods: [{ id: "period-a", periodMonth: "2026-11", amountMinor: 5000, paidMinor: 2000 }, { id: "period-b", periodMonth: "2026-12", amountMinor: 5000, paidMinor: 0 }] };
 const tx = {
   sirahOrder: { findUnique: async () => ({ id: "order-a", currency: "PKR" }), findUniqueOrThrow: async () => ({ currency: "PKR" }) },
   sirahLedgerPayment: { create: async ({ data }: { data: Record<string, unknown> }) => { payments.push(data); },
     findFirst: async ({ where }: { where: { id: string; orderId: string } }) => payments.find(p => p.id === where.id && p.orderId === where.orderId) ?? null,
+    updateMany: async ({ where, data }: { where: { id: string; orderId: string; periodId: string }; data: { periodId: string } }) => { const row = payments.find(p => p.id === where.id && p.orderId === where.orderId && p.periodId === where.periodId); if (!row) return { count: 0 }; row.periodId = data.periodId; return { count: 1 }; },
     deleteMany: async ({ where }: { where: { id: string; orderId: string } }) => { const index = payments.findIndex(p => p.id === where.id && p.orderId === where.orderId); if (index < 0) return { count: 0 }; payments.splice(index, 1); return { count: 1 }; } },
 };
 mock.module("server-only", { namedExports: {} });
@@ -56,4 +57,17 @@ test("only a super admin can remove the selected payment on the selected order a
   superAdmin = true; assert.equal((await post(remove("other"))).status, 404); assert.equal(payments.length, 3);
   assert.equal((await post(remove("one"))).status, 200); assert.deepEqual(payments.map(p => p.id), ["two", "other"]);
   assert.equal(audits.length, 1); assert.equal(audits[0].actor, "admin:test"); assert.equal(audits[0].action, "LEDGER_PAYMENT_REMOVED"); assert.equal((audits[0].detail as { paymentId: string; periodId: string }).paymentId, "one"); assert.equal((audits[0].detail as { periodId: string }).periodId, "period-a");
+});
+
+
+test("a super admin can correct a payment period with a reason without changing the payment or recording a duplicate", async () => {
+  payments.length = 0; audits.length = 0; planEnabled = true;
+  payments.push({ id: "p", orderId: "order-a", periodId: "period-b", amountMinor: 3000, currency: "PKR", method: "JAZZCASH", receivedAt: new Date("2026-11-30") });
+  const correct = (periodMonth = "2026-11", fromPeriodId = "period-b") => new Request("https://example.test/api/admin/sirah/ledger", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "order-a", action: "correctPeriod", paymentId: "p", fromPeriodId, periodMonth, reason: "Wrong month selected" }) });
+  superAdmin = false; assert.equal((await post(correct())).status, 403);
+  superAdmin = true; assert.equal((await post(correct("2026-10"))).status, 409);
+  assert.equal((await post(correct())).status, 200);
+  assert.equal(payments.length, 1); assert.equal(payments[0].periodId, "period-a"); assert.equal(payments[0].amountMinor, 3000);
+  assert.equal(audits[0].action, "LEDGER_PAYMENT_PERIOD_CORRECTED");
+  assert.equal((await post(correct())).status, 409); assert.equal(audits.length, 1);
 });

@@ -2,6 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { currencyScale, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { addMoney, moneyGroups, planNextDueTotals, revenueProgram, type CourseIdentity } from "@/lib/sirah/course-revenue";
+import type { BillingCycle } from "@/lib/sirah/billing-cycle";
+import { sirahBillingCycle } from "./sirah-billing-cycle.service";
 import type { PlanTerms, StoredPeriod } from "@/lib/sirah/payment-plan";
 import { inRevenuePeriod, reportPeriod, type RevenuePeriod } from "@/lib/sirah/course-revenue-period";
 
@@ -33,7 +35,7 @@ function legacySettlementProven(registration: Legacy, payment: Payment) {
   }
   return true; // Staff-confirmed manual methods.
 }
-export function aggregateCourseRevenue(courses: CourseIdentity[], registrations: Legacy[], orders: Order[], now = new Date(), period: RevenuePeriod = reportPeriod("all", now)) {
+export function aggregateCourseRevenue(courses: CourseIdentity[], registrations: Legacy[], orders: Order[], now = new Date(), period: RevenuePeriod = reportPeriod("all", now), cycle?: BillingCycle) {
   const buckets = new Map<string, Bucket>();
   function bucket(course: CourseIdentity, source: "legacy" | "sirah") {
     const identity = revenueProgram(course, source);
@@ -83,7 +85,7 @@ export function aggregateCourseRevenue(courses: CourseIdentity[], registrations:
     const pending = ["UNPAID", "PROCESSING", "AWAITING_REVIEW"].includes(order.paymentState) && !["CANCELLED", "COMPLETED"].includes(order.enrolmentState);
     if (pending) { b.pendingCount++; if (!order.paymentPlan) addMoney(b.pending, order.currency, order.amountMinor); }
     if (order.paymentPlan && !["CANCELLED", "COMPLETED"].includes(order.enrolmentState)) {
-      const plan = planNextDueTotals(order.paymentPlan, order.paymentPlan.periods, now);
+      const plan = planNextDueTotals(order.paymentPlan, order.paymentPlan.periods, now, cycle);
       addMoney(b.due, order.currency, plan.dueMinor); addMoney(b.upcoming, order.currency, plan.upcomingMinor);
     }
   }
@@ -99,10 +101,11 @@ export function aggregateCourseRevenue(courses: CourseIdentity[], registrations:
 
 export async function courseRevenueReport(period?: RevenuePeriod) {
   // Do not call the main admin dashboard loader: it performs payment maintenance writes.
-  const [courses, registrations, orders] = await Promise.all([
+  const [cycle, courses, registrations, orders] = await Promise.all([
+    sirahBillingCycle(),
     prisma.course.findMany({ select: { id: true, slug: true, title: true } }),
     prisma.registration.findMany({ where: { sirahOrder: null }, select: { id: true, paymentReference: true, pricingSnapshot: true, course: { select: { id: true, slug: true, title: true } }, status: true, finalAmount: true, selectedCurrency: true, payment: { select: { id: true, amount: true, currency: true, provider: true, status: true, paidAt: true, createdAt: true, rawPayloadJson: true } } } }),
     prisma.sirahOrder.findMany({ where: { excludedAt: null, archivedAt: null }, select: { reference: true, course: { select: { id: true, slug: true, title: true } }, currency: true, amountMinor: true, paymentState: true, enrolmentState: true, events: { where: { kind: { in: ["FIRST", "RENEWAL", "REFUND"] } }, select: { id: true, provider: true, amountMinor: true, currency: true, createdAt: true, kind: true } }, audits: { where: { action: "REFUND_VERIFIED" }, select: { detail: true, createdAt: true } }, ledgerPayments: { select: { id: true, method: true, amountMinor: true, currency: true, receivedAt: true } }, paymentPlan: { include: { periods: { include: { payments: { select: { amountMinor: true } } } } } } } }),
   ]);
-  return aggregateCourseRevenue(courses, registrations, orders, new Date(), period);
+  return aggregateCourseRevenue(courses, registrations, orders, new Date(), period, cycle);
 }

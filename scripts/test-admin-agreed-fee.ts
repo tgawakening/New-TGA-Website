@@ -12,3 +12,11 @@ test("falls back only when no ledger fee is set and does not guess missing curre
   assert.equal(displayAgreedFee(order), formatSirahMoney(order.amountMinor, order.currency));
   assert.equal(displayAgreedFee({ ...order, ledgerFeeMinor: 1500000 }), "Currency not recorded; set the fee again");
 });
+
+test("a monthly plan shows its monthly amount, never the ledger fee or the registration totals", () => {
+  const stale = { amountMinor: 350000, totalMinor: 4200000, currency: "PKR", ledgerFeeMinor: 1200000, ledgerFeeCurrency: "PKR", planMonthlyMinor: 100000 };
+  assert.equal(displayAgreedFee(stale).replace(/\s/g, " "), "PKR 1,000 / month");
+  assert.equal(displayAgreedFee({ ...stale, planMonthlyMinor: 150050 }).replace(/\s/g, " "), "PKR 1,500.50 / month");
+  assert.equal(displayAgreedFee({ ...stale, planMonthlyMinor: 100000, ledgerFeeMinor: null, ledgerFeeCurrency: null }).replace(/\s/g, " "), "PKR 1,000 / month");
+  assert.equal(displayAgreedFee({ ...stale, planMonthlyMinor: null }), formatSirahMoney(1200000, "PKR"));
+});

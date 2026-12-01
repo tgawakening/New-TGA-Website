@@ -1,11 +1,12 @@
 "use client";
 import { useState, type FormEvent } from "react";
 import { formatSirahMoney, minorToDecimal } from "@/lib/sirah/catalog";
+import { ordinal, type BillingCycle } from "@/lib/sirah/billing-cycle";
 import styles from "./admin-ledger.module.css";
 
-export type PaymentPlan = { billingDay: number; firstDueAt: string; monthlyMinor: number; arrearsPartMinor: number; openingArrearsMinor: number; remainingArrearsMinor: number; outstandingMinor: number; changeAt: string | null; nextMonthlyMinor: number | null; nextArrearsMinor: number | null; periods: { id: string | null; periodMonth: string; dueAt: string; amountMinor: number; arrearsPartMinor: number; paidMinor: number; status: string }[] };
+export type PaymentPlan = { currentMonthlyMinor: number; billingDay: number; firstDueAt: string; monthlyMinor: number; arrearsPartMinor: number; openingArrearsMinor: number; remainingArrearsMinor: number; outstandingMinor: number; changeAt: string | null; nextMonthlyMinor: number | null; nextArrearsMinor: number | null; periods: { id: string | null; periodMonth: string; dueAt: string; amountMinor: number; arrearsPartMinor: number; paidMinor: number; status: string }[] };
 
-export function AdminPaymentPlan({ id, currency, plan, unlinkedPayments, canEdit, reload, onSaved }: { id: string; currency: string; plan: PaymentPlan | null; unlinkedPayments: { id: string; amountMinor: number; currency: string; method: string; receivedAt: string }[]; canEdit: boolean; reload: () => Promise<unknown>; onSaved?: () => void }) {
+export function AdminPaymentPlan({ id, currency, plan, unlinkedPayments, canEdit, cycle, reload, onSaved }: { cycle: BillingCycle; id: string; currency: string; plan: PaymentPlan | null; unlinkedPayments: { id: string; amountMinor: number; currency: string; method: string; receivedAt: string }[]; canEdit: boolean; reload: () => Promise<{ paymentPlan: PaymentPlan | null }>; onSaved?: (planMonthlyMinor: number | null) => void }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const current = plan?.periods.at(-1);
   const value = (n: number | null | undefined) => n == null ? "" : minorToDecimal(n, currency);
@@ -15,11 +16,12 @@ export function AdminPaymentPlan({ id, currency, plan, unlinkedPayments, canEdit
     try {
       const response = await fetch("/api/admin/sirah/ledger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "plan", ...Object.fromEntries(form.entries()) }) });
       const result = await response.json(); if (!response.ok) throw new Error(result.error || "Unable to save plan. Please try again.");
-      await reload(); onSaved?.(); setOpen(false);
+      const updated = await reload(); onSaved?.(updated.paymentPlan?.currentMonthlyMinor ?? null); setOpen(false);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to save plan."); } finally { setBusy(false); }
   }
   return <div className={styles.plan}>
     <h5>Monthly payment plan</h5>
+    <p>From December 2026, monthly payments are due on the {ordinal(cycle.billingDay)} (the cohort billing day). Access continues through the {ordinal(cycle.graceDay)} when the previous month is paid. A first payment agreed for later in its month keeps that date.</p>
     {plan ? <>
       {current ? <div className={styles.summary}>
         <p>Current period: {current.periodMonth}<br />Due {current.dueAt.slice(0, 10)}</p>
@@ -40,7 +42,7 @@ export function AdminPaymentPlan({ id, currency, plan, unlinkedPayments, canEdit
       <p className={styles.planHint}>Unassigned ledger payments are linked to the earliest current or past open periods in payment-date order when they fit. Payments that do not fit are left unlinked for manual reconciliation.</p>
       <label>Monthly amount ({currency})<input name="monthly" type="number" min="0" step="any" required defaultValue={value(plan?.monthlyMinor)} /></label>
       <label>Arrears portion per month<input name="arrearsPart" type="number" min="0" step="any" required defaultValue={value(plan?.arrearsPartMinor) || "0"} /></label>
-      <label>Billing day (1–31)<input name="billingDay" type="number" min="1" max="31" required defaultValue={plan?.billingDay ?? 1} /></label>
+      <label>Billing day (1–31)<input name="billingDay" type="number" min="1" max="31" required defaultValue={plan?.billingDay ?? cycle.billingDay} /></label>
       {!plan && <><label>First due date<input name="firstDue" type="date" required /></label><label>Opening arrears ({currency})<input name="openingArrears" type="number" min="0" step="any" required defaultValue="0" /></label></>}
       <label>Optional change date<input name="changeAt" type="date" defaultValue={plan?.changeAt?.slice(0, 10) ?? ""} /></label>
       <label>Second monthly amount<input name="nextMonthly" type="number" min="0" step="any" defaultValue={value(plan?.nextMonthlyMinor)} /></label>

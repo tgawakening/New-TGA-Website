@@ -1,2 +1,24 @@
 export const PLAN_ACTIVATION_ACTION = "MONTHLY_PLAN_ACCESS_APPROVED";
+export const PERIOD_CORRECTED_ACTION = "LEDGER_PAYMENT_PERIOD_CORRECTED";
 export const planReferenceAuditId = (eventId: string) => `plan:${eventId}`;
+
+const MANUAL_METHODS = ["BANK_TRANSFER", "JAZZCASH"];
+const REFUNDED_STATES = ["REFUNDED", "REFUND_PENDING"];
+
+/** A manual monthly student whose first payment was verified as a receipt or
+ * added by staff ("add paid registration"), rather than approved from the plan.
+ * With a ledger plan, later payments are ledger periods and paidCount stays put. */
+export function isPaidManualMonthly(order: { plan: string; method: string | null; paidCount: number; cancelledAt: Date | null; paymentState: string }) {
+  return order.plan === "MONTHLY" && MANUAL_METHODS.includes(order.method || "") &&
+    order.paidCount > 0 && !order.cancelledAt && !REFUNDED_STATES.includes(order.paymentState);
+}
+
+/** The same rule as a query, limited to orders that have a ledger plan. */
+export const PAID_MANUAL_MONTHLY_WITH_PLAN = {
+  paymentPlan: { isNot: null },
+  plan: "MONTHLY",
+  method: { in: MANUAL_METHODS },
+  paidCount: { gt: 0 },
+  cancelledAt: null,
+  paymentState: { notIn: REFUNDED_STATES },
+};
