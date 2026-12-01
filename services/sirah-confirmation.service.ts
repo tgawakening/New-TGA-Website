@@ -1,5 +1,6 @@
 import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
 import { canRecoverSirahManualPayment } from "@/lib/sirah/manual-review";
+import { planReferenceAuditId } from "@/lib/sirah/plan-activation";
 import "server-only";
 import { Prisma, type SirahOrder } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -74,6 +75,8 @@ export type VerifiedSirahPayment = {
   suppressNotices?: boolean;
 };
 export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionClient, input: VerifiedSirahPayment) {
+    if (input.eventId.startsWith("manual:") && await tx.sirahAudit.findUnique({ where: { id: planReferenceAuditId(input.eventId) }, select: { id: true } }))
+      throw new SirahError("This payment reference was already used to approve a monthly plan.", 409);
     const seen = await tx.sirahPaymentEvent.findUnique({
       where: { id: input.eventId },
     });

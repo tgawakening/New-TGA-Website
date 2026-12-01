@@ -1,5 +1,5 @@
 import { sirahUser, sirahResponseError, privateJson } from "@/lib/sirah/http";
-import { canAccessSirah } from "@/services/sirah-confirmation.service";
+import { canAccessSirahWithPlan } from "@/services/sirah-plan-access.service";
 import {
   ownedSirahOrder,
   SirahError,
@@ -12,7 +12,7 @@ export async function GET(
   try {
     const user = await sirahUser((await params).id);
     const order = await ownedSirahOrder((await params).id, user.id);
-    if (order.paymentState !== "PAID" || !canAccessSirah(order))
+    if (order.paymentState !== "PAID" || !(await canAccessSirahWithPlan(order)))
       throw new SirahError(
         "Course invitation is available after verified payment and enrolment approval.",
         403,

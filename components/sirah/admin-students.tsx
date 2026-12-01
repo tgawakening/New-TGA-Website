@@ -1708,7 +1708,7 @@ export function SirahAdminStudents({
                           <summary>Optional payment details</summary>
                           <p>
                             The saved fee and student’s receipt reference are
-                            used automatically. For a reduced fee, enter the actual transfer reference below if the student did not supply it.
+                            used automatically. For a reduced fee, enter the actual transfer reference below if the student did not supply it. For a monthly ledger plan, enter the amount and reference of a payment already recorded in the current paid period.
                           </p>
                           <div className={styles.amountFields}>
                             <label>

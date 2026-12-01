@@ -7,7 +7,7 @@ import { emailConfigured } from "@/lib/email-config";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { sirahEnrolmentAllows } from "@/lib/sirah/classroom";
 import { announcementEmail, reminderEmail, welcomeEmail, type RenderedEmail } from "@/lib/sirah/classroom-emails";
-import { canAccessSirah } from "./sirah-confirmation.service";
+import { canAccessSirahWithPlan } from "./sirah-plan-access.service";
 
 /** Classroom email: a queue in SirahClassroomEmail, filled by the sweep and by
  * two admin/payment events, drained by dispatchClassroomEmails. One row per
@@ -71,10 +71,10 @@ async function latestOrders(userIds: string[]) {
   return latest;
 }
 
-function admitted(user: StudentRow, order: Awaited<ReturnType<typeof prisma.sirahOrder.findFirst>> | undefined, now: Date) {
+async function admitted(user: StudentRow, order: Awaited<ReturnType<typeof prisma.sirahOrder.findFirst>> | undefined, now: Date) {
   if (user.status !== "ACTIVE") return false;
   const enrollment = user.enrollments?.find((item) => item.course?.slug === SIRAH_SLUG) ?? null;
-  return sirahEnrolmentAllows({ enrollment, order: order ?? null, orderGrantsAccess: Boolean(order && canAccessSirah(order, now)) });
+  return sirahEnrolmentAllows({ enrollment, order: order ?? null, orderGrantsAccess: order ? await canAccessSirahWithPlan(order, now) : false });
 }
 
 const toStudent = (user: StudentRow): Student => ({
@@ -94,14 +94,15 @@ export async function listEnrolledStudents(now = new Date()): Promise<Student[]>
   if (!ids.length) return [];
   const users = (await prisma.user.findMany({ where: { id: { in: ids } }, select: studentSelect })) as StudentRow[];
   const orders = await latestOrders(ids);
-  return users.filter((user) => admitted(user, orders.get(user.id), now)).map(toStudent);
+  const allowed = await Promise.all(users.map((user) => admitted(user, orders.get(user.id), now)));
+  return users.filter((_, index) => allowed[index]).map(toStudent);
 }
 
 export async function enrolledStudent(userId: string, now = new Date()): Promise<Student | null> {
   const user = (await prisma.user.findUnique({ where: { id: userId }, select: studentSelect })) as StudentRow | null;
   if (!user) return null;
   const orders = await latestOrders([userId]);
-  return admitted(user, orders.get(userId), now) ? toStudent(user) : null;
+  return await admitted(user, orders.get(userId), now) ? toStudent(user) : null;
 }
 
 /* ---------- Queueing ---------- */

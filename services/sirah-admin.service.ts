@@ -37,7 +37,6 @@ import {
 } from "@/lib/sirah/admin-custom";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 import {
-  confirmSirahPayment,
   confirmSirahPaymentInTransaction,
   afterSirahPaymentConfirmed,
   addMonthsClamped,
@@ -61,6 +60,8 @@ import { clearAgreedFee, FEE_CHANGE_ACTIONS, getActiveFeeReduction } from "./sir
 import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
+import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
+import { planSnapshot } from "./sirah-payment-plan.service";
 /** Payment-ledger kinds that move money: a verified payment received (first or
  * renewal) and a recorded refund. FAILED events carry no money. */
 export const SIRAH_RECEIVED_KINDS = ["FIRST", "RENEWAL"];
@@ -863,7 +864,51 @@ export async function actOnSirahOrder(
         !!input.note &&
         !!input.verifiedTransfer,
     };
-    if (!reduction) return confirmSirahPayment(payment);
+    const hasPlan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } });
+    if (hasPlan) {
+      if (reduction) throw new SirahError("Clear or reconcile the reduced fee before approving the monthly plan.", 409);
+      if (!input.verifiedAmount || (!input.transactionReference?.trim() && !submittedReference) || /^TGA-REVIEW-/i.test(reference))
+        throw new SirahError("Enter the amount and actual transaction reference for the recorded monthly payment.");
+      const result = await serializable(async (tx) => {
+        await lockLedgerOrder(tx, order.id);
+        await assertLedgerUnlocked(tx, order.id);
+        const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+        if (current.revision !== input.revision || current.enrolmentState !== "PENDING" || current.archivedAt || current.cancelledAt ||
+            current.paidCount || current.paidMinor || !["AWAITING_REVIEW", "UNPAID", "REJECTED", "FAILED"].includes(current.paymentState) ||
+            current.currency !== currency || (current.method && current.method !== method) ||
+            (current.programmeEnd && current.programmeEnd <= new Date()))
+          throw new SirahError("This registration changed or cannot be approved. Reload and review it.", 409);
+        if (current.accessEndsAt) throw new SirahError("This registration has an existing access expiry. Reconcile it before approving the monthly plan; no payment was changed.", 409);
+        const terms = await tx.sirahPaymentPlan.findUnique({ where: { orderId: current.id }, select: { firstDueAt: true } });
+        const snapshotAt = terms ? new Date(Math.max(Date.now(), terms.firstDueAt.getTime() + 12 * 60 * 60 * 1000)) : new Date();
+        const plan = await planSnapshot(tx, current.id, snapshotAt);
+        const period = plan?.periods.at(-1);
+        if (!period?.id || period.amountMinor <= 0 || period.status !== "PAID")
+          throw new SirahError("The current or first monthly period must be fully paid in the ledger before access can be approved.", 409);
+        const ledger = await tx.sirahLedgerPayment.findMany({ where: { orderId: current.id, periodId: period.id } });
+        const matched = ledger.filter((entry) => entry.amountMinor === amount && entry.method === (method === "BANK_TRANSFER" ? "BANK" : method));
+        if (ledger.some((entry) => entry.currency !== currency || entry.amountMinor <= 0 || entry.receivedAt.toISOString().slice(0, 10) > pakistanCalendarDate(new Date())) ||
+            ledger.reduce((sum, entry) => sum + entry.amountMinor, 0) !== period.paidMinor ||
+            matched.length !== 1)
+          throw new SirahError("The verified amount and method must match one recorded payment in the current period.", 409);
+        if (await tx.sirahPaymentEvent.findUnique({ where: { id: eventId } }) || await tx.sirahAudit.findUnique({ where: { id: planReferenceAuditId(eventId) } }))
+          throw new SirahError("This payment reference has already been used. Reconcile it before approving.", 409);
+        await tx.sirahAudit.create({ data: { id: planReferenceAuditId(eventId), orderId: current.id, actor, action: PLAN_ACTIVATION_ACTION,
+          detail: { paymentId: matched[0].id, periodId: period.id, periodMonth: period.periodMonth, reference, method, currency, amountMinor: amount, fundsConfirmed: true } } });
+        await tx.sirahOrder.update({ where: { id: current.id }, data: { method, paymentState: "PAID", enrolmentState: "ACTIVE", revision: { increment: 1 } } });
+        return { duplicate: false };
+      });
+      return afterSirahPaymentConfirmed(order.id, result);
+    }
+    if (!reduction) {
+      const result = await serializable(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM SirahOrder WHERE id = ${order.id} FOR UPDATE`;
+        if (await tx.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } }))
+          throw new SirahError("A monthly plan was added. Reload and approve against its paid period.", 409);
+        return confirmSirahPaymentInTransaction(tx, payment);
+      });
+      return afterSirahPaymentConfirmed(order.id, result);
+    }
     const result = await serializable(async (tx) => {
       await lockLedgerOrder(tx, order.id);
       await assertLedgerUnlocked(tx, order.id);

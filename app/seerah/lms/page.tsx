@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { canAccessSirah } from "@/services/sirah-confirmation.service";
+import { canAccessSirahWithPlan } from "@/services/sirah-plan-access.service";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { getSirahStudentAccess } from "@/services/sirah-classroom.service";
 
@@ -26,7 +26,7 @@ export default async function SeerahLmsPage() {
     redirect("/dashboard");
   }
 
-  if (order && canAccessSirah(order)) {
+  if (order && await canAccessSirahWithPlan(order)) {
     return (
       <main className="ga-page">
         <section className="ga-section">

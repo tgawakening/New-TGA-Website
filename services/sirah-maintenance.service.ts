@@ -21,6 +21,7 @@ import {
 import { runClassroomEmails } from "./sirah-classroom-email.service";
 import { runLmsNotifications } from "@/lib/lms/notifications";
 import { purgeExpiredArchivedSirahOrders } from "./sirah-records.service";
+import { PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
 
 /** Minutes a checkout may sit in PROCESSING before the sweep reconciles it. */
 const SIRAH_PROCESSING_GRACE_MS = 20 * 60 * 1000;
@@ -113,7 +114,7 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
   );
   const ended = await prisma.sirahOrder.findMany({
     where: {
-      OR: [{ programmeEnd: { lte: now } }, { accessEndsAt: { lte: now } }],
+      OR: [{ programmeEnd: { lte: now } }, { accessEndsAt: { lte: now }, audits: { none: { action: PLAN_ACTIVATION_ACTION } } }],
       enrolmentState: { in: ["ACTIVE", "PENDING"] },
       archivedAt: null,
     },
@@ -248,6 +249,7 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
       paidCount: { lt: 12 },
       method: { in: ["BANK_TRANSFER", "JAZZCASH"] },
       archivedAt: null,
+      audits: { none: { action: PLAN_ACTIVATION_ACTION } },
     },
     take: 100,
   });

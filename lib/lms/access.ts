@@ -3,7 +3,7 @@ import type { LmsSession, ZoomHost } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_BATCH, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { sirahEnrolmentAllows } from "@/lib/sirah/classroom";
-import { canAccessSirah } from "@/services/sirah-confirmation.service";
+import { canAccessSirahWithPlan } from "@/services/sirah-plan-access.service";
 
 /**
  * Who may join or start a live session.
@@ -56,7 +56,7 @@ export async function sirahStudentCohortAccess(userId: string, now = new Date())
     prisma.enrollment.findFirst({ where: { userId, course: { slug: SIRAH_SLUG } }, select: { status: true, registrationId: true } }),
     prisma.sirahOrder.findFirst({ where: { userId, course: { slug: SIRAH_SLUG }, archivedAt: null }, orderBy: { createdAt: "desc" } }),
   ]);
-  const allowed = sirahEnrolmentAllows({ enrollment, order, orderGrantsAccess: Boolean(order && canAccessSirah(order, now)) });
+  const allowed = sirahEnrolmentAllows({ enrollment, order, orderGrantsAccess: order ? await canAccessSirahWithPlan(order, now) : false });
   return { allowed, cohortId: allowed ? (order?.batchCode ?? SIRAH_BATCH) : null };
 }
 

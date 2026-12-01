@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { sirahSchemaAvailable } from "@/lib/sirah/readiness";
 import { lessonNeighbours, sirahEnrolmentAllows, toLessonView } from "@/lib/sirah/classroom";
-import { canAccessSirah } from "@/services/sirah-confirmation.service";
+import { canAccessSirahWithPlan } from "@/services/sirah-plan-access.service";
 
 type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
 
@@ -24,7 +24,7 @@ export async function getSirahStudentAccess(): Promise<
     allowed: sirahEnrolmentAllows({
       enrollment,
       order,
-      orderGrantsAccess: Boolean(order && canAccessSirah(order)),
+      orderGrantsAccess: order ? await canAccessSirahWithPlan(order) : false,
     }),
   };
 }
