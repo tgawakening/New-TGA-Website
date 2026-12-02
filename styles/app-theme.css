@@ -1,0 +1,192 @@
+/* TGA app design system: semantic tokens for the signed-in app shell.
+ *
+ * Imported once from app/globals.css, after Tailwind. The colour tokens are
+ * scoped to pages that render the new shell (`[data-ui="app"]`), so the
+ * marketing site and the existing admin and classroom screens stay exactly as
+ * they are. `:root:has(...)` (not a wrapper element) keeps portalled dialogs,
+ * menus and toasts on the same tokens as the page underneath them.
+ *
+ * Palette: one deep, calm teal (hue 200) for brand and actions; warm gold only
+ * for achievements and the live badge; warm-neutral surfaces. Low chroma on
+ * large surfaces, higher chroma on actions and badges. Dark mode re-chooses
+ * every colour (it does not invert) and keeps borders lighter than surfaces.
+ * Every text pair here measures at least 4.5:1 in both themes. */
+
+@custom-variant dark (&:is(.dark *));
+
+:root:has([data-ui="app"]) {
+  color-scheme: light;
+
+  --background: oklch(0.985 0.006 85);
+  --foreground: oklch(0.24 0.02 220);
+  --card: oklch(0.998 0.003 85);
+  --card-foreground: oklch(0.24 0.02 220);
+  --popover: oklch(0.998 0.003 85);
+  --popover-foreground: oklch(0.24 0.02 220);
+
+  --primary: oklch(0.45 0.09 200);
+  --primary-foreground: oklch(0.985 0.01 200);
+  --secondary: oklch(0.955 0.01 85);
+  --secondary-foreground: oklch(0.28 0.02 220);
+  --muted: oklch(0.955 0.01 85);
+  --muted-foreground: oklch(0.48 0.02 220);
+  --accent: oklch(0.945 0.022 200);
+  --accent-foreground: oklch(0.33 0.07 200);
+  --destructive: oklch(0.52 0.19 27);
+  --destructive-foreground: oklch(0.985 0.01 27);
+
+  --border: oklch(0.905 0.01 85);
+  --input: oklch(0.87 0.012 85);
+  --ring: oklch(0.52 0.11 200);
+
+  /* TGA additions */
+  --brand: oklch(0.45 0.09 200);
+  --brand-soft: oklch(0.945 0.025 200);
+  --success: oklch(0.48 0.11 155);
+  --success-soft: oklch(0.95 0.035 155);
+  --warning: oklch(0.5 0.11 55);
+  --warning-soft: oklch(0.955 0.04 75);
+  --live: oklch(0.8 0.14 78);
+  --live-foreground: oklch(0.27 0.05 65);
+  --gold: oklch(0.52 0.11 75);
+  --gold-soft: oklch(0.95 0.045 85);
+
+  --sidebar: oklch(0.975 0.008 85);
+
+  --radius: 0.75rem;
+
+  /* --app-font-ui / --app-font-arabic come from next/font (app/(app)/layout.tsx). */
+  --font-stack-ui: var(--app-font-ui), "Amiri Marks", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-stack-arabic: var(--app-font-arabic), "Amiri", "Noto Naskh Arabic", "Traditional Arabic", serif;
+  --elevation: 0 1px 2px oklch(0.24 0.02 220 / 0.05), 0 2px 10px -2px oklch(0.24 0.02 220 / 0.06);
+}
+
+:root.dark:has([data-ui="app"]) {
+  color-scheme: dark;
+
+  --background: oklch(0.19 0.015 220);
+  --foreground: oklch(0.95 0.008 85);
+  --card: oklch(0.225 0.017 220);
+  --card-foreground: oklch(0.95 0.008 85);
+  --popover: oklch(0.24 0.018 220);
+  --popover-foreground: oklch(0.95 0.008 85);
+
+  --primary: oklch(0.74 0.1 195);
+  --primary-foreground: oklch(0.18 0.03 210);
+  --secondary: oklch(0.27 0.016 220);
+  --secondary-foreground: oklch(0.93 0.01 85);
+  --muted: oklch(0.26 0.015 220);
+  --muted-foreground: oklch(0.75 0.015 85);
+  --accent: oklch(0.29 0.03 200);
+  --accent-foreground: oklch(0.93 0.02 195);
+  --destructive: oklch(0.7 0.17 25);
+  --destructive-foreground: oklch(0.18 0.03 25);
+
+  --border: oklch(0.32 0.018 220);
+  --input: oklch(0.36 0.02 220);
+  --ring: oklch(0.76 0.1 195);
+
+  --brand: oklch(0.74 0.1 195);
+  --brand-soft: oklch(0.28 0.035 200);
+  --success: oklch(0.76 0.13 155);
+  --success-soft: oklch(0.28 0.04 155);
+  --warning: oklch(0.82 0.12 75);
+  --warning-soft: oklch(0.29 0.04 70);
+  --live: oklch(0.82 0.13 80);
+  --live-foreground: oklch(0.22 0.04 65);
+  --gold: oklch(0.82 0.13 80);
+  --gold-soft: oklch(0.29 0.045 75);
+
+  --sidebar: oklch(0.205 0.016 220);
+
+  --elevation: 0 1px 2px oklch(0 0 0 / 0.3), 0 2px 10px -2px oklch(0 0 0 / 0.25);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-live: var(--live);
+  --color-live-foreground: var(--live-foreground);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-sidebar: var(--sidebar);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-card: var(--elevation);
+
+  /* Stacks are defined with the colour tokens above. */
+  --font-ui: var(--font-stack-ui);
+  --font-arabic: var(--font-stack-arabic);
+
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* The body ground for app pages lives in app/globals.css, next to the
+ * unlayered rule it overrides. */
+@layer base {
+  [data-ui="app"],
+  [data-ui="app"] * {
+    border-color: var(--border);
+    outline-color: var(--ring);
+  }
+
+  [data-ui="app"] :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  [data-ui="app"] :lang(ar) {
+    font-family: var(--font-stack-arabic);
+    line-height: 1.8;
+  }
+}
+
+/* Celebration: a single, soft bloom when something is completed. */
+@keyframes app-celebrate {
+  0% { transform: scale(0.6); opacity: 0; }
+  40% { opacity: 0.55; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+
+@keyframes app-live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="app"] *,
+  [data-ui="app"] *::before,
+  [data-ui="app"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

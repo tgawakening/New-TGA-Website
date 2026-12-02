@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* The signed-in app's design system (tokens scoped to [data-ui="app"]). */
+@import "tw-animate-css";
+@import "../styles/app-theme.css";
 /* Local agent worktrees are untracked but not gitignored: keep Tailwind from
  * scanning them, so a local build emits the same CSS as a clean checkout. */
 @source not "../.claude";
@@ -36,9 +39,9 @@
   --ga-warm: rgb(192 127 78);
 }
 
+/* --color-background / --color-foreground now come from styles/app-theme.css
+ * (no existing page used bg-background or text-foreground). */
 @theme inline {
-  --color-background: var(--ga-bg);
-  --color-foreground: var(--ga-ink);
   --font-sans: var(--font-poltawski);
   --font-mono: var(--font-marko-one);
 }
@@ -49,7 +52,18 @@ body {
   font-family: var(--font-poltawski), Georgia, serif;
 }
 
-* {
+/* The app shell sets its own ground, ink and type (beats the rule above on
+ * specificity; both are unlayered). */
+:root:has([data-ui="app"]) body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-stack-ui);
+}
+
+/* Unlayered, so it would beat every Tailwind border utility; the app shell
+ * (and anything portalled from it) sets borders from its own tokens instead.
+ * :where() keeps the specificity at zero, exactly as the plain `*` was. */
+:where(*:not([data-ui="app"], [data-ui="app"] *)) {
   border-color: rgba(255, 255, 255, 0.14);
 }
 
