@@ -12,7 +12,7 @@ import s from "./classroom.module.css";
 type Lesson = Awaited<ReturnType<typeof getClassroomData>>["lessons"][number];
 type ExternalRecording = { id: string; sessionId: string; title: string; url: string; internal?: boolean };
 type Task = TaskLink & { sessionId: string | null; recordingId: string | null; externalRecordingId: string | null };
-type Item = { key: string; icon: "recording" | "file" | "slides" | "task" | "link"; title: string; href: string; action: string; external?: boolean; submitted?: boolean; description?: string };
+type Item = { key: string; icon: "recording" | "file" | "slides" | "task" | "link"; title: string; href: string; action: string; external?: boolean; submitted?: boolean; description?: string; /** Resource id: opens the in-app viewer (FilePreviewHost). */ preview?: string };
 
 function Icon({ kind }: { kind: Item["icon"] }) {
   const path = kind === "recording" ? <path d="m9 6 10 6-10 6z" />
@@ -26,7 +26,7 @@ function Icon({ kind }: { kind: Item["icon"] }) {
 function Rows({ items }: { items: Item[] }) {
   if (!items.length) return null;
   return <ul className={s.curriculumItems}>{items.map((item) => <li key={item.key}>
-    <a className={s.curriculumItem} href={item.href} {...(item.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+    <a className={s.curriculumItem} href={item.href} data-file-preview={item.preview} data-file-title={item.preview ? item.title : undefined} {...(item.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
       <Icon kind={item.icon} />
       <span className={s.curriculumItemTitle}>{item.title}{item.description && <small>{item.description}</small>}</span>
       <span className={s.curriculumAction}>{item.submitted !== undefined && <span className={`${s.curriculumTaskStatus} ${item.submitted ? s.curriculumSubmitted : ""}`}>{item.submitted ? "Submitted" : "Not submitted"}</span>}<span>{item.action}</span></span>
@@ -50,6 +50,7 @@ const resourceItem = (resource: StudentResource): Item => ({
   key: `resource:${resource.id}`,
   icon: resource.kind === "LINK" ? "link" : /presentation|powerpoint/i.test(resource.contentType ?? "") ? "slides" : "file",
   title: resource.title, href: resource.href, action: resource.kind === "LINK" ? "Open link" : "View file", external: true,
+  preview: resource.kind === "FILE" ? resource.id : undefined,
   description: `${resource.kind === "LINK" ? "Link" : "File"}${resource.sizeBytes === null ? "" : resource.sizeBytes >= 1024 ** 3 ? ` · ${(resource.sizeBytes / 1024 ** 3).toFixed(1)} GB` : resource.sizeBytes >= 1024 ** 2 ? ` · ${(resource.sizeBytes / 1024 ** 2).toFixed(1)} MB` : ` · ${Math.max(1, Math.round(resource.sizeBytes / 1024))} KB`}`,
 });
 
@@ -86,7 +87,7 @@ export function Chronicle({ base, tab, sessions, lessons, completedIds, nextSess
         const items: Item[] = [
           ...(watch ? [{ key: `watch:${session.id}`, icon: "recording" as const, title: "Class recording", href: watch.href, action: "View recording" }] : []),
           ...external.map((r): Item => ({ key: `recording:${r.id}`, icon: "recording", title: r.title, href: r.url, action: "View recording", external: !r.internal })),
-          ...resources.filter((r) => r.sessionId === session.id && !external.some((recording) => recording.id === r.id)).flatMap((r) => [resourceItem(r), ...(r.kind === "LINK" && r.fileHref ? [{ key: `resource-file:${r.id}`, icon: "file" as const, title: r.fileName || `${r.title} file`, href: r.fileHref, action: "View file", external: true }] : [])]),
+          ...resources.filter((r) => r.sessionId === session.id && !external.some((recording) => recording.id === r.id)).flatMap((r) => [resourceItem(r), ...(r.kind === "LINK" && r.fileHref ? [{ key: `resource-file:${r.id}`, icon: "file" as const, title: r.fileName || `${r.title} file`, href: r.fileHref, action: "View file", external: true, preview: r.id }] : [])]),
           ...tasks.filter((task) => task.sessionId === session.id).map(taskItem),
           ...(session.joinable && !watch ? [{ key: `join:${session.id}`, icon: "link" as const, title: "Live class", href: session.joinPath, action: "Join class", external: true }] : []),
         ];
@@ -100,6 +101,6 @@ export function Chronicle({ base, tab, sessions, lessons, completedIds, nextSess
       const items: Item[] = view.materials.filter((m) => m.url).map((m) => ({ key: `material:${m.id}`, icon: m.kind === "RECORDING" ? "recording" : m.kind === "SLIDES" ? "slides" : m.kind === "LINK" ? "link" : "file", title: m.title, href: m.url!, action: m.kind === "RECORDING" ? "View recording" : m.kind === "LINK" ? "Open link" : "View material", external: true }));
       return <ClassCard key={`lesson:${lesson.id}`} date={<time dateTime={lesson.scheduledAt.toISOString()}>{clock.shortDate.format(lesson.scheduledAt)}</time>} detail={`Week ${lesson.weekNumber}`} title={<Link href={`${base}/${lesson.id}`}>{lesson.title}</Link>} status={done ? "Completed" : status === "live" ? "Live now" : isNext ? "Up next" : STATUS_TEXT[status]} tone={done ? "done" : status === "live" || isNext ? "next" : "neutral"} current={isNext}>{!done && status === "past" && <p className={s.curriculumNote}>Not marked complete</p>}<Rows items={items} /></ClassCard>;
     })}
-    {selected === "past" && standaloneRecordings.map((recording) => <ClassCard key={`standalone:${recording.id}`} date="Recording" detail="" title={recording.title} status="Recording available" tone="done"><Rows items={[{ key: `recording:${recording.id}`, icon: "recording", title: recording.title, href: `${base}/schedule#recordings`, action: "View recordings", description: recording.description ?? undefined }, ...resources.filter((r) => r.parentRecordingId === recording.id).flatMap((r) => [resourceItem(r), ...(r.fileHref && r.kind === "LINK" ? [{ key: `resource-file:${r.id}`, icon: "file" as const, title: r.fileName || `${r.title} file`, href: `${r.fileHref}?download=1`, action: "Download", external: true }] : [])]), ...tasks.filter((task) => task.externalRecordingId === recording.id).map(taskItem)]} /></ClassCard>)}
+    {selected === "past" && standaloneRecordings.map((recording) => <ClassCard key={`standalone:${recording.id}`} date="Recording" detail="" title={recording.title} status="Recording available" tone="done"><Rows items={[{ key: `recording:${recording.id}`, icon: "recording", title: recording.title, href: `${base}/schedule#recordings`, action: "View recordings", description: recording.description ?? undefined }, ...resources.filter((r) => r.parentRecordingId === recording.id).flatMap((r) => [resourceItem(r), ...(r.fileHref && r.kind === "LINK" ? [{ key: `resource-file:${r.id}`, icon: "file" as const, title: r.fileName || `${r.title} file`, href: r.fileHref, action: "View file", external: true, preview: r.id }] : [])]), ...tasks.filter((task) => task.externalRecordingId === recording.id).map(taskItem)]} /></ClassCard>)}
   </ol>}</>;
 }

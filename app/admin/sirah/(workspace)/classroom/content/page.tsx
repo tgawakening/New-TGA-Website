@@ -14,11 +14,15 @@ import {
   addResource,
   assignResourceCohort,
   changeAnnouncementPublished,
+  changeResourceDownloads,
   changeResourceVisibility,
   removeAnnouncement,
   removeResource,
+  retryResourcePreview,
   saveAnnouncement,
 } from "./actions";
+import { previewStatusLine } from "@/lib/files/preview-status";
+import { FilePreviewHost } from "@/components/files/file-preview-host";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +78,8 @@ function ResourceRows({ resources, cohortId, canDeleteRecording }: { resources: 
     <ul className={styles.rows}>
       {resources.map((resource) => {
         const published = resource.visibility === "PUBLISHED";
+        const hasFile = Boolean(resource.fileKey || (resource.kind === "FILE" && resource.storageKey));
+        const preview = hasFile ? previewStatusLine(resource.previewStatus, resource.previewError) : null;
         return (
           <li key={resource.id} id={`resource-${resource.id}`} className={styles.row}>
             <span className={`${styles.status} ${published ? styles.statusLive : ""}`}>{published ? "Published" : "Hidden"}</span>
@@ -83,6 +89,7 @@ function ResourceRows({ resources, cohortId, canDeleteRecording }: { resources: 
                 target="_blank"
                 rel="noopener noreferrer"
                 className={styles.rowLink}
+                data-file-preview={resource.kind === "FILE" && hasFile ? resource.id : undefined}
               >
                 {resource.title}
               </a>
@@ -94,6 +101,8 @@ function ResourceRows({ resources, cohortId, canDeleteRecording }: { resources: 
                 {" · "}
                 {published && resource.publishedAt ? `Published ${listDate.format(resource.publishedAt)}` : `Added ${listDate.format(resource.createdAt)}`} by{" "}
                 {resource.uploadedBy}
+                {preview && ` \u00b7 ${preview.text}`}
+                {hasFile && !resource.downloadsAllowed && " \u00b7 Downloads off"}
               </span>
             </span>
             <span className={styles.rowActions}>
@@ -102,7 +111,22 @@ function ResourceRows({ resources, cohortId, canDeleteRecording }: { resources: 
                 <input type="hidden" name="cohortId" value={cohortId} />
                 <button type="submit" className={styles.secondarySmall}>Assign to {cohortId}</button>
               </form>}
-              {(resource.fileKey || (resource.kind === "FILE" && resource.storageKey)) && <a className={styles.secondarySmall} href={`/admin/sirah/classroom/content/files/${encodeURIComponent(resource.id)}`} target="_blank" rel="noopener noreferrer">Download file</a>}
+              {hasFile && <a className={styles.secondarySmall} href={`/admin/sirah/classroom/content/files/${encodeURIComponent(resource.id)}`} target="_blank" rel="noopener noreferrer" data-file-preview={resource.id} data-file-title={resource.fileName ?? resource.originalFilename ?? resource.title}>Preview file</a>}
+              {preview?.failed && (
+                <form action={retryResourcePreview}>
+                  <input type="hidden" name="id" value={resource.id} />
+                  <input type="hidden" name="cohortId" value={cohortId} />
+                  <button type="submit" className={styles.secondarySmall}>Retry preview</button>
+                </form>
+              )}
+              {hasFile && (
+                <form action={changeResourceDownloads}>
+                  <input type="hidden" name="id" value={resource.id} />
+                  <input type="hidden" name="cohortId" value={cohortId} />
+                  <input type="hidden" name="allow" value={resource.downloadsAllowed ? "0" : "1"} />
+                  <button type="submit" className={styles.secondarySmall}>{resource.downloadsAllowed ? "Stop downloads" : "Allow downloads"}</button>
+                </form>
+              )}
               <form action={changeResourceVisibility}>
                 <input type="hidden" name="id" value={resource.id} />
                 <input type="hidden" name="cohortId" value={cohortId} />
@@ -161,6 +185,8 @@ export default async function LmsContentAdminPage({
 
   return (
     <section data-theme="sirah-classroom" className={themed}>
+      {/* Opens the in-app file viewer for links marked data-file-preview. */}
+      <FilePreviewHost />
       <header className={styles.intro}>
         <div>
           <h2 className={styles.title}>Resources and announcements</h2>

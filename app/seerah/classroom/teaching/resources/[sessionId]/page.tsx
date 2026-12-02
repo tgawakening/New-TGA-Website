@@ -12,7 +12,8 @@ import { MaterialSource } from "@/components/sirah/classroom-material-source";
 import { sirahFont } from "@/lib/sirah/font";
 import "@/app/seerah/classroom/tokens.css";
 import styles from "@/components/sirah/admin-classroom.module.css";
-import { addHostResource, changeHostResourceVisibility, removeHostResource, requestHostResourceUpload } from "../../actions";
+import { addHostResource, changeHostResourceDownloads, changeHostResourceVisibility, removeHostResource, requestHostResourceUpload, retryHostResourcePreview } from "../../actions";
+import { previewStatusLine } from "@/lib/files/preview-status";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -89,6 +90,8 @@ export default async function HostResourcesPage({
           <ul className={styles.rows}>
             {resources.map((resource) => {
               const published = resource.visibility === "PUBLISHED";
+              const hasFile = Boolean(resource.fileKey || (resource.kind === "FILE" && resource.storageKey));
+              const preview = hasFile ? previewStatusLine(resource.previewStatus, resource.previewError) : null;
               return (
                 <li key={resource.id} className={styles.row}>
                   <span className={`${styles.status} ${published ? styles.statusLive : ""}`}>{published ? "Published" : "Hidden"}</span>
@@ -98,15 +101,33 @@ export default async function HostResourcesPage({
                       target="_blank"
                       rel="noopener noreferrer"
                       className={styles.rowLink}
+                      data-file-preview={resource.kind === "FILE" && hasFile ? resource.id : undefined}
                     >
                       {resource.title}
                     </a>
                     <span className={styles.rowMeta}>
                       {resource.kind === "FILE" ? `File · ${resource.fileName ?? resource.originalFilename ?? "file"}` : `Link · ${host(resource.url)}`} · added by {resource.uploadedBy}
+                      {preview && ` · ${preview.text}`}
+                      {hasFile && !resource.downloadsAllowed && " · Downloads off"}
                     </span>
                   </span>
                   <span className={styles.rowActions}>
-                    {resource.fileKey && resource.url && <a className={styles.secondarySmall} href={`/seerah/classroom/teaching/files/${encodeURIComponent(resource.id)}`} target="_blank" rel="noopener noreferrer">View file</a>}
+                    {resource.fileKey && resource.url && <a className={styles.secondarySmall} href={`/seerah/classroom/teaching/files/${encodeURIComponent(resource.id)}`} target="_blank" rel="noopener noreferrer" data-file-preview={resource.id} data-file-title={resource.fileName ?? resource.title}>View file</a>}
+                    {preview?.failed && (
+                      <form action={retryHostResourcePreview}>
+                        <input type="hidden" name="sessionId" value={session.id} />
+                        <input type="hidden" name="id" value={resource.id} />
+                        <button type="submit" className={styles.secondarySmall}>Retry preview</button>
+                      </form>
+                    )}
+                    {hasFile && (
+                      <form action={changeHostResourceDownloads}>
+                        <input type="hidden" name="sessionId" value={session.id} />
+                        <input type="hidden" name="id" value={resource.id} />
+                        <input type="hidden" name="allow" value={resource.downloadsAllowed ? "0" : "1"} />
+                        <button type="submit" className={styles.secondarySmall}>{resource.downloadsAllowed ? "Stop downloads" : "Allow downloads"}</button>
+                      </form>
+                    )}
                     <form action={changeHostResourceVisibility}>
                       <input type="hidden" name="sessionId" value={session.id} />
                       <input type="hidden" name="id" value={resource.id} />

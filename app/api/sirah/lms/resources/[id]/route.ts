@@ -1,4 +1,5 @@
 import { getSessionIdentity } from "@/lib/auth/session";
+import { prisma } from "@/lib/prisma";
 import { externalUrl } from "@/lib/external-origin";
 import { resolveResourceFile } from "@/lib/lms/content";
 import { presignDownload, presignDownloadAttachment, spacesConfigured } from "@/lib/sirah/spaces";
@@ -20,7 +21,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const to = (path: string) => externalUrl(path, request).toString();
   const user = await getSessionIdentity(request);
   if (!user) return new Response(null, { status: 302, headers: { ...NO_STORE, Location: to("/login") } });
-  const download = new URL(request.url).searchParams.get("download") === "1";
+  // A forced download only where the uploader allows it; otherwise the same
+  // file is served inline (the setting removes the download, it is not DRM).
+  const download =
+    new URL(request.url).searchParams.get("download") === "1" &&
+    ((await prisma.lmsResource.findUnique({ where: { id }, select: { downloadsAllowed: true } }))?.downloadsAllowed ?? false);
   const access = await resolveResourceFile(id, user.id, async (input) => {
     if (!spacesConfigured()) throw new Error("File storage is not configured.");
     return (download ? presignDownloadAttachment : presignDownload)(input);

@@ -19,6 +19,8 @@ import {
 import { notifyAnnouncement, notifyResource } from "@/lib/lms/notifications";
 import { notifyLater } from "@/lib/lms/notify-later";
 import { removeStoredObject, resourceUploadTicket, type UploadTicket } from "@/lib/lms/resource-upload";
+import { enqueuePreview, removedBucket, removePreviewObjects, retryPreview } from "@/lib/files/preview-pipeline";
+import { setDownloadsAllowed } from "@/lib/files/settings";
 
 import { verifyDirectUpload, deletePrivateAttachment } from "@/lib/sirah/direct-upload";
 import { resourceUploadOwner } from "@/lib/sirah/direct-upload-auth";
@@ -91,7 +93,9 @@ export async function addResource(form: FormData) {
   try {
     const token = text(form, "uploadToken");
     const file = token ? await verifyDirectUpload(token, "resource", cohort, await resourceUploadOwner()) : null;
-    await createResourceWithAttachment({ scope, title: text(form, "title"), url: text(form, "url"), file, uploadedBy: actor });
+    const created = await createResourceWithAttachment({ scope, title: text(form, "title"), url: text(form, "url"), file, uploadedBy: actor });
+    // In-app preview: PENDING now, converted after the response.
+    if (created.fileKey) await enqueuePreview(created.id);
   } catch (failure) {
     error = describe(failure);
   }
@@ -129,11 +133,33 @@ export async function changeResourceVisibility(form: FormData) {
 export async function removeResource(form: FormData) {
   const access = await requireEditor();
   const cohort = text(form, "cohortId");
-  const removed = await deleteResource(text(form, "id"), access.role === "SUPER_ADMIN");
+  const id = text(form, "id");
+  const removed = await deleteResource(id, access.role === "SUPER_ADMIN");
   // The row is gone, so no student can reach the file; the object goes too.
   await removeStoredObject(removed?.storageKey);
   if (removed?.fileKey) await deletePrivateAttachment(removed.fileKey).catch(() => {});
+  await removePreviewObjects(id, removedBucket(removed));
   done("Resource removed.", cohort, "resources");
+}
+
+/** Staff "retry preview" for a FAILED preview (Manager and Super Admin). */
+export async function retryResourcePreview(form: FormData) {
+  await requireEditor();
+  const cohort = text(form, "cohortId");
+  const id = safe(text(form, "id"));
+  const queued = id ? await retryPreview(id) : false;
+  if (!queued) back({ error: "That preview could not be retried.", cohort, anchor: `resource-${id}` });
+  done("Preview queued. It will be ready in a minute or two.", cohort, `resource-${id}`);
+}
+
+/** Whether students get a download button for this resource's file. */
+export async function changeResourceDownloads(form: FormData) {
+  await requireEditor();
+  const cohort = text(form, "cohortId");
+  const id = safe(text(form, "id"));
+  const allow = text(form, "allow") === "1";
+  if (!id || !(await setDownloadsAllowed(id, allow))) back({ error: "That resource no longer exists.", cohort, anchor: "resources" });
+  done(allow ? "Students can download this file." : "Students can view this file but not download it.", cohort, `resource-${id}`);
 }
 
 /* ---------- Announcements ---------- */

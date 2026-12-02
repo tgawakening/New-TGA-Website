@@ -2,12 +2,14 @@ import type { StudentAnnouncement, StudentResource } from "@/lib/lms/content";
 import type { ClassroomClock } from "./clock";
 import { CalendarSubscribe } from "./calendar-subscribe";
 import { SectionHead } from "./parts";
+import { FileTile } from "@/components/files/file-tile";
 import s from "./classroom.module.css";
 
 /* LMS Phase 5 in the student classroom: the cohort's published notices and
  * resources, and the calendar subscription. Pure render; the page has already
- * run the enrolment + cohort check (lib/lms/content.studentContent). A file
- * row links to the enrolment-checked route, never to storage. */
+ * run the enrolment + cohort check (lib/lms/content.studentContent). Files
+ * open in the in-app viewer (FileTile), which asks the access-checked
+ * /api/files/{id}/preview-url for a short-lived link; never a storage URL. */
 
 function sizeLabel(bytes: number | null) {
   if (bytes === null) return "";
@@ -50,6 +52,20 @@ export function ResourceList({ resources }: { resources: StudentResource[] }) {
       <ul className={s.mats}>
         {resources.map((resource) => {
           const mark = icon(resource);
+          if (resource.kind === "FILE")
+            return (
+              <li key={resource.id}>
+                <FileTile
+                  dark
+                  id={resource.id}
+                  title={resource.title}
+                  filename={resource.fileName}
+                  contentType={resource.contentType}
+                  sizeBytes={resource.sizeBytes}
+                  detail={resource.sessionTitle}
+                />
+              </li>
+            );
           return (
             <li key={resource.id}>
               <a className={s.mat} href={resource.href} target="_blank" rel="noopener noreferrer">
@@ -68,7 +84,17 @@ export function ResourceList({ resources }: { resources: StudentResource[] }) {
                   →
                 </span>
               </a>
-              {resource.kind === "LINK" && resource.fileHref && <a href={`${resource.fileHref}?download=1`} target="_blank" rel="noopener noreferrer">Download {resource.fileName || "file"}</a>}
+              {resource.kind === "LINK" && resource.fileHref && (
+                <FileTile
+                  dark
+                  className="mt-2"
+                  id={resource.id}
+                  title={resource.fileName || `${resource.title} file`}
+                  filename={resource.fileName}
+                  contentType={resource.contentType}
+                  sizeBytes={resource.sizeBytes}
+                />
+              )}
             </li>
           );
         })}
