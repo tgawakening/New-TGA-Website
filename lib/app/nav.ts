@@ -1,0 +1,124 @@
+/* The app's navigation model: plain, serialisable data (icon keys, not
+ * components), read by both the desktop sidebar and the mobile tab bar, and
+ * shaped so a future native app can consume the same list.
+ *
+ * Visibility here mirrors the existing server-side permission flags so people
+ * are not shown doors they cannot open. It is a convenience only: every
+ * destination still runs its own access check on the server. */
+
+export type AppView = "student" | "teacher" | "family" | "super_admin" | "manager" | "community_lead";
+
+export const STAFF_VIEWS: readonly AppView[] = ["super_admin", "manager", "community_lead"];
+export const isStaffView = (view: AppView) => STAFF_VIEWS.includes(view);
+
+export const VIEW_LABELS: Record<AppView, string> = {
+  student: "Student",
+  teacher: "Teacher",
+  family: "Family",
+  super_admin: "Super Admin",
+  manager: "Manager",
+  community_lead: "Community Lead",
+};
+
+export type NavIcon =
+  | "today"
+  | "classroom"
+  | "live"
+  | "majlis"
+  | "notifications"
+  | "account"
+  | "sessions"
+  | "progress"
+  | "earnings"
+  | "overview"
+  | "students"
+  | "payments"
+  | "resources"
+  | "access"
+  | "family";
+
+export type NavItem = {
+  id: string;
+  label: string;
+  /** A shorter label for the mobile tab bar, when `label` is long. */
+  short?: string;
+  /** Plain-English line under the warm label. */
+  subtitle: string;
+  href: string;
+  icon: NavIcon;
+  /** One of the (at most four) tabs on the mobile bar; the rest go under More. */
+  primary?: boolean;
+  /** An unread or attention count, when one is known. */
+  badge?: number;
+};
+
+export type NavFlags = {
+  /** Teacher earnings page (revenue partners only, decided server-side). */
+  earnings?: boolean;
+};
+
+export const todayHref = (view: AppView, defaultView: AppView, base = "/today") => (view === defaultView ? base : `${base}?as=${view}`);
+
+const majlis = (href: string): NavItem => ({
+  id: "majlis",
+  label: "The Majlis",
+  subtitle: "Your circles and conversations",
+  href,
+  icon: "majlis",
+  primary: true,
+});
+
+export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}, base = "/today"): NavItem[] {
+  const today: NavItem = {
+    id: "today",
+    label: "Today",
+    subtitle: "What matters right now",
+    href: todayHref(view, defaultView, base),
+    icon: "today",
+    primary: true,
+  };
+
+  switch (view) {
+    case "student":
+      return [
+        today,
+        { id: "classroom", label: "Classroom", subtitle: "Lessons, notes and resources", href: "/seerah/classroom", icon: "classroom", primary: true },
+        { id: "live", label: "Live Classes", subtitle: "Schedule, joining and recordings", href: "/seerah/classroom/schedule", icon: "live", primary: true },
+        majlis("/seerah/classroom/messages"),
+        { id: "notifications", label: "Updates", subtitle: "News from your teachers", href: "/seerah/classroom/notifications", icon: "notifications" },
+        { id: "account", label: "My account", subtitle: "Registration and payments", href: "/dashboard", icon: "account" },
+      ];
+    case "teacher":
+      return [
+        today,
+        { id: "live", label: "Live Classes", subtitle: "Your sessions, start and schedule", href: "/seerah/classroom/teaching", icon: "live", primary: true },
+        { id: "progress", label: "Student progress", short: "Progress", subtitle: "Tasks and submissions", href: "/seerah/classroom/teaching/progress", icon: "progress", primary: true },
+        majlis("/seerah/classroom/teaching/messages"),
+        ...(flags.earnings
+          ? [{ id: "earnings", label: "Earnings", subtitle: "Your share and advances", href: "/seerah/classroom/teaching/revenue", icon: "earnings" as const }]
+          : []),
+        { id: "account", label: "My account", subtitle: "Profile and sign-in", href: "/dashboard", icon: "account" },
+      ];
+    case "family":
+      return [
+        { ...today, label: "Family", subtitle: "Your children's learning", icon: "family" },
+        { id: "account", label: "My account", subtitle: "Profile and sign-in", href: "/dashboard", icon: "account", primary: true },
+      ];
+    default: {
+      // Mirrors components/sirah/admin-shell.tsx visibility rules.
+      const lead = view === "community_lead";
+      const items: (NavItem | false)[] = [
+        today,
+        { id: "overview", label: "Overview", subtitle: "Registrations at a glance", href: "/admin/sirah/overview", icon: "overview", primary: lead },
+        !lead && { id: "students", label: "Students", subtitle: "Records and enrolments", href: "/admin/sirah", icon: "students", primary: true },
+        !lead && { id: "payments", label: "Payments", subtitle: "Receipts and reviews", href: "/admin/sirah/payments", icon: "payments" },
+        { id: "live", label: "Live Classes", subtitle: "Sessions and recordings", href: "/admin/sirah/classroom/live", icon: "live", primary: true },
+        { id: "resources", label: "Resources and notices", short: "Resources", subtitle: "What students can see", href: "/admin/sirah/classroom/content", icon: "resources", primary: lead },
+        !lead && { id: "progress", label: "Student progress", subtitle: "Tasks and submissions", href: "/admin/sirah/progress", icon: "progress" },
+        !lead && majlis("/admin/sirah/messages"),
+        view === "super_admin" && { id: "access", label: "Access and roles", subtitle: "Who can do what", href: "/admin/sirah/access", icon: "access" },
+      ];
+      return items.filter((item): item is NavItem => Boolean(item));
+    }
+  }
+}

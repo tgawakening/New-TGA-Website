@@ -1,0 +1,43 @@
+import {
+  HeartHandshakeIcon,
+  BellIcon,
+  BookOpenIcon,
+  CalendarClockIcon,
+  ClipboardCheckIcon,
+  CreditCardIcon,
+  FolderOpenIcon,
+  HomeIcon,
+  KeyRoundIcon,
+  LayoutDashboardIcon,
+  MessagesSquareIcon,
+  UserRoundIcon,
+  UsersRoundIcon,
+  VideoIcon,
+  WalletIcon,
+  type LucideProps,
+} from "lucide-react";
+import type { NavIcon as NavIconKey } from "@/lib/app/nav";
+
+const ICONS: Record<NavIconKey, React.ComponentType<LucideProps>> = {
+  today: HomeIcon,
+  classroom: BookOpenIcon,
+  live: VideoIcon,
+  majlis: MessagesSquareIcon,
+  notifications: BellIcon,
+  account: UserRoundIcon,
+  sessions: CalendarClockIcon,
+  progress: ClipboardCheckIcon,
+  earnings: WalletIcon,
+  overview: LayoutDashboardIcon,
+  students: UsersRoundIcon,
+  payments: CreditCardIcon,
+  resources: FolderOpenIcon,
+  access: KeyRoundIcon,
+  family: HeartHandshakeIcon,
+};
+
+/** Decorative: every nav entry also carries a visible text label. */
+export function NavIcon({ name, ...props }: { name: NavIconKey } & LucideProps) {
+  const Icon = ICONS[name];
+  return <Icon aria-hidden="true" {...props} />;
+}

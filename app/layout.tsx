@@ -57,7 +57,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // suppressHydrationWarning: the app shell's theme script (next-themes) sets
+    // class="dark" on <html> before React hydrates. Applies to this element only.
+    <html lang="en" suppressHydrationWarning>
       <body className="antialiased">
         {/* Meta Pixel, off the critical path. The standard snippet in two parts:
          * 1. A tiny inline stub (no network) defines fbq and queues init and

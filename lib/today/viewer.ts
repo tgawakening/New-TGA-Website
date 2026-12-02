@@ -1,0 +1,72 @@
+import "server-only";
+import { getSessionIdentity } from "@/lib/auth/session";
+import { getSirahWorkspaceAccess, type SirahWorkspaceRole } from "@/lib/auth/sirah-workspace";
+import { getCurrentAdmin } from "@/lib/auth/admin-session";
+import { hostsForIdentity, lmsSessionsAvailable } from "@/lib/lms/schedule";
+import { teacherEarningsAccess } from "@/services/teacher-earnings.service";
+import type { AppView } from "@/lib/app/nav";
+
+/* Who is looking at /today, and which views they may switch between.
+ * Built only from the existing, server-side access rules (no new roles):
+ *   Super Admin / Manager / Community Lead  -> getSirahWorkspaceAccess()
+ *   Teacher -> an ACTIVE ZoomHost with this account's email (hostsForIdentity)
+ *   Student -> any other signed-in account (data is gated by the paid + active rule)
+ *   Family  -> not modelled yet; the Super Admin may open it as a labelled preview.
+ * The `as` query parameter only ever selects from this server-built list. */
+
+const STAFF_VIEW: Record<SirahWorkspaceRole, AppView> = {
+  SUPER_ADMIN: "super_admin",
+  MANAGER: "manager",
+  COMMUNITY_LEAD: "community_lead",
+};
+
+export type TodayViewer = {
+  name: string;
+  firstName: string;
+  email: string;
+  userId: string | null;
+  staffRole: SirahWorkspaceRole | null;
+  views: AppView[];
+  defaultView: AppView;
+  earnings: boolean;
+};
+
+export const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+export async function resolveTodayViewer(): Promise<TodayViewer | null> {
+  const [identity, admin, access] = await Promise.all([getSessionIdentity(), getCurrentAdmin(), getSirahWorkspaceAccess()]);
+  if (!identity && !admin) return null;
+
+  const views: AppView[] = [];
+  if (access) views.push(STAFF_VIEW[access.role]);
+
+  let teacher = false;
+  if (identity && (await lmsSessionsAvailable())) teacher = (await hostsForIdentity(identity)).length > 0;
+  if (teacher) views.push("teacher");
+
+  if (identity && identity.role === "STUDENT") views.push("student");
+  if (access?.role === "SUPER_ADMIN") views.push("family");
+  // A signed-in account with no other view still gets a home (the student
+  // view explains that the classroom opens once enrolment is confirmed).
+  if (!views.length && identity) views.push("student");
+  if (!views.length) return null;
+
+  const name = identity?.fullName?.trim() || (access?.role === "SUPER_ADMIN" ? "Super Admin" : "there");
+  const earnings = teacher ? (await teacherEarningsAccess(identity)).allowed : false;
+
+  return {
+    name,
+    firstName: firstNameOf(name),
+    email: identity?.email ?? admin?.email ?? "",
+    userId: identity?.id ?? null,
+    staffRole: access?.role ?? null,
+    views,
+    defaultView: views[0],
+    earnings,
+  };
+}
+
+export function pickView(viewer: TodayViewer, requested: string | string[] | undefined): AppView {
+  const value = Array.isArray(requested) ? requested[0] : requested;
+  return viewer.views.find((view) => view === value) ?? viewer.defaultView;
+}
