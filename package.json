@@ -50,6 +50,8 @@
     "test:lms-recordings": "node --conditions=react-server --import tsx --test scripts/test-lms-recordings.ts",
     "lms:zoom-host:register": "node --conditions=react-server --import tsx scripts/lms-register-zoom-host.ts",
     "lms:test-student": "node --conditions=react-server --import tsx scripts/lms-seed-test-student.ts",
+    "test:file-preview": "node --conditions=react-server --import tsx --test scripts/test-file-preview.ts scripts/test-pdf-worker.ts",
+    "pdf-worker:copy": "node scripts/copy-pdf-worker.mjs",
     "test:sirah-classroom": "node --conditions=react-server --import tsx --test scripts/test-sirah-classroom.ts scripts/test-sirah-classroom-progress.ts scripts/test-sirah-classroom-files.ts scripts/test-sirah-classroom-email.ts"
   },
   "engines": {
@@ -59,6 +61,7 @@
     "@aws-sdk/client-s3": "^3.1169.0",
     "@aws-sdk/lib-storage": "^3.1169.0",
     "@aws-sdk/s3-request-presigner": "^3.1169.0",
+    "@napi-rs/canvas": "1.2.1",
     "@prisma/client": "^6.6.0",
     "bcryptjs": "^3.0.2",
     "class-variance-authority": "^0.7.1",
@@ -75,9 +78,11 @@
     "next": "16.1.6",
     "next-themes": "^0.4.6",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "6.5.438",
     "radix-ui": "^1.8.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
+    "react-pdf": "11.1.0",
     "server-only": "^0.0.1",
     "sharp": "^0.35.5",
     "sonner": "^2.0.8",

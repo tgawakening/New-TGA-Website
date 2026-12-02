@@ -17,6 +17,9 @@ function buildRevision() {
 }
 
 const nextConfig: NextConfig = {
+  // Server-side PDF thumbnails (lib/files/thumbnail): PDF.js and the native
+  // canvas binding load from node_modules at runtime instead of being bundled.
+  serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
   env: { TGA_BUILD_REVISION: buildRevision() },
   reactStrictMode: true,
   poweredByHeader: false,
