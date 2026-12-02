@@ -63,7 +63,7 @@ body {
 /* Unlayered, so it would beat every Tailwind border utility; the app shell
  * (and anything portalled from it) sets borders from its own tokens instead.
  * :where() keeps the specificity at zero, exactly as the plain `*` was. */
-:where(*:not([data-ui="app"], [data-ui="app"] *)) {
+:where(*:not([data-ui="app"], [data-ui="app"] *, [data-ui="island"], [data-ui="island"] *)) {
   border-color: rgba(255, 255, 255, 0.14);
 }
 

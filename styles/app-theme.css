@@ -10,11 +10,17 @@
  * for achievements and the live badge; warm-neutral surfaces. Low chroma on
  * large surfaces, higher chroma on actions and badges. Dark mode re-chooses
  * every colour (it does not invert) and keeps borders lighter than surfaces.
- * Every text pair here measures at least 4.5:1 in both themes. */
+ * Every text pair here measures at least 4.5:1 in both themes.
+ *
+ * [data-ui="island"] carries the same tokens on one element only, for a
+ * component embedded in a page that does not use the app shell (e.g. the file
+ * viewer inside the classroom). It changes nothing outside itself, inherits
+ * the host page's font, and takes .dark on the element for the dark palette. */
 
 @custom-variant dark (&:is(.dark *));
 
-:root:has([data-ui="app"]) {
+:root:has([data-ui="app"]),
+[data-ui="island"] {
   color-scheme: light;
 
   --background: oklch(0.985 0.006 85);
@@ -61,7 +67,8 @@
   --elevation: 0 1px 2px oklch(0.24 0.02 220 / 0.05), 0 2px 10px -2px oklch(0.24 0.02 220 / 0.06);
 }
 
-:root.dark:has([data-ui="app"]) {
+:root.dark:has([data-ui="app"]),
+[data-ui="island"].dark {
   color-scheme: dark;
 
   --background: oklch(0.19 0.015 220);
@@ -152,17 +159,21 @@
  * unlayered rule it overrides. */
 @layer base {
   [data-ui="app"],
-  [data-ui="app"] * {
+  [data-ui="app"] *,
+  [data-ui="island"],
+  [data-ui="island"] * {
     border-color: var(--border);
     outline-color: var(--ring);
   }
 
-  [data-ui="app"] :focus-visible {
+  [data-ui="app"] :focus-visible,
+  [data-ui="island"] :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
-  [data-ui="app"] :lang(ar) {
+  [data-ui="app"] :lang(ar),
+  [data-ui="island"] :lang(ar) {
     font-family: var(--font-stack-arabic);
     line-height: 1.8;
   }
@@ -183,7 +194,10 @@
 @media (prefers-reduced-motion: reduce) {
   [data-ui="app"] *,
   [data-ui="app"] *::before,
-  [data-ui="app"] *::after {
+  [data-ui="app"] *::after,
+  [data-ui="island"] *,
+  [data-ui="island"] *::before,
+  [data-ui="island"] *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
