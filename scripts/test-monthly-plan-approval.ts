@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- The isolated Prisma stand-in accepts dynamic query shapes. */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { before, beforeEach, mock } from "node:test";
@@ -46,7 +47,7 @@ let act: typeof import("../services/sirah-admin.service").actOnSirahOrder;
 let canAccess: typeof import("../services/sirah-plan-access.service").canAccessSirahWithPlan;
 before(async () => { ({ actOnSirahOrder: act } = await import("../services/sirah-admin.service")); ({ canAccessSirahWithPlan: canAccess } = await import("../services/sirah-plan-access.service")); });
 beforeEach(() => {
-  paid = true; hasPlan = true; referenceUsed = false; audits = []; firstDue = due; overridePlan = null; cohort = null; entry.periodId = "period-1";
+  paid = true; hasPlan = true; referenceUsed = false; audits = []; firstDue = due; overridePlan = null; cohort = null; entry.periodId = "period-1"; entry.method = "JAZZCASH";
   order = { id: "order-1", method: "JAZZCASH", currency: "PKR", countryCode: "PK", amountMinor: 350000, plan: "ANNUAL", paymentState: "AWAITING_REVIEW", enrolmentState: "PENDING", revision: 1, paidCount: 0, paidMinor: 0, archivedAt: null, cancelledAt: null, programmeEnd: null, programmeStart: null, accessEndsAt: null };
 });
 const approve = (extra: Record<string, unknown> = {}) => act({ action: "APPROVE", orderId: "order-1", revision: 1, verifiedTransfer: true, verifiedAmount: "1000", currency: "PKR", transactionReference: "verified-reference", ...extra } as any, "admin");
@@ -215,4 +216,63 @@ test("a misconfigured cohort row never takes access from a paid student, and gra
     assert.equal(await canAccess(order as any, at("2026-12-15T18:59:59Z")), true);
     assert.equal(await canAccess(order as any, at("2026-12-15T19:00:00Z")), false);
   } finally { entry.receivedAt = due; }
+});
+
+// Manual students may pay into either manual account whatever they chose at registration.
+const referenceAuditId = (method: string, reference: string) => `plan:manual:${method}:${createHash("sha256").update(reference).digest("hex")}`;
+
+test("a JazzCash registration paid by bank transfer for the period amount is approved and keeps access", async () => {
+  order.method = "JAZZCASH"; entry.method = "BANK";
+  await approve();
+  assert.equal(order.enrolmentState, "ACTIVE"); assert.equal(order.paymentState, "PAID"); assert.equal(order.method, "JAZZCASH");
+  assert.equal(audits.length, 1);
+  assert.deepEqual([audits[0].detail.paymentId, audits[0].detail.method, audits[0].detail.registeredMethod, audits[0].detail.fundsConfirmed], ["ledger-1", "BANK_TRANSFER", "JAZZCASH", true]);
+  assert.equal(await canAccess(order as any, now), true);
+});
+
+test("a bank transfer registration paid by JazzCash for the period amount is approved and keeps access", async () => {
+  order.method = "BANK_TRANSFER"; entry.method = "JAZZCASH";
+  await approve();
+  assert.equal(order.enrolmentState, "ACTIVE"); assert.equal(order.method, "BANK_TRANSFER");
+  assert.deepEqual([audits[0].detail.method, audits[0].detail.registeredMethod], ["JAZZCASH", "BANK_TRANSFER"]);
+  assert.equal(await canAccess(order as any, now), true);
+});
+
+test("an amount matching no recorded payment in the eligible period is still refused, whatever the manual method", async () => {
+  for (const [registered, recorded] of [["JAZZCASH", "BANK"], ["BANK_TRANSFER", "JAZZCASH"], ["JAZZCASH", "JAZZCASH"]]) {
+    order.method = registered; entry.method = recorded;
+    await assert.rejects(() => approve({ verifiedAmount: "900" }), /must match one recorded/, `${registered}/${recorded}`);
+    await assert.rejects(() => approve({ verifiedAmount: "2000" }), /must match one recorded/, `${registered}/${recorded}`);
+  }
+  order.method = "JAZZCASH"; entry.method = "BANK"; paid = false;
+  await assert.rejects(() => approve(), /fully paid/);
+  paid = true;
+  await assert.rejects(() => approve({ verifiedTransfer: false }), /funds were received/);
+  assert.equal(audits.length, 0); assert.equal(order.enrolmentState, "PENDING");
+});
+
+test("cash, card and other ledger entries still cannot approve a manual plan", async () => {
+  for (const recorded of ["CASH", "STRIPE", "OTHER"]) {
+    entry.method = recorded;
+    await assert.rejects(() => approve(), /must match one recorded/, recorded);
+  }
+  assert.equal(audits.length, 0); assert.equal(order.enrolmentState, "PENDING");
+});
+
+test("a reference already used under the other manual method cannot approve across methods", async () => {
+  order.method = "JAZZCASH"; entry.method = "BANK";
+  audits.push({ id: referenceAuditId("BANK_TRANSFER", "verified-reference"), orderId: "someone-else", action: "MONTHLY_PLAN_ACCESS_APPROVED", detail: {} });
+  await assert.rejects(() => approve(), /already been used/);
+  assert.equal(order.enrolmentState, "PENDING");
+});
+
+test("Stripe and PayPal registrations are still refused by approval, even with a matching recorded payment", async () => {
+  for (const method of ["STRIPE", "PAYPAL"]) {
+    for (const recorded of [method === "STRIPE" ? "STRIPE" : "OTHER", "BANK", "JAZZCASH"]) {
+      order.method = method; entry.method = recorded;
+      await assert.rejects(() => approve(), /Online payments cannot be approved/, `${method}/${recorded}`);
+      await assert.rejects(() => approve({ manualMethod: "BANK_TRANSFER" }), /Online payments cannot be approved/, `${method}/${recorded}`);
+    }
+  }
+  assert.equal(audits.length, 0); assert.equal(order.enrolmentState, "PENDING"); assert.equal(order.paymentState, "AWAITING_REVIEW");
 });

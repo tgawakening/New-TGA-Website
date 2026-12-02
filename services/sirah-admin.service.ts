@@ -894,15 +894,23 @@ export async function actOnSirahOrder(
         if (!period?.id || period.amountMinor <= 0)
           throw new SirahError("The current period, or the previous period during the grace period, must be fully paid in the ledger before access can be approved.", 409);
         const ledger = await tx.sirahLedgerPayment.findMany({ where: { orderId: current.id, periodId: period.id } });
-        const matched = ledger.filter((entry) => entry.amountMinor === amount && entry.method === (method === "BANK_TRANSFER" ? "BANK" : method));
+        // A manual student may pay into either manual account (Meezan Bank or
+        // JazzCash) whatever they chose at registration, so either recorded
+        // manual method can match. Card, cash and other entries never can.
+        const manualPayments = ledger.filter((entry) => entry.amountMinor === amount && (entry.method === "BANK" || entry.method === "JAZZCASH"));
+        const sameMethod = manualPayments.filter((entry) => entry.method === (method === "BANK_TRANSFER" ? "BANK" : method));
+        const matched = sameMethod.length === 1 ? sameMethod : manualPayments;
         if (ledger.some((entry) => entry.currency !== currency || entry.amountMinor <= 0 || entry.receivedAt.toISOString().slice(0, 10) > pakistanCalendarDate(new Date())) ||
             ledger.reduce((sum, entry) => sum + entry.amountMinor, 0) !== period.paidMinor ||
             matched.length !== 1)
-          throw new SirahError("The verified amount and method must match one recorded payment in the eligible paid period.", 409);
-        if (await tx.sirahPaymentEvent.findUnique({ where: { id: eventId } }) || await tx.sirahAudit.findUnique({ where: { id: planReferenceAuditId(eventId) } }))
-          throw new SirahError("This payment reference has already been used. Reconcile it before approving.", 409);
+          throw new SirahError("The verified amount must match one recorded payment (bank transfer or JazzCash) in the eligible paid period.", 409);
+        const paidMethod = matched[0].method === "BANK" ? "BANK_TRANSFER" : "JAZZCASH";
+        for (const id of new Set([eventId, manualPaymentEventId(paidMethod, reference)]))
+          if (await tx.sirahPaymentEvent.findUnique({ where: { id } }) || await tx.sirahAudit.findUnique({ where: { id: planReferenceAuditId(id) } }))
+            throw new SirahError("This payment reference has already been used. Reconcile it before approving.", 409);
+        // `method` is the method actually paid, which plan access checks against the ledger payment.
         await tx.sirahAudit.create({ data: { id: planReferenceAuditId(eventId), orderId: current.id, actor, action: PLAN_ACTIVATION_ACTION,
-          detail: { paymentId: matched[0].id, periodId: period.id, periodMonth: period.periodMonth, reference, method, currency, amountMinor: amount, fundsConfirmed: true } } });
+          detail: { paymentId: matched[0].id, periodId: period.id, periodMonth: period.periodMonth, reference, method: paidMethod, registeredMethod: method, currency, amountMinor: amount, fundsConfirmed: true } } });
         await tx.sirahOrder.update({ where: { id: current.id }, data: { method, paymentState: "PAID", enrolmentState: "ACTIVE", revision: { increment: 1 } } });
         return { duplicate: false };
       });
