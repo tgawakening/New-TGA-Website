@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test, { before, beforeEach } from "node:test";
 import type Stripe from "stripe";
-import { installFakePrisma, table, tables, defaults } from "./fixtures/fake-prisma";
+import { installFakePrisma, table, tables, defaults, type Row } from "./fixtures/fake-prisma";
 installFakePrisma();
 for (const key of Object.keys(process.env)) if (key.startsWith("SIRAH_") || key === "RESEND_API_KEY") delete process.env[key];
 process.env.NEXT_PUBLIC_APP_URL = "https://admin.example.test";
@@ -13,7 +13,7 @@ beforeEach(() => tables.clear());
 function order() {
   table("course").push({ id: "course", slug: "seerah-course" });
   table("user").push({ id: "student", email: "student@example.test", fullName: "Synthetic Student", status: "ACTIVE" });
-  const row = { ...defaults.sirahOrder, id: "order", courseId: "course", userId: "student", reference: "TEST-ONLY", countryCode: "PK", countryName: "Pakistan", phoneE164: "+923001234567", batchCode: "beyond-chronology-2026", plan: "MONTHLY", currency: "PKR", amountMinor: 350000, totalMinor: 4200000, paidMinor: 350000, paidCount: 1, paymentState: "PAID", enrolmentState: "ACTIVE", method: "BANK_TRANSFER", programmeStart: new Date("2026-12-01T00:00:00Z"), programmeEnd: new Date("2027-12-01T00:00:00Z"), nextBillingAt: new Date("2027-01-01T00:00:00Z"), accessEndsAt: new Date("2027-01-01T00:00:00Z"), terms: { cancellationTiming: "PERIOD_END" }, revision: 2, createdAt: new Date(), updatedAt: new Date() };
+  const row: Row & { id: string } = { ...defaults.sirahOrder, id: "order", courseId: "course", userId: "student", reference: "TEST-ONLY", countryCode: "PK", countryName: "Pakistan", phoneE164: "+923001234567", batchCode: "beyond-chronology-2026", plan: "MONTHLY", currency: "PKR", amountMinor: 350000, totalMinor: 4200000, paidMinor: 350000, paidCount: 1, paymentState: "PAID", enrolmentState: "ACTIVE", method: "BANK_TRANSFER", programmeStart: new Date("2026-12-01T00:00:00Z"), programmeEnd: new Date("2027-12-01T00:00:00Z"), nextBillingAt: new Date("2027-01-01T00:00:00Z"), accessEndsAt: new Date("2027-01-01T00:00:00Z"), terms: { cancellationTiming: "PERIOD_END" }, revision: 2, createdAt: new Date(), updatedAt: new Date() };
   table("sirahOrder").push(row); return row;
 }
 test("admin manual cancellation stops renewals and preserves verified paid access and payment history", async () => {
