@@ -1015,6 +1015,22 @@ model LmsResource {
   fileContentType  String?         @db.VarChar(191)
   /// Bunny Stream video GUID for a protected recording (played via a server-signed embed); null for links and files.
   bunnyVideoId     String?         @db.VarChar(36)
+  /// In-app preview of the resource's file (fileKey, else storageKey), made
+  /// out of band by lib/files/preview-pipeline. All nullable: a row with no
+  /// preview yet behaves exactly as before. previewStatus is PENDING | READY |
+  /// FAILED, validated in app code (lib/files/preview-status). previewKey and
+  /// thumbnailKey are derived objects in the same private bucket as the file.
+  previewKey       String?         @db.VarChar(191)
+  previewStatus    String?         @db.VarChar(16)
+  thumbnailKey     String?         @db.VarChar(191)
+  pageCount        Int?
+  /// Short failure code for staff (never a key, URL or message from storage).
+  previewError     String?         @db.VarChar(64)
+  /// When the pipeline last claimed this row: a lease, so two runners never
+  /// convert the same file at once and a crashed run is picked up again.
+  previewUpdatedAt DateTime?       @db.DateTime(3)
+  /// Whether students get a download button. Default true keeps today's behaviour.
+  downloadsAllowed Boolean         @default(true)
   visibility       LmsVisibility   @default(HIDDEN)
   publishedAt      DateTime?       @db.DateTime(3)
   uploadedBy       String          @db.VarChar(320)
@@ -1027,6 +1043,7 @@ model LmsResource {
 
   @@index([cohortId, visibility])
   @@index([sessionId, visibility])
+  @@index([previewStatus, previewUpdatedAt])
 }
 
 /// A notice to one cohort. publishedAt null = draft (students never see it).
