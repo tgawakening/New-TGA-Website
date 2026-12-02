@@ -42,7 +42,7 @@ const actionLabels = {
   COMPLETE_MANUALLY: "Complete payment manually",
   PENDING: "Set pending",
   REJECT: "Reject",
-  CANCEL: "Cancel",
+  CANCEL: "Cancel subscription / enrolment",
   COMPLETE: "Complete course",
   RECONCILE_PROVIDER: "Reconcile provider checkout",
   REFUND: "Issue / record verified refund",
@@ -549,9 +549,9 @@ export function SirahAdminStudents({
     if (
       ["CANCEL", "REFUND", "CLEAR_REDUCED_FEE"].includes(action) &&
       !(await confirmDialog({
-        title: action === "REFUND" ? "Issue this refund?" : action === "CLEAR_REDUCED_FEE" ? "Clear the reduced agreed fee?" : "Cancel this enrolment?",
+        title: action === "REFUND" ? "Issue this refund?" : action === "CLEAR_REDUCED_FEE" ? "Clear the reduced agreed fee?" : "Cancel subscription / enrolment?",
         message: confirmation,
-        confirmLabel: action === "REFUND" ? "Issue refund" : action === "CLEAR_REDUCED_FEE" ? "Clear reduced fee" : "Cancel enrolment",
+        confirmLabel: action === "REFUND" ? "Issue refund" : action === "CLEAR_REDUCED_FEE" ? "Clear reduced fee" : "Cancel subscription / enrolment",
         cancelLabel: "Go back",
         tone: "danger",
       }))
@@ -1265,7 +1265,7 @@ export function SirahAdminStudents({
                       <Status value={student.enrolmentState} />
                       {student.cancelledAt &&
                         student.enrolmentState === "ACTIVE" && (
-                          <p>Cancellation scheduled</p>
+                          <p>Future payments cancelled</p>
                         )}
                     </div>
                     <div className={`${styles.cGroup} ${styles.pillCell}`}>
@@ -1569,7 +1569,7 @@ export function SirahAdminStudents({
                   {formatSirahMoney(sirahNetReceivedMinor(selected), selected.currency)}
                 </p>
                 <p>
-                  <strong>Next billing:</strong> {date(selected.nextBillingAt)}
+                  <strong>Next billing:</strong> {selected.cancelledAt ? "Cancelled — no future renewals" : date(selected.nextBillingAt)}
                 </p>
                 <p>
                   <strong>Programme end:</strong> {date(selected.programmeEnd)}
@@ -1844,8 +1844,11 @@ export function SirahAdminStudents({
                     )}
                     {action === "CANCEL" && (
                       <p>
-                        Cancellation follows the agreed billing and access
-                        terms. Refunds are handled separately.
+                        {selected.plan === "MONTHLY" && ["STRIPE", "PAYPAL"].includes(selected.method || "")
+                          ? `Stops future ${selected.method === "STRIPE" ? "Stripe" : "PayPal"} subscription billing. The provider must confirm cancellation before this registration is updated.`
+                          : "Stops future payment requests for this enrolment."}{" "}
+                        Remaining paid access follows the agreed cancellation terms.
+                        This does not issue a refund.
                       </p>
                     )}
                     {action === "APPROVE" &&
