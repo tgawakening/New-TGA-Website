@@ -6,10 +6,10 @@ import { PreviewTheme } from "@/components/app/preview-theme";
 import { ChatLayout, ConversationList } from "@/components/majlis/chat-layout";
 import { ConversationListSkeleton, ConversationSkeleton, DirectorySkeleton, QueueSkeleton, SponsorSkeleton } from "@/components/majlis/skeletons";
 import { SponsorDashboard } from "@/components/sponsor/sponsor-dashboard";
-import { directoryFixture, listsFixture, profileFixture, queueFixture, spaceFixture } from "@/lib/majlis/fixtures";
+import { directoryFixture, emptyConversationFixture, listsFixture, profileFixture, queueFixture, spaceFixture } from "@/lib/majlis/fixtures";
 import { sponsorAdminFixture, sponsorStudentFixture, sponsorStudentsFixture } from "@/lib/sponsor/fixtures";
 import type { AppView } from "@/lib/app/nav";
-import { PreviewConversation, PreviewDirectory, PreviewModeration, PreviewProfile, PreviewProfileForm, PreviewSponsorAdmin, PreviewSponsorStudent } from "./preview-clients";
+import { PreviewConversation, type PreviewSend, PreviewDirectory, PreviewModeration, PreviewProfile, PreviewProfileForm, PreviewSponsorAdmin, PreviewSponsorStudent } from "./preview-clients";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "The Majlis (design preview) | The Global Awakening" };
@@ -18,6 +18,8 @@ export const metadata: Metadata = { title: "The Majlis (design preview) | The Gl
  * lib/sponsor/fixtures) and in-memory actions. Served in development, and in
  * production only to the Super Admin. Reads no member data.
  *   ?screen=space[&thread=1]  ?screen=dm  ?screen=list (phone list)
+ *   ?screen=empty (a new DM)  ?screen=empty-group
+ *   &send=ok|hang|fail|demo (how sending behaves, to show each delivery state)
  *   ?screen=directory  ?screen=profile  ?screen=edit
  *   ?screen=moderation  ?screen=sponsors (admin linking)
  *   ?screen=sponsor  ?screen=sponsor-student[&task=1]
@@ -32,7 +34,7 @@ export default async function MajlisPreview({ searchParams }: { searchParams: Pa
   const screen = p.screen ?? "space";
   const loading = p.loading === "1";
   const theme = p.theme === "light" || p.theme === "dark" ? p.theme : null;
-  const chat = ["space", "dm", "list"].includes(screen);
+  const chat = ["space", "dm", "list", "empty", "empty-group"].includes(screen);
   const staff = screen === "moderation" || screen === "sponsors";
   const sponsor = screen === "sponsor" || screen === "sponsor-student";
   const view: AppView = staff ? "super_admin" : sponsor ? "sponsor" : "student";
@@ -48,12 +50,14 @@ export default async function MajlisPreview({ searchParams }: { searchParams: Pa
   let body: React.ReactNode;
   if (chat) {
     const lists = listsFixture(now);
-    const activeId = screen === "dm" ? "dm-amina" : screen === "list" ? null : "barakah";
+    const fixture = spaceFixture(now, screen === "dm" ? "dm" : "barakah");
+    const detail = screen === "empty" ? emptyConversationFixture(now, "dm") : screen === "empty-group" ? emptyConversationFixture(now, "group") : fixture.detail;
+    const activeId = screen === "list" ? null : detail.id;
     const list = loading ? <ConversationListSkeleton /> : <ConversationList lists={lists} activeId={activeId} basePath="/preview/majlis" now={now} membersHref="/preview/majlis?screen=directory" newGroupHref={null} classMessagesHref="#" />;
-    const { detail, thread } = spaceFixture(now, screen === "dm" ? "dm" : "barakah");
+    const send = (["ok", "hang", "fail", "demo"] as const).find((m) => m === p.send) satisfies PreviewSend | undefined;
     body = (
       <ChatLayout showList={screen === "list"} list={list}>
-        {loading ? <ConversationSkeleton /> : <PreviewConversation detail={detail} thread={p.thread === "1" ? thread : null} now={now.toISOString()} />}
+        {loading ? <ConversationSkeleton /> : <PreviewConversation key={detail.id} detail={detail} thread={fixture.thread} openThread={p.thread === "1"} now={now.toISOString()} send={send} />}
       </ChatLayout>
     );
   } else if (screen === "directory") {

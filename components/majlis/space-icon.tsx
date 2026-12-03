@@ -1,7 +1,7 @@
 import { HandHeartIcon, HashIcon, MegaphoneIcon, SparklesIcon } from "lucide-react";
 import type { SpaceKind } from "@/lib/majlis/types";
 import { cn } from "@/lib/utils";
-import { initials } from "./initials";
+import { avatarTone, initials } from "./initials";
 
 /* The mark beside a conversation: an icon per space, initials for a DM. */
 
@@ -16,7 +16,7 @@ const TONE: Record<Exclude<SpaceKind, "dm">, string> = {
 export function KindIcon({ kind, name, className }: { kind: SpaceKind; name: string; className?: string }) {
   if (kind === "dm") {
     return (
-      <span aria-hidden="true" className={cn("flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-accent-foreground", className)}>
+      <span aria-hidden="true" className={cn("flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold", avatarTone(name), className)}>
         {initials(name)}
       </span>
     );

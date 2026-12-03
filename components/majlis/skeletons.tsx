@@ -5,17 +5,28 @@ import { Skeleton } from "@/components/ui/skeleton";
 export function ConversationListSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading conversations" className="flex h-full flex-col">
-      <div className="flex min-h-16 items-center justify-between border-b border-border px-4">
-        <Skeleton className="h-6 w-32" />
-        <Skeleton className="h-8 w-24 rounded-full" />
+      <div className="flex flex-col gap-3 border-b border-border px-4 pt-4 pb-3">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-7 w-36" />
+          <Skeleton className="h-8 w-24 rounded-full" />
+        </div>
+        <Skeleton className="h-10 w-full rounded-full" />
+        <div className="flex gap-1.5">
+          {[10, 16, 16, 16, 14].map((w, i) => (
+            <Skeleton key={i} className="h-8 rounded-full" style={{ width: `${w * 0.25}rem` }} />
+          ))}
+        </div>
       </div>
       <div className="flex flex-col gap-1 px-2 py-3">
         <Skeleton className="mx-3 mb-2 h-3 w-16" />
         {Array.from({ length: 6 }, (_, i) => (
-          <div key={i} className="flex min-h-16 items-center gap-3 px-3">
-            <Skeleton className="size-10 rounded-xl" />
+          <div key={i} className="flex min-h-[4.25rem] items-center gap-3 px-3">
+            <Skeleton className={i < 3 ? "size-11 rounded-xl" : "size-11 rounded-full"} />
             <div className="flex flex-1 flex-col gap-2">
-              <Skeleton className="h-4 w-2/3" />
+              <div className="flex justify-between gap-4">
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-3 w-9" />
+              </div>
               <Skeleton className="h-3 w-5/6" />
             </div>
           </div>
@@ -31,23 +42,30 @@ export function ConversationSkeleton() {
       <div className="flex min-h-16 items-center gap-3 border-b border-border px-5">
         <Skeleton className="size-10 rounded-xl" />
         <div className="flex flex-col gap-2">
-          <Skeleton className="h-5 w-40" />
-          <Skeleton className="h-3 w-64" />
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-3 w-56" />
         </div>
       </div>
-      <div className="flex flex-1 flex-col justify-end gap-5 px-5 pb-6">
-        {[60, 40, 72, 30].map((w, i) => (
-          <div key={i} className={i % 3 === 2 ? "flex flex-row-reverse gap-2.5" : "flex gap-2.5"}>
-            {i % 3 !== 2 && <Skeleton className="size-9 rounded-full" />}
-            <div className={i % 3 === 2 ? "flex flex-col items-end gap-2" : "flex flex-col gap-2"}>
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-14 rounded-2xl" style={{ width: `${w * 0.6}vw`, maxWidth: "28rem" }} />
+      <div className="flex flex-1 flex-col justify-end gap-3 px-6 pb-6">
+        <Skeleton className="mx-auto mb-2 h-6 w-20 rounded-full" />
+        {[
+          { mine: false, w: 22, head: true },
+          { mine: false, w: 14, head: false },
+          { mine: true, w: 18, head: false },
+          { mine: false, w: 26, head: true },
+          { mine: true, w: 12, head: false },
+        ].map((b, i) => (
+          <div key={i} className={b.mine ? "flex flex-row-reverse" : "flex gap-2"}>
+            {!b.mine && (b.head ? <Skeleton className="mt-5 size-9 rounded-full" /> : <span className="w-9" />)}
+            <div className={b.mine ? "flex flex-col items-end gap-1.5" : "flex flex-col gap-1.5"}>
+              {b.head && <Skeleton className="h-3 w-24" />}
+              <Skeleton className={b.mine ? "h-10 rounded-[1.15rem] rounded-tr-md" : "h-10 rounded-[1.15rem] rounded-tl-md"} style={{ width: `min(${b.w}rem, 70vw)` }} />
             </div>
           </div>
         ))}
       </div>
       <div className="border-t border-border p-3">
-        <Skeleton className="h-14 w-full rounded-2xl" />
+        <Skeleton className="h-14 w-full rounded-[1.6rem]" />
       </div>
     </div>
   );

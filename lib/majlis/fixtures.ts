@@ -100,6 +100,14 @@ export function spaceFixture(now: Date, kind: "barakah" | "dm" = "barakah"): { d
   return { detail, thread: { parent: y1, replies, serverTime: now.toISOString() } };
 }
 
+/** A conversation with nothing in it yet: a new DM, or a quiet group. */
+export function emptyConversationFixture(now: Date, kind: "dm" | "group"): ConversationDetail {
+  const base = { unread: 0, lastMessage: null, joined: true, canPost: true, postNote: null, canModerate: false, canPin: false, slowModeSeconds: null, lastReadSequence: 0, pinned: [], messages: [], hasEarlier: false, serverTime: now.toISOString() };
+  return kind === "dm"
+    ? { ...base, id: "dm-hamza", kind: "dm", title: "Hamza Okafor", description: null, other: { userId: "u-hamza", name: "Hamza Okafor" }, memberCount: null }
+    : { ...base, id: "educators", kind: "group", title: "Teachers and educators", description: "For people who teach.", other: null, memberCount: 17 };
+}
+
 export function directoryFixture(): MemberCardData[] {
   const base = { location: null, website: null, linkedin: null, isSelf: false, blocked: false, muted: false };
   return [

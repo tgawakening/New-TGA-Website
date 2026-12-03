@@ -36,8 +36,28 @@ const API: MajlisApi = {
   upload: async () => ({ ok: false, error: "Uploads are off in the design preview." }),
 };
 
-export function PreviewConversation({ detail, thread, now }: { detail: ConversationDetail; thread: ThreadView | null; now: string }) {
-  return <ConversationView initial={detail} api={API} fileSource={SAMPLE_SOURCE} backHref="/preview/majlis?screen=list" memberHref={detail.other ? "/preview/majlis?screen=profile" : null} pollMs={0} initialThread={thread} now={new Date(now)} />;
+/** How the preview's send behaves, to show each delivery state:
+ *  ok (default, a short delay) · hang (stays sending) · fail · demo (1st ok, 2nd fails, then hangs). */
+export type PreviewSend = "ok" | "hang" | "fail" | "demo";
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function PreviewConversation({ detail, thread, openThread, now, send = "ok" }: { detail: ConversationDetail; thread: ThreadView | null; openThread: boolean; now: string; send?: PreviewSend }) {
+  const api = React.useMemo<MajlisApi>(() => {
+    const sent = { n: 0 };
+    return {
+      ...API,
+      thread: async (id) => (thread && thread.parent.id === id ? thread : null),
+      async send() {
+        const n = ++sent.n;
+        const mode = send === "demo" ? (n === 1 ? "ok" : n === 2 ? "fail" : "hang") : send;
+        if (mode === "hang") return new Promise<never>(() => {});
+        await wait(mode === "fail" ? 500 : 700);
+        return mode === "fail" ? { ok: false, error: "You seem to be offline." } : { ok: true, data: `sent-${n}` };
+      },
+    };
+  }, [send, thread]);
+  return <ConversationView initial={detail} api={api} fileSource={SAMPLE_SOURCE} backHref="/preview/majlis?screen=list" memberHref={detail.other ? "/preview/majlis?screen=profile" : null} pollMs={0} initialThread={openThread ? thread : null} now={new Date(now)} />;
 }
 
 const MEMBER_ACTIONS = { message: async () => null, restrict: async () => null };
