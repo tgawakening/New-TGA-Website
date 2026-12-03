@@ -262,7 +262,9 @@ describe("admin live sessions", () => {
     assert.match(html, /No Zoom start recorded/, "a past slot Zoom never started is flagged, not assumed to have happened");
     assert.match(html, /Meeting 9000001/);
     assert.match(html, /waiting room off/);
-    assert.ok(html.includes(`/api/sirah/lms/sessions/${up.id}/start`), "super admin gets Start as host");
+    // Start as host is for the session's assigned host only (1de0c6e): the
+    // Super Admin is not that host, and gets Join as co-host once a class is live.
+    assert.ok(!html.includes(`/api/sirah/lms/sessions/${up.id}/start`), "Start as host is for the assigned host only");
     assertNoZoomSecrets(html);
 
     const other = await render(AdminPage({ searchParams: Promise.resolve({ cohort: "other-cohort" }) }));
