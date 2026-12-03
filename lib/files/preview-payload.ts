@@ -1,9 +1,10 @@
 import "server-only";
 import { fileKind, isDeck, pdfName, type FileKind } from "./file-kind";
 import { parsePreviewStatus, PreviewFailure, PREVIEW_FAILURE_TEXT, type PreviewStatus } from "./preview-status";
-import { resourceFile } from "./resource-file";
+import { resourceFile, type ResourceFile } from "./resource-file";
 import { fileStore } from "./storage";
-import { enqueuePreview } from "./preview-pipeline";
+import { enqueueTargetPreview } from "./preview-pipeline";
+import type { PreviewTarget } from "./preview-targets";
 import { isManager, type FileViewerRole, type ResourceFileRecord } from "./access";
 
 /** Signed preview links live 10 minutes (the brief allows 5 to 10). The viewer
@@ -29,30 +30,52 @@ export type PreviewPayload = {
 };
 
 export async function previewPayload(row: ResourceFileRecord, role: FileViewerRole): Promise<PreviewPayload> {
-  const file = resourceFile(row)!;
+  const manager = isManager(role);
+  return buildPreviewPayload({
+    target: "resource",
+    id: row.id,
+    title: row.title,
+    file: resourceFile(row)!,
+    state: row,
+    allowDownload: manager || row.downloadsAllowed,
+    canRetry: manager,
+  });
+}
+
+/** The payload for any previewable file row (Phase 2 resources, Phase 3 submission
+ * files). The caller has already run its access check and decided the download
+ * and retry permissions. */
+export async function buildPreviewPayload(input: {
+  target: PreviewTarget;
+  id: string;
+  title: string;
+  file: ResourceFile;
+  state: { previewKey: string | null; previewStatus: string | null; pageCount: number | null; previewError: string | null };
+  allowDownload: boolean;
+  canRetry: boolean;
+}): Promise<PreviewPayload> {
+  const { file, state: row } = input;
   const sourceKind = fileKind(file.contentType, file.filename);
   const store = fileStore(file.bucket);
-  const manager = isManager(role);
   let status = parsePreviewStatus(row.previewStatus);
 
   // Files from before this feature: originals that need no conversion are
   // shown straight away; an Office file is queued now and shown when ready.
   if (status === null) {
     if (sourceKind === "office") {
-      await enqueuePreview(row.id);
+      await enqueueTargetPreview(input.target, input.id);
       status = "PENDING";
     } else if (sourceKind === "other") status = "FAILED";
     else status = "READY";
   }
 
-  const downloadUrl =
-    manager || row.downloadsAllowed
-      ? await store.sign({ key: file.key, contentType: file.contentType, filename: file.filename, inline: false, expiresIn: PREVIEW_URL_SECONDS })
-      : null;
+  const downloadUrl = input.allowDownload
+    ? await store.sign({ key: file.key, contentType: file.contentType, filename: file.filename, inline: false, expiresIn: PREVIEW_URL_SECONDS })
+    : null;
 
   const base = {
-    id: row.id,
-    title: row.title,
+    id: input.id,
+    title: input.title,
     filename: file.filename,
     deck: isDeck(file.contentType, file.filename),
     pageCount: row.pageCount,
@@ -80,7 +103,7 @@ export async function previewPayload(row: ResourceFileRecord, role: FileViewerRo
     status,
     message: status === "FAILED" ? PREVIEW_FAILURE_TEXT[failure.success ? failure.data : sourceKind === "other" ? "unsupported-type" : "unexpected"] : null,
     url: null,
-    canRetry: status === "FAILED" && manager && sourceKind !== "other",
+    canRetry: status === "FAILED" && input.canRetry && sourceKind !== "other",
   };
 }
 

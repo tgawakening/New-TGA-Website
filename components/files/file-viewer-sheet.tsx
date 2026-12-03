@@ -77,7 +77,7 @@ function usePreview(id: string | null) {
   return { load, reload };
 }
 
-export function FileViewerSheet({ fileId, title, open, onOpenChange }: { fileId: string | null; title?: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function FileViewerSheet({ fileId, title, open, onOpenChange, overlay }: { fileId: string | null; title?: string; open: boolean; onOpenChange: (open: boolean) => void; overlay?: (page: number) => React.ReactNode }) {
   const { load, reload } = usePreview(open ? fileId : null);
   const data = load.state === "ready" ? load.data : null;
   const heading = data?.title || title || "File";
@@ -89,13 +89,42 @@ export function FileViewerSheet({ fileId, title, open, onOpenChange }: { fileId:
         aria-describedby={undefined}
         className="top-0 left-0 flex h-dvh w-screen max-w-none translate-x-0 flex-col gap-0 rounded-none border-0 bg-background p-0 data-[state=open]:zoom-in-100"
       >
-        {open && fileId && <Viewer key={fileId} fileId={fileId} heading={heading} load={load} reload={reload} />}
+        {open && fileId && <Viewer key={fileId} fileId={fileId} heading={heading} load={load} reload={reload} overlay={overlay} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Viewer({ fileId, heading, load, reload }: { fileId: string; heading: string; load: Load; reload: () => void }) {
+/** The viewer inline in a page (e.g. the review workspace's left pane), with
+ * an optional overlay drawn over every page (or the image). */
+export function FileViewer({ fileId, title, overlay, headerExtra }: { fileId: string; title?: string; overlay?: (page: number) => React.ReactNode; headerExtra?: React.ReactNode }) {
+  const { load, reload } = usePreview(fileId);
+  const data = load.state === "ready" ? load.data : null;
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-background">
+      <Viewer key={fileId} fileId={fileId} heading={data?.title || title || "File"} load={load} reload={reload} chrome="inline" overlay={overlay} headerExtra={headerExtra} />
+    </div>
+  );
+}
+
+function Viewer({
+  fileId,
+  heading,
+  load,
+  reload,
+  chrome = "sheet",
+  overlay,
+  headerExtra,
+}: {
+  fileId: string;
+  heading: string;
+  load: Load;
+  reload: () => void;
+  chrome?: "sheet" | "inline";
+  overlay?: (page: number) => React.ReactNode;
+  headerExtra?: React.ReactNode;
+}) {
+  const inline = chrome === "inline";
   const data = load.state === "ready" ? load.data : null;
   const showsPdf = data?.status === "READY" && data.kind === "pdf" && Boolean(data.url);
   const [mode, setMode] = React.useState<PdfMode | null>(null);
@@ -125,6 +154,8 @@ function Viewer({ fileId, heading, load, reload }: { fileId: string; heading: st
       if (canZoom && (event.key === "+" || event.key === "=")) setZoomIndex((i) => Math.min(i + 1, ZOOMS.length - 1));
       else if (canZoom && event.key === "-") setZoomIndex((i) => Math.max(i - 1, 0));
       else if (canZoom && event.key === "0") setZoomIndex(2);
+      // Inline, the host page owns the arrow keys (the review workspace moves between students).
+      else if (inline) return;
       else if (showsPdf && activeMode === "slide" && ["ArrowRight", "ArrowDown", "PageDown", " "].includes(event.key)) goTo(page + 1);
       else if (showsPdf && activeMode === "slide" && ["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) goTo(page - 1);
       else if (showsPdf && activeMode === "slide" && event.key === "Home") goTo(1);
@@ -134,23 +165,33 @@ function Viewer({ fileId, heading, load, reload }: { fileId: string; heading: st
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [activeMode, canZoom, goTo, page, pages, showsPdf]);
+  }, [activeMode, canZoom, goTo, inline, page, pages, showsPdf]);
 
   const status = load.state === "loading" ? "Loading the file" : data?.status === "PENDING" ? "Preparing a preview" : data?.status === "FAILED" ? "Preview not available" : null;
 
   return (
     <>
       <header className="flex min-h-16 shrink-0 items-center gap-2 border-b border-border bg-card px-2 sm:px-4">
-        <DialogClose className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-accent-foreground">
-          <XIcon className="size-5" aria-hidden="true" />
-          <span className="sr-only">Close preview</span>
-        </DialogClose>
-        <div className="min-w-0 flex-1">
-          <DialogTitle className="truncate text-base leading-tight font-semibold sm:text-lg">{heading}</DialogTitle>
-          <DialogDescription className="truncate text-sm text-muted-foreground">
-            {data ? describe(data) : "Opening…"}
-          </DialogDescription>
-        </div>
+        {!inline && (
+          <DialogClose className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-accent-foreground">
+            <XIcon className="size-5" aria-hidden="true" />
+            <span className="sr-only">Close preview</span>
+          </DialogClose>
+        )}
+        {inline ? (
+          <div className="min-w-0 flex-1 pl-2">
+            <h2 className="truncate text-base leading-tight font-semibold">{heading}</h2>
+            <p className="truncate text-sm text-muted-foreground">{data ? describe(data) : "Opening…"}</p>
+          </div>
+        ) : (
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="truncate text-base leading-tight font-semibold sm:text-lg">{heading}</DialogTitle>
+            <DialogDescription className="truncate text-sm text-muted-foreground">
+              {data ? describe(data) : "Opening…"}
+            </DialogDescription>
+          </div>
+        )}
+        {headerExtra}
 
         {showsPdf && pages > 0 && (
           <p className="shrink-0 text-sm text-muted-foreground tabular-nums" aria-live="polite">
@@ -233,9 +274,10 @@ function Viewer({ fileId, heading, load, reload }: { fileId: string; heading: st
                 onPage={setPage}
                 onSelect={goTo}
                 onError={() => setPdfFailed(true)}
+                renderOverlay={overlay}
               />
             )}
-            {data.kind === "image" && <ImageStage url={data.url} alt={data.title} zoom={zoom} />}
+            {data.kind === "image" && <ImageStage url={data.url} alt={data.title} zoom={zoom} overlay={overlay?.(1)} />}
             {(data.kind === "video" || data.kind === "audio") && <MediaStage fileId={fileId} data={data} />}
           </>
         )}
@@ -393,20 +435,24 @@ function Failed({ fileId, data, onRetried }: { fileId: string; data: PreviewPayl
   );
 }
 
-function ImageStage({ url, alt, zoom }: { url: string; alt: string; zoom: number }) {
+function ImageStage({ url, alt, zoom, overlay }: { url: string; alt: string; zoom: number; overlay?: React.ReactNode }) {
   const [loaded, setLoaded] = React.useState(false);
   return (
     <div className="flex min-w-0 flex-1 overflow-auto bg-muted">
       <div className="m-auto flex p-4" style={zoom > 1 ? { width: `${zoom * 100}%` } : undefined}>
         {!loaded && <Skeleton className="aspect-[4/3] w-[min(80vw,48rem)] bg-card" />}
-        {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed URL; next/image would proxy and cache it */}
-        <img
-          src={url}
-          alt={alt}
-          onLoad={() => setLoaded(true)}
-          className={cn("rounded-md object-contain shadow-card", !loaded && "hidden", zoom > 1 ? "w-full" : "max-h-[calc(100dvh-8rem)] max-w-full")}
-          style={zoom < 1 ? { maxWidth: `${zoom * 100}%` } : undefined}
-        />
+        {/* The overlay box is the image's own box, so 0-1 coordinates map onto it exactly. */}
+        <div className={cn("relative", !loaded && "hidden", zoom > 1 && "w-full")}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed URL; next/image would proxy and cache it */}
+          <img
+            src={url}
+            alt={alt}
+            onLoad={() => setLoaded(true)}
+            className={cn("block rounded-md object-contain shadow-card", zoom > 1 ? "w-full" : "max-h-[calc(100dvh-8rem)] max-w-full")}
+            style={zoom < 1 ? { maxWidth: `${zoom * 100}%` } : undefined}
+          />
+          {overlay && <div className="absolute inset-0">{overlay}</div>}
+        </div>
       </div>
     </div>
   );

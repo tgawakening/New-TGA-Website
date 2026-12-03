@@ -34,7 +34,20 @@ type Props = {
   /** Navigate to a page (rail click). */
   onSelect: (page: number) => void;
   onError: () => void;
+  /** Drawn over each page, sized to it (e.g. the review annotation layer). */
+  renderOverlay?: (page: number) => React.ReactNode;
 };
+
+/** A page with an optional overlay exactly covering it. */
+function OverlaidPage({ overlay, children }: { overlay?: React.ReactNode; children: React.ReactNode }) {
+  if (!overlay) return <>{children}</>;
+  return (
+    <div className="relative">
+      {children}
+      <div className="absolute inset-0">{overlay}</div>
+    </div>
+  );
+}
 
 class LoadBoundary extends React.Component<{ onError: () => void; children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -86,7 +99,7 @@ function NearView({ root, height, children, onVisible, pageNumber }: { root: HTM
   );
 }
 
-export const PdfDocument = React.forwardRef<PdfDocumentHandle, Props>(function PdfDocument({ url, mode, zoom, page, showRail, onPages, onPage, onSelect, onError }, handle) {
+export const PdfDocument = React.forwardRef<PdfDocumentHandle, Props>(function PdfDocument({ url, mode, zoom, page, showRail, onPages, onPage, onSelect, onError, renderOverlay }, handle) {
   const [stageEl, setStageEl] = React.useState<HTMLDivElement | null>(null);
   const size = useSize(stageEl);
   const [count, setCount] = React.useState(0);
@@ -148,13 +161,15 @@ export const PdfDocument = React.forwardRef<PdfDocumentHandle, Props>(function P
               (mode === "slide" ? (
                 <div className="flex min-h-full items-center justify-center p-4">
                   <React.Suspense fallback={<PageSkeleton width={width} ratio={ratio} />}>
-                    <Page
-                      key={page}
-                      pageNumber={Math.min(page, Math.max(count, 1))}
-                      width={width}
-                      className="overflow-hidden rounded-md shadow-card"
-                      onLoadSuccess={(p) => setRatio(p.originalHeight / p.originalWidth)}
-                    />
+                    <OverlaidPage overlay={renderOverlay?.(Math.min(page, Math.max(count, 1)))}>
+                      <Page
+                        key={page}
+                        pageNumber={Math.min(page, Math.max(count, 1))}
+                        width={width}
+                        className="overflow-hidden rounded-md shadow-card"
+                        onLoadSuccess={(p) => setRatio(p.originalHeight / p.originalWidth)}
+                      />
+                    </OverlaidPage>
                   </React.Suspense>
                 </div>
               ) : (
@@ -162,12 +177,14 @@ export const PdfDocument = React.forwardRef<PdfDocumentHandle, Props>(function P
                   {Array.from({ length: count }, (_, i) => i + 1).map((n) => (
                     <NearView key={n} root={stageEl} height={Math.round(width * ratio)} pageNumber={n} onVisible={onPage}>
                       <React.Suspense fallback={<PageSkeleton width={width} ratio={ratio} />}>
-                        <Page
-                          pageNumber={n}
-                          width={width}
-                          className="overflow-hidden rounded-md shadow-card"
-                          onLoadSuccess={n === 1 ? (p) => setRatio(p.originalHeight / p.originalWidth) : undefined}
-                        />
+                        <OverlaidPage overlay={renderOverlay?.(n)}>
+                          <Page
+                            pageNumber={n}
+                            width={width}
+                            className="overflow-hidden rounded-md shadow-card"
+                            onLoadSuccess={n === 1 ? (p) => setRatio(p.originalHeight / p.originalWidth) : undefined}
+                          />
+                        </OverlaidPage>
                       </React.Suspense>
                     </NearView>
                   ))}

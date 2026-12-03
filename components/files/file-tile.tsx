@@ -57,9 +57,11 @@ export type FileTileProps = {
   className?: string;
   /** Start with the viewer open (deep links and the design preview). */
   defaultOpen?: boolean;
+  /** Drawn over each page in the viewer (e.g. a teacher's released marks). */
+  overlay?: (page: number) => React.ReactNode;
 };
 
-export function FileTile({ id, title, filename, contentType, sizeBytes, detail, dark = false, className, defaultOpen = false }: FileTileProps) {
+export function FileTile({ id, title, filename, contentType, sizeBytes, detail, dark = false, className, defaultOpen = false, overlay }: FileTileProps) {
   const source = usePreviewSource();
   const [open, setOpen] = React.useState(defaultOpen);
   const [thumb, setThumb] = React.useState<"loading" | "ok" | "none">("loading");
@@ -106,7 +108,7 @@ export function FileTile({ id, title, filename, contentType, sizeBytes, detail, 
             <span className="text-sm font-semibold text-primary group-hover:underline">{media ? "Play" : "Preview"}</span>
           </span>
         </button>
-        <FileViewerSheet fileId={open ? id : null} title={title} open={open} onOpenChange={setOpen} />
+        <FileViewerSheet fileId={open ? id : null} title={title} open={open} onOpenChange={setOpen} overlay={overlay} />
       </div>
     </UiScope>
   );
