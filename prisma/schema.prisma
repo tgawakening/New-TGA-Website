@@ -1175,6 +1175,15 @@ model LmsTask {
   publishedAt         DateTime? @db.DateTime(3)
   createdAt           DateTime  @default(now()) @db.DateTime(3)
   updatedAt           DateTime  @updatedAt @db.DateTime(3)
+  /// Phase 3 classwork (all nullable; existing tasks are unchanged).
+  /// type: notes | reflection | worksheet | drawing, validated in app code.
+  type                String?   @db.VarChar(16)
+  dueAt               DateTime? @db.DateTime(3)
+  createdByUserId     String?   @db.VarChar(191)
+  /// RubricTemplate.id (plain scalar, no foreign key). Null = the global default.
+  rubricTemplateId    String?   @db.VarChar(191)
+  /// LmsResource ids attached to the task (JSON array of strings).
+  resourceIds         Json?
 
   session           LmsSession?  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   recording         Recording?   @relation(fields: [recordingId], references: [id], onDelete: Cascade)
@@ -1184,6 +1193,8 @@ model LmsTask {
   @@index([sessionId, publishedAt])
   @@index([recordingId, publishedAt])
   @@index([externalRecordingId, publishedAt])
+  @@index([createdByUserId])
+  @@index([rubricTemplateId])
 }
 
 model LmsTaskSubmission {
@@ -1194,6 +1205,16 @@ model LmsTaskSubmission {
   link        String?  @db.VarChar(1024)
   submittedAt DateTime @default(now()) @db.DateTime(3)
   updatedAt   DateTime @updatedAt @db.DateTime(3)
+  /// Phase 3 review workflow (all nullable; null status = a submission made
+  /// before Phase 3, treated as SUBMITTED). status: SUBMITTED | IN_REVIEW |
+  /// REVIEWED | RETURNED_FOR_REVISION | RELEASED; reviewOutcome: COMPLETE |
+  /// REVISE. Both validated in app code (lib/classwork/status).
+  status           String?   @db.VarChar(32)
+  reviewOutcome    String?   @db.VarChar(16)
+  reviewedAt       DateTime? @db.DateTime(3)
+  reviewedByUserId String?   @db.VarChar(191)
+  releasedAt       DateTime? @db.DateTime(3)
+  feedbackViewedAt DateTime? @db.DateTime(3)
 
   task    LmsTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
   student User    @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -1201,6 +1222,8 @@ model LmsTaskSubmission {
 
   @@unique([taskId, studentId])
   @@index([studentId])
+  @@index([status, submittedAt])
+  @@index([reviewedByUserId])
 }
 
 model LmsTaskAttachment {
@@ -1211,9 +1234,17 @@ model LmsTaskAttachment {
   contentType  String @db.VarChar(191)
   sizeBytes    Int
   createdAt    DateTime @default(now()) @db.DateTime(3)
+  /// In-app preview (same pipeline and meaning as LmsResource, Phase 2).
+  previewKey       String?   @db.VarChar(191)
+  previewStatus    String?   @db.VarChar(16)
+  thumbnailKey     String?   @db.VarChar(191)
+  pageCount        Int?
+  previewError     String?   @db.VarChar(64)
+  previewUpdatedAt DateTime? @db.DateTime(3)
   submission   LmsTaskSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 
   @@index([submissionId])
+  @@index([previewStatus, previewUpdatedAt])
 }
 
 model SirahLedgerPayment {
@@ -1440,4 +1471,116 @@ model MessageDelivery {
   notification         LmsNotification? @relation(fields: [notificationId], references: [id], onDelete: SetNull, map: "MessageDelivery_notification_fkey")
   @@unique([messageId, recipientPrincipalId], map: "MessageDelivery_message_recipient_key")
   @@index([state, lockedUntil], map: "MessageDelivery_queue_idx")
+}
+
+/* ---------- Phase 3: classwork review ----------
+ * New tables reference other rows by plain scalar ids, each with an explicit
+ * index, and no @relation blocks: there are no foreign keys. Joins happen in
+ * app code (lib/classwork). Every status / kind is a String validated with zod. */
+
+/// One message in a submission's private feedback thread (student <-> staff).
+/// isPrivate = a staff-only note the student never sees. visibleAt: when the
+/// student may see a staff comment (set when feedback is released); null =
+/// not yet visible. Optional voice note (<= 60 s) stored in the uploads bucket.
+model SubmissionComment {
+  id              String    @id @default(cuid())
+  submissionId    String    @db.VarChar(191)
+  authorUserId    String    @db.VarChar(191)
+  /// STUDENT | TEACHER | MANAGER | SUPER_ADMIN
+  authorRole      String    @db.VarChar(16)
+  body            String?   @db.Text
+  isPrivate       Boolean   @default(false)
+  audioKey        String?   @db.VarChar(191)
+  audioContentType String?  @db.VarChar(64)
+  audioDurationMs Int?
+  visibleAt       DateTime? @db.DateTime(3)
+  createdAt       DateTime  @default(now()) @db.DateTime(3)
+
+  @@index([submissionId, createdAt])
+  @@index([authorUserId])
+}
+
+/// A mark on one page of a submitted file. Coordinates are normalised 0..1 of
+/// the page (validated in app code). The original file is never modified.
+model SubmissionAnnotation {
+  id           String    @id @default(cuid())
+  submissionId String    @db.VarChar(191)
+  /// LmsTaskAttachment.id
+  fileId       String    @db.VarChar(191)
+  page         Int
+  /// pin | highlight | pen | text
+  type         String    @db.VarChar(16)
+  x            Float
+  y            Float
+  w            Float?
+  h            Float?
+  /// Pen strokes: [[x, y], ...] in 0..1 page coordinates.
+  pathData     Json?
+  body         String?   @db.Text
+  color        String?   @db.VarChar(16)
+  authorUserId String    @db.VarChar(191)
+  visibleAt    DateTime? @db.DateTime(3)
+  createdAt    DateTime  @default(now()) @db.DateTime(3)
+
+  @@index([submissionId, fileId])
+  @@index([fileId])
+  @@index([authorUserId])
+}
+
+/// A rubric: 3 or 4 child-friendly levels as JSON [{ level, label, emoji, descriptor }].
+/// scope: GLOBAL | TASK (taskId set for TASK).
+model RubricTemplate {
+  id              String    @id @default(cuid())
+  scope           String    @db.VarChar(16)
+  taskId          String?   @db.VarChar(191)
+  name            String    @db.VarChar(191)
+  levels          Json
+  createdByUserId String?   @db.VarChar(191)
+  archivedAt      DateTime? @db.DateTime(3)
+  createdAt       DateTime  @default(now()) @db.DateTime(3)
+  updatedAt       DateTime  @updatedAt @db.DateTime(3)
+
+  @@index([scope, archivedAt])
+  @@index([taskId])
+  @@index([createdByUserId])
+}
+
+/// A rubric level given to a submission. The newest row is the current score.
+model RubricScore {
+  id               String   @id @default(cuid())
+  submissionId     String   @db.VarChar(191)
+  rubricTemplateId String?  @db.VarChar(191)
+  level            Int
+  scoredByUserId   String   @db.VarChar(191)
+  createdAt        DateTime @default(now()) @db.DateTime(3)
+
+  @@index([submissionId, createdAt])
+  @@index([rubricTemplateId])
+  @@index([scoredByUserId])
+}
+
+/// Reusable canned feedback. ownerUserId null = shared with all reviewers.
+model CommentBankItem {
+  id          String    @id @default(cuid())
+  ownerUserId String?   @db.VarChar(191)
+  body        String    @db.VarChar(500)
+  archivedAt  DateTime? @db.DateTime(3)
+  createdAt   DateTime  @default(now()) @db.DateTime(3)
+
+  @@index([ownerUserId, archivedAt])
+}
+
+/// A student's progress through a recording, for the "watched" tick.
+/// recordingKey: "zoom:<Recording.id>" or "external:<LmsResource.id>".
+model RecordingWatch {
+  id              String    @id @default(cuid())
+  studentUserId   String    @db.VarChar(191)
+  recordingKey    String    @db.VarChar(191)
+  lastPositionSec Int       @default(0)
+  watchedAt       DateTime? @db.DateTime(3)
+  createdAt       DateTime  @default(now()) @db.DateTime(3)
+  updatedAt       DateTime  @updatedAt @db.DateTime(3)
+
+  @@unique([studentUserId, recordingKey])
+  @@index([recordingKey])
 }
