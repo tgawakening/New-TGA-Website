@@ -2,6 +2,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sirahStudentCohortAccess } from "./access";
+import { studentMaySubmit } from "@/lib/classwork/status";
 
 const marker = "video/x-external-recording";
 const idPattern = /^[A-Za-z0-9_-]{1,191}$/;
@@ -27,9 +28,10 @@ export function validateTask(title: string, body: string) {
   return { title, body };
 }
 
-export function validateAnswer(answer: string, link: string) {
+/** `allowEmpty`: typed notes are optional when the submission has files. */
+export function validateAnswer(answer: string, link: string, allowEmpty = false) {
   answer = answer.trim(); link = link.trim();
-  if (!answer || answer.length > 50000) throw new Error("Enter an answer of up to 50,000 characters.");
+  if ((!answer && !allowEmpty) || answer.length > 50000) throw new Error("Enter an answer of up to 50,000 characters.");
   if (link) {
     try { const url = new URL(link); if (url.protocol !== "https:" || url.username || url.password || link.length > 1024) throw new Error(); }
     catch { throw new Error("Use a valid HTTPS link of up to 1,024 characters."); }
@@ -54,7 +56,7 @@ export async function studentTaskList(studentId: string, now = new Date()) {
   if (!access.allowed || !access.cohortId || !(await tasksAvailable())) return [];
   return prisma.lmsTask.findMany({
     where: visibleWhere(access.cohortId, now),
-    select: { id: true, title: true, sessionId: true, recordingId: true, externalRecordingId: true, submissions: { where: { studentId }, select: { submittedAt: true } } },
+    select: { id: true, title: true, type: true, dueAt: true, sessionId: true, recordingId: true, externalRecordingId: true, submissions: { where: { studentId }, select: { submittedAt: true, status: true, reviewOutcome: true } } },
     orderBy: { createdAt: "asc" },
   });
 }
@@ -69,25 +71,41 @@ export async function studentTaskDetail(studentId: string, taskId: string, now =
   });
 }
 
+/**
+ * Submit (or resubmit) the signed-in student's work: typed notes and/or up to
+ * 5 files. Phase 3 review rules (lib/classwork/status): editable until a
+ * teacher starts reviewing, then locked until feedback comes back as "Needs
+ * another try". Every (re)submission is status SUBMITTED. Returns the new
+ * attachment ids so the caller can queue their previews.
+ */
 export async function submitTask(studentId: string, taskId: string, answer: string, link: string, attachments: { key: string; filename: string; type: string; size: number }[] = []) {
-  const input = validateAnswer(answer, link);
+  const input = validateAnswer(answer, link, true);
   const access = await sirahStudentCohortAccess(studentId);
   if (!idPattern.test(taskId) || !access.allowed || !access.cohortId || !(await tasksAvailable())) throw new Error("This task is not available.");
   const cohortId = access.cohortId;
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     // Serialize submissions with unpublishing the task; no unchecked task ID can be written.
     await tx.$queryRaw`SELECT id FROM LmsTask WHERE id = ${taskId} FOR UPDATE`;
     const task = await tx.lmsTask.findFirst({ where: { id: taskId, ...visibleWhere(cohortId, new Date()) }, select: { id: true } });
     if (!task) throw new Error("This task is not available.");
+    const previous = await tx.lmsTaskSubmission.findUnique({ where: { taskId_studentId: { taskId, studentId } }, select: { id: true, status: true, reviewOutcome: true } });
+    if (previous && !studentMaySubmit(previous)) throw new Error("Your teacher is looking at this work now. You can change it if they send it back.");
+    const kept = previous ? await tx.lmsTaskAttachment.count({ where: { submissionId: previous.id } }) : 0;
+    if (!input.answer && !attachments.length && !kept) throw new Error("Write your answer or attach a photo or file.");
+    const cycle = { status: "SUBMITTED", reviewOutcome: null, reviewedAt: null, reviewedByUserId: null };
     const submission = await tx.lmsTaskSubmission.upsert({
       where: { taskId_studentId: { taskId, studentId } },
-      create: { taskId, studentId, ...input },
-      update: { ...input, submittedAt: new Date() },
+      create: { taskId, studentId, ...input, ...cycle },
+      update: { ...input, ...cycle, submittedAt: new Date() },
     });
+    const attachmentIds: string[] = [];
     if (attachments.length) {
-      const existing = await tx.lmsTaskAttachment.count({ where: { submissionId: submission.id } });
-      if (existing + attachments.length > 5) throw new Error("A submission can have up to 5 files.");
-      await tx.lmsTaskAttachment.createMany({ data: attachments.map(file => ({ submissionId: submission.id, storageKey: file.key, filename: file.filename, contentType: file.type, sizeBytes: file.size })) });
+      if (kept + attachments.length > 5) throw new Error("A submission can have up to 5 files.");
+      for (const file of attachments) {
+        const row = await tx.lmsTaskAttachment.create({ data: { submissionId: submission.id, storageKey: file.key, filename: file.filename, contentType: file.type, sizeBytes: file.size, previewStatus: "PENDING" }, select: { id: true } });
+        attachmentIds.push(row.id);
+      }
     }
+    return { submissionId: submission?.id as string | undefined, attachmentIds };
   });
 }

@@ -37,6 +37,7 @@ const fake: any = { // eslint-disable-line @typescript-eslint/no-explicit-any
   },
   lmsTaskSubmission: {
     findFirst: async () => null,
+    findUnique: async () => null,
     upsert: async ({ where, create, update }: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
       const match = submissions.find(sub => sub.taskId === where.taskId_studentId.taskId && sub.studentId === where.taskId_studentId.studentId);
       if (match) Object.assign(match, update); else submissions.push({ ...create, submittedAt: new Date() });

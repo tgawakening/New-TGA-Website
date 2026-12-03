@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Countdown } from "./countdown";
+import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
 
 export function LiveBadge() {
   return (
@@ -105,7 +106,7 @@ export function SessionCard({
             {external && <ArrowUpRightIcon aria-hidden="true" />}
           </Link>
         </Button>
-        {!session.joinable && !live && <span className="text-sm text-muted-foreground">Joining opens 15 minutes before the start.</span>}
+        {!session.joinable && !live && <span className="text-sm text-muted-foreground">Joining opens {JOIN_OPENS_MINUTES_BEFORE} minutes before the start.</span>}
       </div>
     </Card>
   );

@@ -8,9 +8,10 @@ import { unreadCount, SCHEDULE_LINK, CLASSROOM_LINK } from "@/lib/lms/notificati
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import type { ClassroomClock } from "@/components/indigo/classroom/clock";
 import { toClassItem } from "./time";
+import { studentChip } from "@/lib/classwork/status";
 import type { StudentToday, TaskItem } from "./types";
 
-const taskHref = (id: string) => `/seerah/classroom/tasks/${encodeURIComponent(id)}`;
+const taskHref = (id: string) => `/classes/tasks/${encodeURIComponent(id)}`;
 
 /** The student's Today, from the same paid + active rule the classroom uses.
  * Not allowed -> `enrolled: false` and nothing else is read. */
@@ -43,12 +44,13 @@ export async function loadStudentToday(userId: string, firstName: string, clock:
   const items: TaskItem[] = tasks.map((task) => ({
     id: task.id,
     title: task.title,
-    status: task.submissions.length ? "submitted" : "not_started",
+    status: studentChip(task.submissions[0] ?? null),
     href: taskHref(task.id),
   }));
-  const submitted = items.filter((task) => task.status === "submitted").length;
-  // Today's task: the oldest one not yet started; once all are in, the latest.
-  const todayTask = items.find((task) => task.status === "not_started") ?? items.at(-1) ?? null;
+  const submitted = items.filter((task) => task.status !== "not_started").length;
+  // Today's task: work sent back for another try first, then the oldest not
+  // yet started; once all are in, the latest.
+  const todayTask = items.find((task) => task.status === "needs_another_try") ?? items.find((task) => task.status === "not_started") ?? items.at(-1) ?? null;
 
   // Continue where you left off: the newest class with something to watch
   // (the dashboard's own rule), else the most recent class's schedule entry.

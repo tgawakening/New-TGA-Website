@@ -1,0 +1,96 @@
+import "server-only";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { derivedPdfKey, resourceFile, RESOURCE_FILE_SELECT, thumbnailKeyFor, type ResourceFile } from "./resource-file";
+
+/* The rows the Phase 2 preview pipeline serves. Each target says where its
+ * file lives and where its derived objects go; the pipeline itself is the
+ * same for all of them (lib/files/preview-pipeline).
+ *   resource   LmsResource (Resources & notices, Phase 2)
+ *   task-file  LmsTaskAttachment (a student's submitted file, Phase 3)
+ * Derived keys never collide across targets: resource keys are unchanged from
+ * Phase 2, task files are prefixed. */
+
+export type PreviewTarget = "resource" | "task-file";
+export const PREVIEW_TARGETS: readonly PreviewTarget[] = ["resource", "task-file"];
+
+export type PreviewState = {
+  previewKey: string | null;
+  previewStatus: string | null;
+  thumbnailKey: string | null;
+  pageCount: number | null;
+  previewError: string | null;
+  previewUpdatedAt: Date | null;
+};
+
+type PreviewWrite = Partial<{ previewKey: string | null; previewStatus: string | null; thumbnailKey: string | null; pageCount: number | null; previewError: string | null; previewUpdatedAt: Date | null }>;
+
+type Adapter = {
+  derivedKey: (id: string) => string;
+  thumbnailKey: (id: string) => string;
+  /** The stored file, or null when the row has none. */
+  file: (id: string) => Promise<ResourceFile | null>;
+  /** updateMany limited to rows that hold a file. */
+  update: (where: { id?: string; previewStatus?: string | null; previewUpdatedAt?: Date | null; leaseFree?: Date }, data: PreviewWrite) => Promise<number>;
+  status: (id: string) => Promise<string | null | undefined>;
+  due: (now: Date, limit: number) => Promise<string[]>;
+};
+
+const TASK_FILE_SELECT = { id: true, storageKey: true, filename: true, contentType: true, sizeBytes: true } as const;
+
+function leaseWhere(free?: Date) {
+  return free ? { OR: [{ previewUpdatedAt: null }, { previewUpdatedAt: { lt: free } }] } : {};
+}
+
+const resource: Adapter = {
+  derivedKey: derivedPdfKey,
+  thumbnailKey: thumbnailKeyFor,
+  async file(id) {
+    const row = await prisma.lmsResource.findUnique({ where: { id }, select: RESOURCE_FILE_SELECT });
+    return row ? resourceFile(row) : null;
+  },
+  async update({ id, previewStatus, previewUpdatedAt, leaseFree }, data) {
+    const where: Prisma.LmsResourceWhereInput = {
+      ...(id ? { id } : {}),
+      ...(previewStatus !== undefined ? { previewStatus } : {}),
+      ...(previewUpdatedAt !== undefined ? { previewUpdatedAt } : {}),
+      AND: [{ OR: [{ fileKey: { not: null } }, { kind: "FILE", storageKey: { not: null } }] }, leaseWhere(leaseFree)],
+    };
+    return (await prisma.lmsResource.updateMany({ where, data })).count;
+  },
+  async status(id) {
+    return (await prisma.lmsResource.findUnique({ where: { id }, select: { previewStatus: true } }))?.previewStatus;
+  },
+  async due(now, limit) {
+    const rows = await prisma.lmsResource.findMany({ where: { previewStatus: "PENDING", ...leaseWhere(now) }, select: { id: true }, take: limit, orderBy: { createdAt: "asc" } });
+    return rows.map((row) => row.id);
+  },
+};
+
+const taskFile: Adapter = {
+  derivedKey: (id) => `derived/task-file-${id}.pdf`,
+  thumbnailKey: (id) => `thumbnails/task-file-${id}.png`,
+  async file(id) {
+    const row = await prisma.lmsTaskAttachment.findUnique({ where: { id }, select: TASK_FILE_SELECT });
+    // Task uploads live in the direct-upload bucket (lib/sirah/direct-upload).
+    return row ? { bucket: "attachment", key: row.storageKey, contentType: row.contentType, filename: row.filename, size: row.sizeBytes } : null;
+  },
+  async update({ id, previewStatus, previewUpdatedAt, leaseFree }, data) {
+    const where: Prisma.LmsTaskAttachmentWhereInput = {
+      ...(id ? { id } : {}),
+      ...(previewStatus !== undefined ? { previewStatus } : {}),
+      ...(previewUpdatedAt !== undefined ? { previewUpdatedAt } : {}),
+      ...leaseWhere(leaseFree),
+    };
+    return (await prisma.lmsTaskAttachment.updateMany({ where, data })).count;
+  },
+  async status(id) {
+    return (await prisma.lmsTaskAttachment.findUnique({ where: { id }, select: { previewStatus: true } }))?.previewStatus;
+  },
+  async due(now, limit) {
+    const rows = await prisma.lmsTaskAttachment.findMany({ where: { previewStatus: "PENDING", ...leaseWhere(now) }, select: { id: true }, take: limit, orderBy: { createdAt: "asc" } });
+    return rows.map((row) => row.id);
+  },
+};
+
+export const previewTargets: Record<PreviewTarget, Adapter> = { resource, "task-file": taskFile };

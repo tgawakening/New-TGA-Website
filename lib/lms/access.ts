@@ -17,11 +17,12 @@ import { canAccessSirahWithPlan } from "@/services/sirah-plan-access.service";
  * legacy enrolments predate cohorts.
  */
 
-export const JOIN_OPENS_MINUTES_BEFORE = 15;
+export { JOIN_OPENS_MINUTES_BEFORE } from "./join-window";
+import { JOIN_OPENS_MINUTES_BEFORE } from "./join-window";
 
 export type JoinWindow = "not_open" | "open" | "ended";
 
-/** Open from 15 minutes before startsAt until startsAt + durationMin (exclusive). */
+/** Open from JOIN_OPENS_MINUTES_BEFORE (10) minutes before startsAt until startsAt + durationMin (exclusive). */
 export function joinWindow(session: Pick<LmsSession, "startsAt" | "durationMin">, now = new Date()): JoinWindow {
   const opens = session.startsAt.getTime() - JOIN_OPENS_MINUTES_BEFORE * 60_000;
   const ends = session.startsAt.getTime() + session.durationMin * 60_000;

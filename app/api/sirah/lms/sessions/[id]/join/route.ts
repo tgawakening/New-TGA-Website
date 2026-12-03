@@ -1,6 +1,6 @@
 import { getSessionIdentity } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
-import { isZoomUrl, joinOpensAt, studentJoinWindow, studentMayJoinCohort } from "@/lib/lms/access";
+import { JOIN_OPENS_MINUTES_BEFORE, isZoomUrl, joinOpensAt, studentJoinWindow, studentMayJoinCohort } from "@/lib/lms/access";
 import { decryptField, sessionFieldContext } from "@/lib/lms/field-crypto";
 import { lmsNotice, lmsRedirect, utcLabel } from "@/lib/lms/http";
 
@@ -35,7 +35,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const window = studentJoinWindow(session, now);
   if (window === "not_open")
-    return lmsNotice(409, "Not open yet", `"${session.title}" opens for joining at ${utcLabel(joinOpensAt(session))}, 15 minutes before it starts, or as soon as the host starts the class. Please come back then.`);
+    return lmsNotice(409, "Not open yet", `"${session.title}" opens for joining at ${utcLabel(joinOpensAt(session))}, ${JOIN_OPENS_MINUTES_BEFORE} minutes before it starts, or as soon as the host starts the class. Please come back then.`);
   if (window === "ended") return lmsNotice(409, "Class has ended", `"${session.title}" has ended.`);
 
   if (!session.joinUrlEncrypted) return lmsNotice(503, "Not ready", "This class is still being set up. Please try again in a minute.");

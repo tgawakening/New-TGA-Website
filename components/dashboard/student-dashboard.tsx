@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
 import { LiveStatusRefresh } from "@/components/sirah/live-status-refresh";
 import { ClassroomCountdown } from "@/components/sirah/classroom-countdown";
 import { Rosette } from "@/components/indigo/ornaments";
@@ -742,7 +743,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
         {showNextClass && nextLiveClass ? (
           nextLiveClass.joinable ? (
             <a href={nextLiveClass.joinPath} className={s.btn} target="_blank" rel="noopener noreferrer">{nextLiveClass.live ? "Enter the class" : "Join the class"} <span aria-hidden="true">→</span></a>
-          ) : <span className={s.muted}>Join opens 15 minutes before class or when the host starts.</span>
+          ) : <span className={s.muted}>Join opens {JOIN_OPENS_MINUTES_BEFORE} minutes before class or when the host starts.</span>
         ) : latestRecording ? (
           <a href={latestRecording.href} className={s.btn} {...(latestRecording.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>Watch recording <span aria-hidden="true">→</span></a>
         ) : null}

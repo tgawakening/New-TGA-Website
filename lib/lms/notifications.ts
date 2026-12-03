@@ -8,6 +8,7 @@ import { appUrl, firstName, renderEmail, type RenderedEmail } from "@/lib/email-
 import { formatClassTime } from "@/lib/sirah/classroom-emails";
 import { enrolledStudent } from "@/services/sirah-classroom-email.service";
 import { sirahStudentCohortAccess } from "./access";
+import { JOIN_OPENS_MINUTES_BEFORE } from "./join-window";
 import { cohortStudents, type CohortStudent } from "./cohort-students";
 import { lmsContentAvailable } from "./content";
 import { authorizeDirect } from "@/lib/messaging/access";
@@ -37,6 +38,8 @@ export const NOTIFICATION_TYPES = [
   "ANNOUNCEMENT",
   "RESOURCE",
   "MESSAGE",
+  /** Phase 3: a teacher returned feedback (one per student per release batch). */
+  "FEEDBACK",
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -164,7 +167,7 @@ export async function queueStartingSoon(now = new Date()) {
       String(session.startsAt.getTime()),
       (student) => ({
         title: `Starting soon: ${session.title}`,
-        body: `${session.title} starts at ${formatClassTime(session.startsAt, student.timeZone)}. Join from your schedule; the room opens 15 minutes before.`,
+        body: `${session.title} starts at ${formatClassTime(session.startsAt, student.timeZone)}. Join from your schedule; the room opens ${JOIN_OPENS_MINUTES_BEFORE} minutes before.`,
         link: SCHEDULE_LINK,
       }),
       now,
@@ -245,6 +248,21 @@ async function compose(row: LmsNotification, now: Date): Promise<{ to: { id: str
   if (!student) return { cancel: "No longer enrolled." };
   const access = await sirahStudentCohortAccess(row.userId, now);
   const { type, subjectId, version } = parseKey(row.dedupeKey);
+
+  // Feedback belongs to the student's own work: being enrolled is the whole rule.
+  if (type === "FEEDBACK") {
+    if (!access.allowed) return { cancel: "No longer enrolled." };
+    return {
+      to: student,
+      email: renderEmail(`${row.title} · ${COURSE}`, {
+        masthead: `The Global Awakening · ${COURSE}`,
+        heading: row.title,
+        paragraphs: [`Assalamu alaykum ${firstName(student.fullName)},`, row.body],
+        action: row.link ? { label: "See your feedback", href: `${appUrl()}${row.link}` } : undefined,
+        footnote: "You are receiving this because you are enrolled in the course. Sign in with your registered email if asked.",
+      }),
+    };
+  }
 
   let cohortId: string | null = null;
   if (type === "SESSION_SCHEDULED" || type === "SESSION_TIME_CHANGED" || type === "SESSION_STARTING_SOON") {
