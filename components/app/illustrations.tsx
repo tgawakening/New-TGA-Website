@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 /* Small line illustrations for empty states. Token colours only, so they
  * follow the theme. Decorative: the empty state's sentence says what it means. */
 
-export type IllustrationName = "calendar" | "tasks" | "conversation" | "people" | "family" | "path";
+export type IllustrationName = "calendar" | "tasks" | "conversation" | "people" | "family" | "path" | "shield" | "search";
 
 const common = { fill: "none", stroke: "var(--primary)", strokeWidth: 2.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
@@ -45,6 +45,19 @@ export function Illustration({ name, className }: { name: IllustrationName; clas
         <g {...common}>
           <path d="M60 76S30 58 30 38a14 14 0 0 1 30-6 14 14 0 0 1 30 6c0 20-30 38-30 38z" fill="var(--card)" />
           <circle cx="60" cy="44" r="7" fill="var(--gold-soft)" stroke="var(--gold)" />
+        </g>
+      )}
+      {name === "shield" && (
+        <g {...common}>
+          <path d="M60 12l28 10v20c0 18-12 30-28 36-16-6-28-18-28-36V22z" fill="var(--card)" />
+          <path d="M48 44l8 8 16-16" stroke="var(--success)" />
+        </g>
+      )}
+      {name === "search" && (
+        <g {...common}>
+          <circle cx="54" cy="42" r="20" fill="var(--card)" />
+          <path d="M69 57l16 16" />
+          <path d="M46 42h16" stroke="var(--muted-foreground)" />
         </g>
       )}
       {name === "path" && (
