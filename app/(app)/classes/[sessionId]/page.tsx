@@ -1,0 +1,45 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { notFound, redirect } from "next/navigation";
+import { AppShell } from "@/components/app/app-shell";
+import { ViewerTimeZoneSync } from "@/components/viewer-time-zone-sync";
+import { SessionView, SESSION_TABS, type SessionTab } from "@/components/classwork/session-view";
+import { SessionSkeleton } from "@/components/classwork/skeletons";
+import { TaskPanelLive } from "@/components/classwork/task-panel-live";
+import { classroomClock } from "@/components/indigo/classroom/clock";
+import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
+import { classworkShell } from "@/lib/classwork/shell";
+import { isId } from "@/lib/classwork/policy";
+import { sessionPage } from "@/lib/classwork/live-classes";
+import { studentTask } from "@/lib/classwork/student-task";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Class | The Global Awakening" };
+
+/* The Session page. sessionPage() only finds a session in the student's own
+ * paid + active cohort; anything else is a 404. */
+export default async function SessionPage({ params, searchParams }: { params: Promise<{ sessionId: string }>; searchParams: Promise<{ tab?: string }> }) {
+  const shell = await classworkShell("student");
+  const { sessionId } = await params;
+  if (!shell?.userId) redirect(`/login?next=/classes/${encodeURIComponent(sessionId)}`);
+  if (!isId(sessionId)) notFound();
+  const requested = (await searchParams).tab;
+  const tab = SESSION_TABS.find((t) => t.id === requested)?.id ?? "overview";
+  return (
+    <AppShell viewer={shell.viewer} activeId="live" forcedView="student">
+      <ViewerTimeZoneSync />
+      <div className="text-lg">
+        <Suspense fallback={<SessionSkeleton />}>
+          <Content userId={shell.userId} name={shell.viewer.name} sessionId={sessionId} tab={tab} />
+        </Suspense>
+      </div>
+    </AppShell>
+  );
+}
+
+async function Content({ userId, name, sessionId, tab }: { userId: string; name: string; sessionId: string; tab: SessionTab }) {
+  const data = await sessionPage(userId, sessionId, classroomClock(await viewerTimeZone()));
+  if (!data) notFound();
+  const first = tab === "task" && data.summary.tasks[0] ? await studentTask(userId, name, data.summary.tasks[0].id) : null;
+  return <SessionView data={data} tab={tab} basePath={`/classes/${encodeURIComponent(sessionId)}`} taskPanel={first ? <TaskPanelLive data={first} /> : null} />;
+}

@@ -649,7 +649,7 @@ describe("student schedule", () => {
     assert.ok(!html.includes("Other cohort"), "only the student's cohort");
     assert.match(html, /role="timer"/);
     assert.match(html, /Begins in/);
-    assert.match(html, /Join opens 15 min before/);
+    assert.match(html, /Join opens 10 min before/);
     assert.match(html, /aria-disabled="true"/);
     assert.ok(!html.includes(`/api/sirah/lms/sessions/${next.id}/join`), "no join link before the window");
     assert.match(html, /recording coming later/);

@@ -20,7 +20,7 @@ export function TeacherTodayView({ data, date }: { data: TeacherToday; date: str
           label="To review"
           value={data.recentSubmissions}
           hint={data.recentSubmissions ? "Handed in over the last 7 days" : "Nothing new handed in this week"}
-          href="/seerah/classroom/teaching/progress"
+          href="/review"
           icon={<ClipboardCheckIcon aria-hidden="true" />}
         />
         {data.unreadMessages !== null && (

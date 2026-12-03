@@ -489,7 +489,7 @@ describe("join route", () => {
     assert.equal((await join(other.id, cookie)).status, 403);
   });
 
-  test("enforces the window: 15 minutes before start until start + duration", async () => {
+  test("enforces the window: 10 minutes before start until start + duration", async () => {
     const { user, cookie } = seedUser("window@example.test");
     seedOrder(user.id);
     const early = seedSession(new Date(Date.now() + 20 * MIN)).row;
@@ -497,7 +497,10 @@ describe("join route", () => {
     assert.equal(res.status, 409);
     assert.match(await res.text(), /Not open yet/);
 
-    const justOpen = seedSession(new Date(Date.now() + 14 * MIN), { zoomHostId: "host_1" }).row;
+    // The window is 10 minutes: 14 minutes out is still closed, 9 minutes out is open.
+    const notYet = seedSession(new Date(Date.now() + 14 * MIN), { zoomHostId: "host_1" }).row;
+    assert.equal((await join(notYet.id, cookie)).status, 409);
+    const justOpen = seedSession(new Date(Date.now() + 9 * MIN), { zoomHostId: "host_1" }).row;
     assert.equal((await join(justOpen.id, cookie)).status, 302);
 
     const running = seedSession(new Date(Date.now() - 80 * MIN)).row; // 90-minute class, 10 left
@@ -511,8 +514,8 @@ describe("join route", () => {
 
     const now = new Date("2026-12-06T18:00:00Z");
     const s = { startsAt: now, durationMin: 60 };
-    assert.equal(access.joinWindow(s, new Date(now.getTime() - 15 * MIN - 1)), "not_open");
-    assert.equal(access.joinWindow(s, new Date(now.getTime() - 15 * MIN)), "open");
+    assert.equal(access.joinWindow(s, new Date(now.getTime() - 10 * MIN - 1)), "not_open");
+    assert.equal(access.joinWindow(s, new Date(now.getTime() - 10 * MIN)), "open");
     assert.equal(access.joinWindow(s, new Date(now.getTime() + 60 * MIN - 1)), "open");
     assert.equal(access.joinWindow(s, new Date(now.getTime() + 60 * MIN)), "ended");
   });

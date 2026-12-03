@@ -29,6 +29,7 @@ export type NavIcon =
   | "account"
   | "sessions"
   | "progress"
+  | "review"
   | "earnings"
   | "overview"
   | "students"
@@ -83,7 +84,7 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
       return [
         today,
         { id: "classroom", label: "Classroom", subtitle: "Lessons, notes and resources", href: "/seerah/classroom", icon: "classroom", primary: true },
-        { id: "live", label: "Live Classes", subtitle: "Schedule, joining and recordings", href: "/seerah/classroom/schedule", icon: "live", primary: true },
+        { id: "live", label: "Live Classes", subtitle: "Upcoming, live now and recordings", href: "/classes", icon: "live", primary: true },
         majlis("/seerah/classroom/messages"),
         { id: "notifications", label: "Updates", subtitle: "News from your teachers", href: "/seerah/classroom/notifications", icon: "notifications" },
         { id: "account", label: "My account", subtitle: "Registration and payments", href: "/dashboard", icon: "account" },
@@ -92,7 +93,8 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
       return [
         today,
         { id: "live", label: "Live Classes", subtitle: "Your sessions, start and schedule", href: "/seerah/classroom/teaching", icon: "live", primary: true },
-        { id: "progress", label: "Student progress", short: "Progress", subtitle: "Tasks and submissions", href: "/seerah/classroom/teaching/progress", icon: "progress", primary: true },
+        { id: "review", label: "Review", subtitle: "Check and return students' work", href: "/review", icon: "review", primary: true },
+        { id: "progress", label: "Student progress", short: "Progress", subtitle: "Tasks and submissions", href: "/seerah/classroom/teaching/progress", icon: "progress" },
         majlis("/seerah/classroom/teaching/messages"),
         ...(flags.earnings
           ? [{ id: "earnings", label: "Earnings", subtitle: "Your share and advances", href: "/seerah/classroom/teaching/revenue", icon: "earnings" as const }]
@@ -110,7 +112,9 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
       const items: (NavItem | false)[] = [
         today,
         { id: "overview", label: "Overview", subtitle: "Registrations at a glance", href: "/admin/sirah/overview", icon: "overview", primary: lead },
-        !lead && { id: "students", label: "Students", subtitle: "Records and enrolments", href: "/admin/sirah", icon: "students", primary: true },
+        // Community Leads do not review classwork (taskAdminRole: Super Admin and Manager only).
+        !lead && { id: "review", label: "Review", subtitle: "Students' work across every class", href: "/review", icon: "review", primary: true },
+        !lead && { id: "students", label: "Students", subtitle: "Records and enrolments", href: "/admin/sirah", icon: "students" },
         !lead && { id: "payments", label: "Payments", subtitle: "Receipts and reviews", href: "/admin/sirah/payments", icon: "payments" },
         { id: "live", label: "Live Classes", subtitle: "Sessions and recordings", href: "/admin/sirah/classroom/live", icon: "live", primary: true },
         { id: "resources", label: "Resources and notices", short: "Resources", subtitle: "What students can see", href: "/admin/sirah/classroom/content", icon: "resources", primary: lead },
