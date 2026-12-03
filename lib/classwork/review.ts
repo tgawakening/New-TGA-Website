@@ -9,6 +9,7 @@ import { canReviewSubmission, canReviewTask, canViewSubmission, isId, loadSubmis
 import {
   AnnotationType,
   DEFAULT_COMMENT_BANK,
+  BUILT_IN_RUBRIC_NAME,
   DEFAULT_RUBRIC,
   parseOutcome,
   parseStatus,
@@ -36,14 +37,31 @@ async function requireReview(reviewer: Reviewer | null, submissionId: string) {
 
 /* ---------- Rubric ---------- */
 
-export async function rubricFor(taskId: string) {
-  const task = await prisma.lmsTask.findUnique({ where: { id: taskId }, select: { rubricTemplateId: true } });
-  const template =
-    (task?.rubricTemplateId ? await prisma.rubricTemplate.findFirst({ where: { id: task.rubricTemplateId, archivedAt: null } }) : null) ??
-    (await prisma.rubricTemplate.findFirst({ where: { scope: "TASK", taskId, archivedAt: null }, orderBy: { createdAt: "desc" } })) ??
-    (await prisma.rubricTemplate.findFirst({ where: { scope: "GLOBAL", archivedAt: null }, orderBy: { createdAt: "desc" } }));
+export type TaskRubric = { templateId: string | null; name: string; levels: RubricLevels };
+
+const BUILT_IN: TaskRubric = { templateId: null, name: BUILT_IN_RUBRIC_NAME, levels: DEFAULT_RUBRIC };
+
+function parseTemplate(template: { id: string; name: string; levels: unknown } | null): TaskRubric | null {
   const parsed = template ? RubricLevels.safeParse(template.levels) : null;
-  return { templateId: parsed?.success ? template!.id : null, name: parsed?.success ? template!.name : "Stars", levels: parsed?.success ? parsed.data : DEFAULT_RUBRIC };
+  return parsed?.success ? { templateId: template!.id, name: template!.name, levels: parsed.data } : null;
+}
+
+/**
+ * The rubric a task is scored against: the template the teacher chose for it
+ * (LmsTask.rubricTemplateId), else a TASK-scoped template, else the built-in
+ * default. A GLOBAL template is never picked up implicitly: saving one in the
+ * library must not silently change the scale on every other task.
+ */
+export async function rubricFor(taskId: string): Promise<TaskRubric> {
+  const task = await prisma.lmsTask.findUnique({ where: { id: taskId }, select: { rubricTemplateId: true } });
+  const chosen = task?.rubricTemplateId ? parseTemplate(await prisma.rubricTemplate.findFirst({ where: { id: task.rubricTemplateId, archivedAt: null } })) : null;
+  return chosen ?? parseTemplate(await prisma.rubricTemplate.findFirst({ where: { scope: "TASK", taskId, archivedAt: null }, orderBy: { createdAt: "desc" } })) ?? BUILT_IN;
+}
+
+/** The rubric a score was GIVEN under (archived templates included), so an old score keeps its meaning. */
+export async function rubricById(templateId: string | null): Promise<TaskRubric> {
+  if (!templateId) return BUILT_IN;
+  return parseTemplate(await prisma.rubricTemplate.findUnique({ where: { id: templateId } })) ?? BUILT_IN;
 }
 
 /* ---------- Loading a submission for review ---------- */
@@ -67,6 +85,8 @@ export type ReviewSubmission = {
   comments: ReviewComment[];
   annotations: ReviewAnnotation[];
   score: number | null;
+  /** The template the score was given under (null = the built-in default). */
+  scoreRubricId: string | null;
 };
 
 async function names(ids: string[]) {
@@ -127,6 +147,7 @@ export async function loadSubmission(viewer: Viewer | null, submissionId: string
     })),
     annotations: annotations.map(annotationView),
     score: student && !released ? null : (score?.level ?? null),
+    scoreRubricId: student && !released ? null : (score?.rubricTemplateId ?? null),
   };
 }
 
@@ -160,8 +181,10 @@ export async function taskRoster(reviewer: Reviewer | null, taskId: string) {
   const visible: typeof rows = [];
   for (const row of rows) if (await canReviewSubmission(reviewer, { id: row.id, taskId, studentId: row.studentId })) visible.push(row);
   const scores = visible.length ? await prisma.rubricScore.findMany({ where: { submissionId: { in: visible.map((r) => r.id) } }, orderBy: { createdAt: "desc" } }) : [];
-  const latest = new Map<string, number>();
-  for (const s of scores) if (!latest.has(s.submissionId)) latest.set(s.submissionId, s.level);
+  // A score given under a rubric the task no longer uses does not count: it needs re-scoring.
+  const rubricId = scores.length ? (await rubricFor(taskId)).templateId : null;
+  const latest = new Map<string, number | null>();
+  for (const s of scores) if (!latest.has(s.submissionId)) latest.set(s.submissionId, (s.rubricTemplateId ?? null) === rubricId ? s.level : null);
   const session = task.session ?? task.recording?.session ?? null;
   return {
     task: { id: task.id, title: task.title, body: task.body, type: task.type, dueAt: task.dueAt?.toISOString() ?? null, session: session ? { id: session.id, title: session.title, startsAt: session.startsAt.toISOString() } : null },

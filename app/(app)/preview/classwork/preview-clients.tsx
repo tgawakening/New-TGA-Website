@@ -9,6 +9,9 @@ import { PreviewSourceProvider, type PreviewSource } from "@/components/files/pr
 import { PreviewTheme } from "@/components/app/preview-theme";
 import { TaskPanel } from "@/components/classwork/task-panel";
 import { ReviewWorkspace, type ReviewActions, type WorkspaceData } from "@/components/classwork/review-workspace";
+import { RubricLibrary } from "@/components/classwork/rubric-library";
+import type { RubricSummary } from "@/lib/classwork/rubrics";
+import { BUILT_IN_RUBRIC_ID, levelsFromInput } from "@/lib/classwork/status";
 
 /* DESIGN PREVIEW ONLY: the real components with in-memory actions and the
  * generated sample files from /preview/files/sample. */
@@ -72,8 +75,14 @@ export function PreviewReviewWorkspace({ data }: { data: WorkspaceData }) {
       saveToBank: async () => ({ ok: true, data: { id: "saved" } }),
       voiceNote: async (_id, _audio, ms) => ok({ ...cur(), comments: [...cur().comments, { id: `v${Date.now()}`, authorRole: "TEACHER", authorName: "You", mine: true, body: null, isPrivate: false, hasAudio: true, audioDurationMs: ms, visible: false, createdAt: new Date().toISOString() }] }),
       audioHref: () => "/preview/files/sample/voice-note.webm",
+      setRubric: async (_taskId, templateId) => {
+        const option = data.rubricChoice?.options.find((o) => o.id === templateId);
+        if (!option) return { ok: false, error: "That rubric is not available." };
+        return { ok: true, data: { templateId: option.id === BUILT_IN_RUBRIC_ID ? null : option.id, name: option.name, levels: option.levels } };
+      },
+      markedHref: (fileId) => `/preview/files/sample/marked-${fileId}.pdf?download=1`,
     };
-  }, []);
+  }, [data.rubricChoice]);
   return (
     <PreviewSourceProvider value={SAMPLE_SOURCE}>
       <ReviewWorkspace data={data} actions={actions} onNavigate={(href) => router.push(href, { scroll: false })} resourceSource={SAMPLE_SOURCE} />
@@ -83,4 +92,26 @@ export function PreviewReviewWorkspace({ data }: { data: WorkspaceData }) {
 
 export function SampleSource({ children }: { children: React.ReactNode }) {
   return <PreviewSourceProvider value={SAMPLE_SOURCE}>{children}</PreviewSourceProvider>;
+}
+
+/** The rubric library with in-memory saves (nothing is stored). */
+export function PreviewRubricLibrary({ rubrics, initialEdit }: { rubrics: RubricSummary[]; initialEdit: string | null }) {
+  const ref = React.useRef(rubrics);
+  const actions = React.useMemo(
+    () => ({
+      save: async (id: string | null, input: { name: string; levels: { label: string; descriptor: string }[] }) => {
+        const levels = levelsFromInput(input);
+        const existing = ref.current.find((r) => r.id === id);
+        const saved: RubricSummary = existing ? { ...existing, name: input.name, levels } : { id: `new-${Date.now()}`, name: input.name, levels, builtIn: false, canEdit: true, taskCount: 0, scoreCount: 0, updatedAt: new Date().toISOString() };
+        ref.current = existing ? ref.current.map((r) => (r.id === id ? saved : r)) : [...ref.current, saved];
+        return { ok: true as const, data: { id: saved.id, rubrics: ref.current } };
+      },
+      archive: async (id: string) => {
+        ref.current = ref.current.filter((r) => r.id !== id);
+        return { ok: true as const, data: ref.current };
+      },
+    }),
+    [],
+  );
+  return <RubricLibrary rubrics={rubrics} actions={actions} backHref="/preview/classwork?screen=queue" initialEdit={initialEdit} />;
 }

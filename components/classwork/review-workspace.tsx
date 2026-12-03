@@ -8,6 +8,7 @@ import {
   CheckCheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  DownloadIcon,
   HighlighterIcon,
   MapPinIcon,
   MousePointer2Icon,
@@ -16,8 +17,10 @@ import {
   SendIcon,
   UndoIcon,
 } from "lucide-react";
-import type { ReviewSubmission, RosterEntry } from "@/lib/classwork/review";
-import { STAFF_STATUS_LABEL, TASK_TYPE_LABEL, parseTaskType, type RubricLevels, type SubmissionStatus } from "@/lib/classwork/status";
+import type { ReviewSubmission, RosterEntry, TaskRubric } from "@/lib/classwork/review";
+import type { RubricOption } from "@/lib/classwork/rubrics";
+import { BUILT_IN_RUBRIC_ID, STAFF_STATUS_LABEL, TASK_TYPE_LABEL, parseTaskType, type RubricLevels, type SubmissionStatus } from "@/lib/classwork/status";
+import { fileKind } from "@/lib/files/file-kind";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,6 +56,10 @@ export type ReviewActions = {
   saveToBank: (body: string) => Promise<Result<{ id: string }>>;
   voiceNote: (submissionId: string, audio: Blob, durationMs: number) => Promise<Result<ReviewSubmission>>;
   audioHref: (commentId: string) => string;
+  /** Choose the task's rubric (only offered when rubricChoice.canChange). */
+  setRubric?: (taskId: string, templateId: string) => Promise<Result<TaskRubric>>;
+  /** Where "Download marked copy" points for a file. */
+  markedHref?: (fileId: string) => string;
 };
 
 export type WorkspaceData = {
@@ -66,8 +73,16 @@ export type WorkspaceData = {
   filter: "all" | "unreviewed";
   current: ReviewSubmission | null;
   rubric: RubricLevels;
+  /** The task's rubric and the library to choose from. */
+  rubricChoice?: { currentId: string; name: string; options: RubricOption[]; canChange: boolean; manageHref: string };
   bank: { id: string; body: string; own: boolean }[];
 };
+
+/** A file the marked-copy export can flatten: a PDF, an image, or an Office file with its converted PDF ready. */
+function canMark(file: { contentType: string; filename: string; previewStatus: string | null }) {
+  const kind = fileKind(file.contentType, file.filename);
+  return kind === "pdf" || kind === "image" || (kind === "office" && file.previewStatus === "READY");
+}
 
 const dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -86,6 +101,11 @@ export function ReviewWorkspace({ data, actions, onNavigate, resourceSource = RE
   const [tool, setTool] = React.useState<AnnotationTool>("none");
   const [color, setColor] = React.useState<AnnotationColor>("gold");
   const [busy, setBusy] = React.useState(false);
+  const [rubric, setRubric] = React.useState({ id: data.rubricChoice?.currentId ?? BUILT_IN_RUBRIC_ID, name: data.rubricChoice?.name ?? "", levels: data.rubric });
+  const incomingRubric = data.rubric;
+  const incomingRubricId = data.rubricChoice?.currentId ?? BUILT_IN_RUBRIC_ID;
+  const incomingRubricName = data.rubricChoice?.name ?? "";
+  React.useEffect(() => setRubric({ id: incomingRubricId, name: incomingRubricName, levels: incomingRubric }), [incomingRubric, incomingRubricId, incomingRubricName]);
 
   // A new student (navigation) or fresh server data replaces local state.
   const incomingCurrent = data.current;
@@ -166,6 +186,47 @@ export function ReviewWorkspace({ data, actions, onNavigate, resourceSource = RE
     for (const a of current?.annotations ?? []) if (a.fileId === fileId && (a.type === "pin" || a.type === "text")) map.set(a.id, ++n);
     return map;
   }, [current?.annotations, fileId]);
+
+  const [exporting, setExporting] = React.useState(false);
+  /** Fetch the marked copy, so a refusal shows as a message rather than a saved error file. */
+  const downloadMarked = async (href: string) => {
+    setExporting(true);
+    try {
+      const response = await fetch(href, { credentials: "same-origin" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        return void toast.error(body.error || "The marked copy could not be made.");
+      }
+      const blob = await response.blob();
+      const named = /filename\*=UTF-8''([^;]+)/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = named ? decodeURIComponent(named) : "marked-copy.pdf";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+      toast.error("You seem to be offline. Try again.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const chooseRubric = async (templateId: string) => {
+    if (!actions.setRubric || templateId === rubric.id) return;
+    setBusy(true);
+    const result = await actions.setRubric(data.task.id, templateId);
+    setBusy(false);
+    if (!result.ok) return void toast.error(result.error);
+    const hadScores = roster.some((r) => r.score != null);
+    setRubric({ id: result.data.templateId ?? BUILT_IN_RUBRIC_ID, name: result.data.name, levels: result.data.levels });
+    // Scores given on the old scale no longer count on this one.
+    setRoster((rows) => rows.map((r) => ({ ...r, score: null })));
+    toast.success(`Now scoring with “${result.data.name}”`, hadScores ? { description: "Work scored on the previous rubric needs a new score." } : undefined);
+  };
+  // A score counts only on the rubric it was given under (null = built-in).
+  const scoreHere = current && (!data.rubricChoice || (current.scoreRubricId ?? BUILT_IN_RUBRIC_ID) === rubric.id) ? current.score : null;
+  const rescore = current?.score != null && scoreHere == null;
 
   const decided = current && (current.status === "REVIEWED" || current.status === "RETURNED_FOR_REVISION");
   const released = current?.status === "RELEASED";
@@ -287,7 +348,12 @@ export function ReviewWorkspace({ data, actions, onNavigate, resourceSource = RE
                     ))}
                   </div>
                 )}
-                <div role="toolbar" aria-label="Marking tools" className="ml-auto flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-card">
+                {file && actions.markedHref && canMark(file) && (
+                  <Button variant="secondary" size="sm" className="ml-auto min-h-11 sm:min-h-9" disabled={exporting} onClick={() => void downloadMarked(actions.markedHref!(file.id))}>
+                    <DownloadIcon aria-hidden="true" /> {exporting ? "Making the copy…" : "Download marked copy"}
+                  </Button>
+                )}
+                <div role="toolbar" aria-label="Marking tools" className={cn("flex items-center gap-1 rounded-full border border-border bg-card p-1 shadow-card", !(file && actions.markedHref && canMark(file)) && "ml-auto")}>
                   {([
                     ["none", "Look", MousePointer2Icon],
                     ["pin", "Pin a comment", MapPinIcon],
@@ -395,8 +461,42 @@ export function ReviewWorkspace({ data, actions, onNavigate, resourceSource = RE
             </Card>
 
             <Card className="gap-3">
-              <h2 className="text-base font-semibold">How did it go?</h2>
-              <RubricControl levels={data.rubric} value={current.score} readOnly={released} busy={busy} onChange={(level) => void run(() => actions.score(current.id, level))} />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">How did it go?</h2>
+                {data.rubricChoice && !data.rubricChoice.canChange && <span className="text-sm text-muted-foreground">{rubric.name}</span>}
+              </div>
+              {data.rubricChoice?.canChange && actions.setRubric && (
+                <div className="flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor="task-rubric" className="text-sm font-semibold">
+                      Rubric for this task
+                    </label>
+                    <Link href={data.rubricChoice.manageHref} className="inline-flex min-h-9 items-center rounded-sm text-sm font-semibold text-primary hover:underline">
+                      Manage rubrics
+                    </Link>
+                  </div>
+                  <select
+                    id="task-rubric"
+                    value={rubric.id}
+                    disabled={busy || released}
+                    onChange={(event) => void chooseRubric(event.target.value)}
+                    className="min-h-11 w-full rounded-md border border-input bg-card px-3 text-base"
+                  >
+                    {data.rubricChoice.options.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name} ({option.levels.length} levels)
+                      </option>
+                    ))}
+                    {!data.rubricChoice.options.some((o) => o.id === rubric.id) && <option value={rubric.id}>{rubric.name}</option>}
+                  </select>
+                </div>
+              )}
+              {rescore && !released && (
+                <p role="note" className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">
+                  This was scored on a different rubric. Choose a level on this one.
+                </p>
+              )}
+              <RubricControl levels={rubric.levels} value={scoreHere} readOnly={released} busy={busy} onChange={(level) => void run(() => actions.score(current.id, level))} />
             </Card>
 
             <Card className="gap-3">

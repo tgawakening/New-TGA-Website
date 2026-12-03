@@ -33,7 +33,7 @@ mock.module(file("../lib/classwork/policy.ts"), {
 mock.module(file("../lib/classwork/review.ts"), {
   namedExports: {
     loadSubmission: async (viewer: { actorId: string }, id: string) => ({ id, student: { id: viewer.actorId }, comments: [{ id: "c1", isPrivate: false, mine: true }], annotations: [], files: [], score: 4, submittedAt: new Date().toISOString() }),
-    rubricFor: async () => ({ levels: [] }),
+    rubricById: async () => ({ levels: [] }),
     voiceNoteUrl: async () => "signed-audio",
   },
 });

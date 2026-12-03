@@ -11,6 +11,7 @@ import {
   reviewRelease,
   reviewSaveToBank,
   reviewScore,
+  reviewSetRubric,
   reviewSetState,
 } from "@/app/(app)/review/actions";
 import { ReviewWorkspace, type ReviewActions, type WorkspaceData } from "./review-workspace";
@@ -41,6 +42,8 @@ export function ReviewWorkspaceLive({ data }: { data: WorkspaceData }) {
         }
       },
       audioHref: (commentId) => `/api/classwork/comments/${encodeURIComponent(commentId)}/audio`,
+      setRubric: reviewSetRubric,
+      markedHref: (fileId) => `/api/classwork/files/${encodeURIComponent(fileId)}/marked`,
     }),
     [],
   );

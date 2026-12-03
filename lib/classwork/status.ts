@@ -79,12 +79,40 @@ export const STAFF_STATUS_LABEL: Record<SubmissionStatus, string> = {
   RELEASED: "Returned to student",
 };
 
-/** Rubric levels: 3 or 4 child-friendly tiers. */
+/** Rubric levels, lowest first: 2 to 5 tiers. `emoji` is optional (the built-in
+ * default has one; templates made in the rubric editor use plain, professional
+ * labels and descriptors). Stored as JSON in RubricTemplate.levels. */
+export const RUBRIC_MIN_LEVELS = 2;
+export const RUBRIC_MAX_LEVELS = 5;
 export const RubricLevels = z
-  .array(z.object({ level: z.number().int().min(1).max(4), label: z.string().min(1).max(40), emoji: z.string().min(1).max(8), descriptor: z.string().min(1).max(200) }))
-  .min(3)
-  .max(4);
+  .array(z.object({ level: z.number().int().min(1).max(RUBRIC_MAX_LEVELS), label: z.string().min(1).max(40), emoji: z.string().min(1).max(8).optional(), descriptor: z.string().min(1).max(300) }))
+  .min(RUBRIC_MIN_LEVELS)
+  .max(RUBRIC_MAX_LEVELS)
+  .refine((levels) => levels.every((l, i) => l.level === i + 1), "Levels run 1, 2, 3... from lowest to highest.");
 export type RubricLevels = z.infer<typeof RubricLevels>;
+
+/** What the rubric editor sends: names and descriptors only; level numbers come from the order. */
+export const RubricInput = z.object({
+  name: z.string().trim().min(1, "Give the rubric a name.").max(80, "Keep the name under 80 characters."),
+  levels: z
+    .array(
+      z.object({
+        label: z.string().trim().min(1, "Every level needs a name.").max(40, "Level names can be up to 40 characters."),
+        descriptor: z.string().trim().min(1, "Every level needs a descriptor.").max(300, "Descriptors can be up to 300 characters."),
+      }),
+    )
+    .min(RUBRIC_MIN_LEVELS, `A rubric needs at least ${RUBRIC_MIN_LEVELS} levels.`)
+    .max(RUBRIC_MAX_LEVELS, `A rubric can have up to ${RUBRIC_MAX_LEVELS} levels.`),
+});
+export type RubricInput = z.infer<typeof RubricInput>;
+
+export function levelsFromInput(input: RubricInput): RubricLevels {
+  return input.levels.map((l, i) => ({ level: i + 1, label: l.label, descriptor: l.descriptor }));
+}
+
+/** The id the UI uses for "no template: the built-in default". */
+export const BUILT_IN_RUBRIC_ID = "built-in";
+export const BUILT_IN_RUBRIC_NAME = "Built-in (4 levels)";
 
 export const DEFAULT_RUBRIC: RubricLevels = [
   { level: 1, label: "Just starting", emoji: "🌱", descriptor: "You have made a start. Keep going, and ask if you are stuck." },

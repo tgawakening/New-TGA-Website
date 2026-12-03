@@ -7,7 +7,8 @@ import { ReviewWorkspaceSkeleton } from "@/components/classwork/skeletons";
 import { classworkShell } from "@/lib/classwork/shell";
 import { canReviewTask, currentReviewer, type Reviewer } from "@/lib/classwork/policy";
 import { commentBank, loadSubmission, rubricFor, startReviewIfNew, taskRoster } from "@/lib/classwork/review";
-import { isUnreviewed } from "@/lib/classwork/status";
+import { canChooseTaskRubric, rubricOptions } from "@/lib/classwork/rubrics";
+import { BUILT_IN_RUBRIC_ID, isUnreviewed } from "@/lib/classwork/status";
 import { reviewerTaskResources } from "@/lib/classwork/task-resources";
 
 export const dynamic = "force-dynamic";
@@ -38,13 +39,15 @@ async function Content({ reviewer, taskId, chosenId, filter }: { reviewer: Revie
   const chosen = pool.find((e) => e.id === chosenId) ?? pool[0] ?? null;
   // Opening work moves it from SUBMITTED to IN_REVIEW.
   if (chosen) await startReviewIfNew(reviewer, chosen.id);
-  const [current, rubric, bank, roster, resources] = await Promise.all([
+  const [current, rubric, bank, roster, resources, options, canChange] = await Promise.all([
     chosen ? loadSubmission(reviewer, chosen.id) : Promise.resolve(null),
     rubricFor(taskId),
     commentBank(reviewer),
     taskRoster(reviewer, taskId),
     // canReviewTask already passed; each file is checked again with canViewFile.
     reviewerTaskResources(taskId),
+    rubricOptions(reviewer),
+    canChooseTaskRubric(reviewer, taskId),
   ]);
   const all = roster?.entries ?? first.entries;
   return (
@@ -60,6 +63,7 @@ async function Content({ reviewer, taskId, chosenId, filter }: { reviewer: Revie
         filter,
         current,
         rubric: rubric.levels,
+        rubricChoice: { currentId: rubric.templateId ?? BUILT_IN_RUBRIC_ID, name: rubric.name, options, canChange, manageHref: "/review/rubrics" },
         bank,
       }}
     />

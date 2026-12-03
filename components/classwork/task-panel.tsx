@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CalendarClockIcon, CameraIcon, LockIcon, PartyPopperIcon, RotateCcwIcon, SendIcon } from "lucide-react";
+import { CalendarClockIcon, CameraIcon, DownloadIcon, LockIcon, PartyPopperIcon, RotateCcwIcon, SendIcon } from "lucide-react";
 import type { StudentTaskData } from "@/lib/classwork/student-task";
 import type { ReviewSubmission } from "@/lib/classwork/review";
 import { TASK_TYPE_LABEL } from "@/lib/classwork/status";
@@ -30,6 +30,8 @@ export type TaskPanelActions = {
   submit: (state: SubmitState, form: FormData) => Promise<SubmitState>;
   reply: (submissionId: string, body: string) => Promise<Result<ReviewSubmission>>;
   audioHref: (commentId: string) => string;
+  /** "Download marked copy" for a file that has released marks on it. */
+  markedHref?: (fileId: string) => string;
 };
 
 const dueFmt = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
@@ -112,6 +114,11 @@ export function TaskPanel({ data, actions, fileSource = SUBMISSION_SOURCE, uploa
                         detail={marks.length ? `${marks.length} ${marks.length === 1 ? "mark" : "marks"} from your teacher` : null}
                         overlay={marks.length ? (page) => <AnnotationLayer page={page} annotations={marks.filter((a) => a.page === page)} numbering={numbering} /> : undefined}
                       />
+                      {marks.length > 0 && actions.markedHref && (
+                        <a href={actions.markedHref(f.id)} className="mt-1.5 inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm font-semibold text-primary hover:underline">
+                          <DownloadIcon className="size-4" aria-hidden="true" /> Download marked copy
+                        </a>
+                      )}
                     </li>
                   );
                 })}

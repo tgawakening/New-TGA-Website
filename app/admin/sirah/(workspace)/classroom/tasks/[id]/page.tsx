@@ -9,6 +9,9 @@ import { TaskResourcePicker } from "@/components/sirah/tasks/task-resource-picke
 import { pickableResources, taskResourceIds } from "@/lib/classwork/task-resources";
 import { sirahFont } from "@/lib/sirah/font";
 import "@/app/seerah/classroom/tokens.css";
+import { currentReviewer } from "@/lib/classwork/policy";
+import { rubricOptions } from "@/lib/classwork/rubrics";
+import { BUILT_IN_RUBRIC_ID } from "@/lib/classwork/status";
 import { publishTask, updateTask } from "../actions";
 import styles from "@/components/sirah/admin-classroom.module.css";
 
@@ -28,6 +31,9 @@ export default async function AdminTaskDetail({ params, searchParams }: { params
   const task = await prisma.lmsTask.findUnique({ where: { id }, include: { session: { select: { title: true } }, recording: { select: { session: { select: { title: true } } } }, externalRecording: { select: { title: true } }, submissions: { include: { student: { select: { fullName: true, email: true } }, attachments: { select: { id: true, filename: true } } }, orderBy: { submittedAt: "desc" } } } });
   if (!task) notFound();
   const { notice, error } = await searchParams;
+  const rubrics = await rubricOptions(await currentReviewer());
+  // An archived or unknown template already reads as the built-in default (rubricFor), so show that.
+  const rubricChoice = rubrics.some((r) => r.id === task.rubricTemplateId) ? task.rubricTemplateId! : "";
   return <section className={`${styles.screen} ${sirahFont.variable}`} data-theme="sirah-classroom">
     <p><Link href="/admin/sirah/classroom/tasks">All tasks</Link></p>
     <header className={styles.intro}><div><h2 className={styles.title}>{task.title}</h2><p className={styles.lede}>{task.session?.title || task.recording?.session.title || task.externalRecording?.title} · {task.publishedAt ? "Published" : "Draft"}</p></div></header>
@@ -37,6 +43,7 @@ export default async function AdminTaskDetail({ params, searchParams }: { params
       <label className={styles.field}>Title<input className={styles.input} name="title" defaultValue={task.title} required maxLength={191} /></label>
       <label className={styles.field}>Task type<select className={styles.input} name="type" defaultValue={task.type ?? ""}><option value="">No type</option><option value="notes">Notes</option><option value="reflection">Reflection</option><option value="worksheet">Worksheet</option><option value="drawing">Drawing</option></select></label>
       <label className={styles.field}>Due (UK time, optional)<input className={styles.input} type="datetime-local" name="dueAt" defaultValue={task.dueAt ? ukLocal(task.dueAt) : ""} /></label>
+      <label className={styles.field}>Rubric<select className={styles.input} name="rubricTemplateId" defaultValue={rubricChoice}>{rubrics.map((r) => <option key={r.id} value={r.id === BUILT_IN_RUBRIC_ID ? "" : r.id}>{r.name} ({r.levels.length} levels)</option>)}</select></label>
       <TaskEditor initial={task.body} /><TaskResourcePicker resources={await pickableResources()} selected={taskResourceIds(task.resourceIds)} /><button className={styles.primary}>Save changes</button>
     </form><form action={publishTask}><input type="hidden" name="id" value={task.id} /><input type="hidden" name="publish" value={task.publishedAt ? "0" : "1"} /><button className={styles.secondary}>{task.publishedAt ? "Unpublish task" : "Publish task"}</button></form></section>
     <section className={styles.card}><h3 className={styles.cardTitle}>Submissions ({task.submissions.length})</h3>

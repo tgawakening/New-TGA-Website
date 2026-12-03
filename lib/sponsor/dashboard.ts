@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { sirahStudentCohortAccess } from "@/lib/lms/access";
 import { studentTaskList } from "@/lib/lms/tasks";
-import { loadSubmission, rubricFor, voiceNoteUrl, type ReviewSubmission } from "@/lib/classwork/review";
+import { loadSubmission, rubricById, voiceNoteUrl, type ReviewSubmission } from "@/lib/classwork/review";
 import { canViewSubmission, loadSubmissionRef } from "@/lib/classwork/policy";
 import { parseTaskType, studentChip, type RubricLevels, type TaskType } from "@/lib/classwork/status";
 import { buildPreviewPayload, PREVIEW_URL_SECONDS } from "@/lib/files/preview-payload";
@@ -115,7 +115,7 @@ export async function sponsoredStudent(sponsorUserId: string, studentId: string,
       focus = {
         task,
         submission: { ...submission, comments: submission.comments.map((c) => ({ ...c, mine: false })) },
-        rubric: released && submission.score != null ? (await rubricFor(task.id)).levels : null,
+        rubric: released && submission.score != null ? (await rubricById(submission.scoreRubricId)).levels : null,
       };
     }
   }

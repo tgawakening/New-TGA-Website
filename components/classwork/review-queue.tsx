@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRightIcon, ClockIcon, InboxIcon, SendIcon, UserRoundIcon } from "lucide-react";
+import { ArrowRightIcon, ClockIcon, InboxIcon, ListChecksIcon, SendIcon, UserRoundIcon } from "lucide-react";
 import type { QueueData } from "@/lib/classwork/queue";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -23,12 +23,13 @@ export function waitingFor(iso: string | null, now: Date) {
 
 const urgent = (iso: string | null, now: Date) => Boolean(iso && now.getTime() - new Date(iso).getTime() > 3 * 24 * 3_600_000);
 
-export function ReviewQueue({ data, staff, filters, now, basePath = "/review", taskHref = (id: string) => `/review/tasks/${encodeURIComponent(id)}?filter=unreviewed` }: {
+export function ReviewQueue({ data, staff, filters, now, basePath = "/review", rubricsHref = "/review/rubrics", taskHref = (id: string) => `/review/tasks/${encodeURIComponent(id)}?filter=unreviewed` }: {
   data: QueueData;
   staff: boolean;
   filters: { cohort: string | null; teacher: string | null };
   now: Date;
   basePath?: string;
+  rubricsHref?: string;
   taskHref?: (taskId: string) => string;
 }) {
   const filterHref = (patch: Partial<typeof filters>) => {
@@ -42,11 +43,18 @@ export function ReviewQueue({ data, staff, filters, now, basePath = "/review", t
 
   return (
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-2">
-        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Review</h1>
-        <p className="max-w-2xl text-lg text-muted-foreground">
-          {staff ? "Work waiting across every class, oldest first." : "Work from your classes waiting for you, oldest first."}
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Review</h1>
+          <p className="max-w-2xl text-lg text-muted-foreground">
+            {staff ? "Work waiting across every class, oldest first." : "Work from your classes waiting for you, oldest first."}
+          </p>
+        </div>
+        <Button asChild variant="secondary">
+          <Link href={rubricsHref}>
+            <ListChecksIcon aria-hidden="true" /> Rubrics
+          </Link>
+        </Button>
       </header>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">

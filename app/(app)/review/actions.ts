@@ -14,7 +14,9 @@ import {
   scoreSubmission,
   setReviewState,
   type ReviewSubmission,
+  type TaskRubric,
 } from "@/lib/classwork/review";
+import { setTaskRubric } from "@/lib/classwork/rubrics";
 
 /* Review workspace actions. Each resolves the signed-in reviewer on the server
  * and the domain function checks canReviewSubmission for THAT submission
@@ -108,4 +110,15 @@ export async function reviewSaveToBank(body: string): Promise<Result<{ id: strin
 
 export async function reviewRefresh(submissionId: string): Promise<Result<ReviewSubmission>> {
   return refreshed(submissionId);
+}
+
+/** Choose the rubric a task is scored against (the built-in id resets it). */
+export async function reviewSetRubric(taskId: string, templateId: string): Promise<Result<TaskRubric>> {
+  try {
+    const rubric = await setTaskRubric(await currentReviewer(), String(taskId), String(templateId));
+    revalidatePath(`/review/tasks/${taskId}`);
+    return { ok: true, data: rubric };
+  } catch (error) {
+    return failed(error);
+  }
 }

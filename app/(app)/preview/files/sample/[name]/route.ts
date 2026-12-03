@@ -3,6 +3,8 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import sharp from "sharp";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { imageThumbnail, pdfThumbnail } from "@/lib/files/thumbnail";
+import { appMarkFonts, renderMarkedCopy, type MarkAnnotation } from "@/lib/files/annotated-pdf";
+import { submissionFixture } from "@/lib/classwork/fixtures";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -114,11 +116,27 @@ async function samples(): Promise<Record<string, Sample>> {
   ]);
   const [notesThumb, deckThumb, docThumb, photoThumb] = await Promise.all([pdfThumbnail(notes), pdfThumbnail(slides), pdfThumbnail(doc), imageThumbnail(image)]);
   const png = (bytes: Uint8Array | null): Sample => ({ body: bytes ?? new Uint8Array(), type: "image/png" });
+  // "Download marked copy" on the sample submission: the real renderer, the fixture's marks.
+  const fixture = submissionFixture(new Date(), "review");
+  const marks = (fileId: string): MarkAnnotation[] => fixture.annotations.filter((a) => a.fileId === fileId);
+  const photoMarks: MarkAnnotation[] = [
+    { page: 1, type: "highlight", x: 0.41, y: 0.41, w: 0.31, h: 0.08, path: null, body: null, color: "gold" },
+    { page: 1, type: "pin", x: 0.33, y: 0.4, w: null, h: null, path: null, body: "Mā shāʾ Allāh, the crescent is a lovely touch. Label the valley of Banū Hāshim too.", color: "teal" },
+    { page: 1, type: "pen", x: 0.42, y: 0.56, w: null, h: null, path: [[0.42, 0.56], [0.5, 0.58], [0.58, 0.555], [0.66, 0.58]], body: null, color: "rose" },
+  ];
+  const summary = { task: "Map the boycott years", student: fixture.student.name, rubric: "Got it (level 3 of 4, Built-in (4 levels))", generatedAt: new Date() };
+  const fonts = await appMarkFonts();
+  const [markedDoc, markedPhoto] = await Promise.all([
+    renderMarkedCopy({ source: { kind: "pdf", bytes: doc }, annotations: marks("doc"), summary: { ...summary, filename: "my-worksheet.pdf" }, fonts }),
+    renderMarkedCopy({ source: { kind: "image", bytes: image }, annotations: photoMarks, summary: { ...summary, filename: "map-photo.png" }, fonts }),
+  ]);
   return {
     "notes.pdf": { body: notes, type: "application/pdf" },
     "deck.pdf": { body: slides, type: "application/pdf" },
     "doc.pdf": { body: doc, type: "application/pdf" },
     "photo.png": { body: image, type: "image/png" },
+    "marked-doc.pdf": { body: markedDoc, type: "application/pdf" },
+    "marked-photo.pdf": { body: markedPhoto, type: "application/pdf" },
     "thumb-notes.png": png(notesThumb.png),
     "thumb-deck.png": png(deckThumb.png),
     "thumb-doc.png": png(docThumb.png),

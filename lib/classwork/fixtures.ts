@@ -2,7 +2,8 @@ import type { ClassSummary, LiveClassesData, SessionPageData } from "./live-clas
 import type { StudentTaskData } from "./student-task";
 import type { ReviewSubmission, RosterEntry } from "./review";
 import type { QueueData } from "./queue";
-import { DEFAULT_RUBRIC } from "./status";
+import { BUILT_IN_RUBRIC_ID, BUILT_IN_RUBRIC_NAME, DEFAULT_RUBRIC } from "./status";
+import type { RubricSummary } from "./rubrics";
 
 /* SAMPLE DATA for the design preview (/preview/classwork) only. Fictional
  * names; never mixed into real data. Dates are relative to `now` so the
@@ -105,6 +106,7 @@ export function submissionFixture(now: Date, state: "submitted" | "revise" | "re
         ]
       : [],
     score: staff ? 3 : state === "reviewed" ? 4 : state === "revise" ? 2 : null,
+    scoreRubricId: null,
   };
 }
 
@@ -179,4 +181,58 @@ export function queueFixture(now: Date, staff: boolean): QueueData {
     cohorts: ["beyond-chronology-2026"],
     totals: { unreviewed: tasks.reduce((n, x) => n + x.unreviewed, 0), ready: tasks.reduce((n, x) => n + x.ready, 0), oldestUnreviewedAt: oldest },
   };
+}
+
+/** The rubric library (custom rubric editor): the built-in default plus three
+ * fictional templates, one made by another teacher (read-only here). */
+export function rubricLibraryFixture(now: Date): RubricSummary[] {
+  const at = (days: number) => new Date(now.getTime() - days * D).toISOString();
+  return [
+    { id: BUILT_IN_RUBRIC_ID, name: BUILT_IN_RUBRIC_NAME, levels: DEFAULT_RUBRIC, builtIn: true, canEdit: false, taskCount: 0, scoreCount: 0, updatedAt: null },
+    {
+      id: "written",
+      name: "Written reflection",
+      levels: [
+        { level: 1, label: "Emerging", descriptor: "Retells events from the lesson with little reflection; key ideas are missing or inaccurate." },
+        { level: 2, label: "Developing", descriptor: "Identifies the main ideas with some accuracy; reflection is brief and not yet supported by evidence from the sīrah." },
+        { level: 3, label: "Secure", descriptor: "Explains the main ideas accurately and reflects on their meaning, using at least one example from the lesson." },
+        { level: 4, label: "Exceeding", descriptor: "Analyses events with insight, links them to other episodes or to daily practice, and supports each point with evidence." },
+      ],
+      builtIn: false,
+      canEdit: true,
+      taskCount: 3,
+      scoreCount: 12,
+      updatedAt: at(4),
+    },
+    {
+      id: "maps",
+      name: "Maps and diagrams",
+      levels: [
+        { level: 1, label: "Incomplete", descriptor: "Key places or routes are missing, or labels are absent or inaccurate." },
+        { level: 2, label: "Accurate", descriptor: "Places and routes are correct and clearly labelled, with little explanation of their significance." },
+        { level: 3, label: "Insightful", descriptor: "Accurate and clearly labelled, with notes explaining why each location matters to the narrative." },
+      ],
+      builtIn: false,
+      canEdit: true,
+      taskCount: 1,
+      scoreCount: 0,
+      updatedAt: at(1),
+    },
+    {
+      id: "recall",
+      name: "Recall and sequencing",
+      levels: [
+        { level: 1, label: "Not yet", descriptor: "Few events recalled; the order is largely incorrect." },
+        { level: 2, label: "Partial", descriptor: "Some events recalled in roughly the right order, with notable gaps." },
+        { level: 3, label: "Mostly secure", descriptor: "Most events recalled in the correct order, with minor slips in names or dates." },
+        { level: 4, label: "Secure", descriptor: "All key events recalled in the correct order with accurate names and dates." },
+        { level: 5, label: "Mastery", descriptor: "Secure recall, and can explain how each event led to the next." },
+      ],
+      builtIn: false,
+      canEdit: false,
+      taskCount: 2,
+      scoreCount: 7,
+      updatedAt: at(9),
+    },
+  ];
 }

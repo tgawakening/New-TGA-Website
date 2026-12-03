@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { studentTaskDetail } from "@/lib/lms/tasks";
 import { studentContent, type StudentResource } from "@/lib/lms/content";
-import { loadSubmission, markFeedbackViewed, rubricFor, type ReviewSubmission } from "./review";
+import { loadSubmission, markFeedbackViewed, rubricById, type ReviewSubmission } from "./review";
 import { parseTaskType, studentChip, studentMaySubmit, type RubricLevels, type TaskType } from "./status";
 import type { TaskStatus } from "@/lib/today/types";
 
@@ -48,6 +48,7 @@ export async function studentTask(userId: string, studentName: string, taskId: s
     chip,
     maySubmit: studentMaySubmit(row),
     submission,
-    rubric: submission?.score != null ? (await rubricFor(taskId)).levels : null,
+    // The scale the score was actually given on, even if the task has since changed rubric.
+    rubric: submission?.score != null ? (await rubricById(submission.scoreRubricId)).levels : null,
   };
 }

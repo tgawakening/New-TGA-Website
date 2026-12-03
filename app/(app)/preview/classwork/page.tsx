@@ -6,9 +6,9 @@ import { LiveClassesView, type LiveSegment } from "@/components/classwork/live-c
 import { SessionView, SESSION_TABS, type SessionTab } from "@/components/classwork/session-view";
 import { ReviewQueue } from "@/components/classwork/review-queue";
 import { LiveClassesSkeleton, ReviewQueueSkeleton, ReviewWorkspaceSkeleton, SessionSkeleton } from "@/components/classwork/skeletons";
-import { liveFixture, queueFixture, rosterFixture, sessionFixture, studentTaskFixture, submissionFixture, taskResourcesFixture } from "@/lib/classwork/fixtures";
-import { DEFAULT_COMMENT_BANK, DEFAULT_RUBRIC } from "@/lib/classwork/status";
-import { PreviewReviewWorkspace, PreviewTaskPanel, PreviewThemeSetter, SampleSource } from "./preview-clients";
+import { liveFixture, queueFixture, rosterFixture, rubricLibraryFixture, sessionFixture, studentTaskFixture, submissionFixture, taskResourcesFixture } from "@/lib/classwork/fixtures";
+import { BUILT_IN_RUBRIC_ID, DEFAULT_COMMENT_BANK } from "@/lib/classwork/status";
+import { PreviewReviewWorkspace, PreviewRubricLibrary, PreviewTaskPanel, PreviewThemeSetter, SampleSource } from "./preview-clients";
 import { ClassDiscussionPanel } from "@/components/classwork/class-discussion";
 import { classDiscussionFixture } from "@/lib/majlis/fixtures";
 
@@ -22,7 +22,8 @@ export const metadata: Metadata = { title: "Classwork (design preview) | The Glo
  *   ?screen=session&kind=upcoming|past&tab=overview|task|resources|recording|discussion[&task=...][&group=none]
  *   &unread=N (the Majlis nav badge)
  *   ?screen=task&state=not_started|submitted|revise|reviewed
- *   ?screen=review[&filter=unreviewed]      ?screen=queue[&role=teacher]
+ *   ?screen=review[&filter=unreviewed][&rubric=<id>][&role=teacher]   ?screen=queue[&role=teacher]
+ *   ?screen=rubrics[&edit=new|<id>]   (the rubric library and editor)
  *   &loading=1 (the skeleton)   &theme=light|dark */
 
 type Params = Promise<Record<string, string | undefined>>;
@@ -32,7 +33,7 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
   const p = await searchParams;
   const now = new Date();
   const screen = p.screen ?? "classes";
-  const staff = screen === "review" || screen === "queue";
+  const staff = screen === "review" || screen === "queue" || screen === "rubrics";
   const theme = p.theme === "light" || p.theme === "dark" ? p.theme : null;
   const loading = p.loading === "1";
   const views = staff ? (["super_admin", "teacher", "student"] as const) : (["student"] as const);
@@ -56,7 +57,11 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
   } else if (screen === "task") {
     const state = (["not_started", "submitted", "revise", "reviewed"].includes(p.state ?? "") ? p.state : "not_started") as "not_started";
     body = loading ? <SessionSkeleton /> : <PreviewTaskPanel data={studentTaskFixture(now, state)} />;
+  } else if (screen === "rubrics") {
+    body = <PreviewRubricLibrary rubrics={rubricLibraryFixture(now)} initialEdit={p.edit ?? null} />;
   } else if (screen === "review") {
+    const library = rubricLibraryFixture(now);
+    const chosen = library.find((r) => r.id === p.rubric) ?? library[0];
     const roster = rosterFixture(now);
     const filter = p.filter === "unreviewed" ? "unreviewed" : "all";
     const shown = filter === "unreviewed" ? roster.filter((r) => r.status === "SUBMITTED" || r.status === "IN_REVIEW") : roster;
@@ -70,15 +75,16 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
           roster: shown,
           counts: { total: roster.length, unreviewed: 3, ready: 2 },
           filter,
-          current: submissionFixture(now, "review"),
-          rubric: DEFAULT_RUBRIC,
+          current: { ...submissionFixture(now, "review"), scoreRubricId: chosen.builtIn ? null : chosen.id },
+          rubric: chosen.levels,
+          rubricChoice: { currentId: chosen.builtIn ? BUILT_IN_RUBRIC_ID : chosen.id, name: chosen.name, options: library.map(({ id, name, levels }) => ({ id, name, levels })), canChange: p.role !== "teacher-view", manageHref: "/preview/classwork?screen=rubrics" },
           bank: [{ id: "own", body: "Super effort this week!", own: true }, ...DEFAULT_COMMENT_BANK.map((body, i) => ({ id: `d${i}`, body, own: false }))],
         }}
       />
     );
   } else {
     const teacher = p.role === "teacher";
-    body = loading ? <ReviewQueueSkeleton /> : <ReviewQueue data={queueFixture(now, !teacher)} staff={!teacher} filters={{ cohort: null, teacher: null }} now={now} basePath="/preview/classwork" taskHref={() => "/preview/classwork?screen=review"} />;
+    body = loading ? <ReviewQueueSkeleton /> : <ReviewQueue data={queueFixture(now, !teacher)} staff={!teacher} filters={{ cohort: null, teacher: null }} now={now} basePath="/preview/classwork" rubricsHref="/preview/classwork?screen=rubrics" taskHref={() => "/preview/classwork?screen=review"} />;
   }
 
   return (
