@@ -10,7 +10,7 @@ import { recordingsAvailable, recordingsForSessions, type RecordingAdminView } f
 import { externalRecordingsForSessions } from "@/lib/lms/external-recordings";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { classroomClock } from "@/components/indigo/classroom/clock";
-import { ClassroomHeader } from "@/components/indigo/classroom/parts";
+import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page";
 import { teacherEarningsAccess } from "@/services/teacher-earnings.service";
 import c from "@/components/indigo/classroom/classroom.module.css";
 import t from "@/components/indigo/classroom/teaching.module.css";
@@ -123,9 +123,8 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
   });
 
   return (
-    <div className={c.page}>
-      <ClassroomHeader home="/seerah/classroom/teaching" week={null} percent={null} back={{ href: "/seerah/classroom/teaching", label: "Dashboard" }} />
-      <main className={c.wrap}>
+    <ShellPage activeId="live" shell={await loadShell(TEACHER_FIRST)}>
+    <div className={c.page} data-stagger>
         <section className={t.hero} aria-labelledby="teaching-title">
           <div>
             <p className={t.eyebrow}>Teaching{firstName ? ` · ${firstName}` : ""}</p>
@@ -276,10 +275,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
           </div>
           {past.length ? <Rows sessions={past} clock={clock} startable={false} resources={resources} /> : <p className={t.empty}>No past sessions yet.</p>}
         </section>
-      </main>
-      <footer className={t.foot}>
-        <b>Sīrah · Beyond Chronology</b> · The Global Awakening
-      </footer>
     </div>
+    </ShellPage>
   );
 }

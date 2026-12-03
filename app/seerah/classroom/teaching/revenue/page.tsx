@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { SIRAH_TITLE, formatSirahMoney } from "@/lib/sirah/catalog";
 import { karachiMonth, previousMonth, reportPeriod } from "@/lib/sirah/course-revenue-period";
-import { ClassroomHeader } from "@/components/indigo/classroom/parts";
+import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page";
 import { sirahTeacherEarnings, teacherEarningsAccess } from "@/services/teacher-earnings.service";
 import c from "@/components/indigo/classroom/classroom.module.css";
 import t from "@/components/indigo/classroom/teaching.module.css";
@@ -52,9 +52,8 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
   const months = monthOptions(now);
 
   return (
-    <div className={c.page}>
-      <ClassroomHeader home="/seerah/classroom/teaching" week={null} percent={null} back={{ href: "/seerah/classroom/teaching", label: "My sessions" }} />
-      <main className={c.wrap}>
+    <ShellPage activeId="earnings" shell={await loadShell(TEACHER_FIRST)}>
+    <div className={c.page} data-stagger>
         <section className={t.hero} aria-labelledby="earnings-title">
           <div>
             <p className={t.eyebrow}>Teaching · Earnings</p>
@@ -163,10 +162,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
             ) : null}
           </div>
         </section>
-      </main>
-      <footer className={t.foot}>
-        <b>Sīrah · Beyond Chronology</b> · The Global Awakening
-      </footer>
     </div>
+    </ShellPage>
   );
 }

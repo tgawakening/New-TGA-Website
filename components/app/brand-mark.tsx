@@ -16,8 +16,8 @@ export function BrandLockup({ className }: { className?: string }) {
     <span className={cn("flex items-center gap-3", className)}>
       <StarMark />
       <span className="flex flex-col leading-tight">
-        <span className="text-base font-bold">The Global Awakening</span>
-        <span className="text-sm text-muted-foreground">Sīrah classroom</span>
+        <span className="font-display text-[1.0625rem] font-semibold tracking-tight">The Global Awakening</span>
+        <span className="mt-0.5 text-[0.8125rem] text-muted-foreground">Sīrah · Beyond Chronology</span>
       </span>
     </span>
   );

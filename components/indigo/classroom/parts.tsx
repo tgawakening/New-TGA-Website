@@ -9,41 +9,50 @@ import {
 import { ClassroomCountdown } from "@/components/sirah/classroom-countdown";
 import type { ClassroomClock } from "./clock";
 import s from "./classroom.module.css";
-import p5 from "./phase5.module.css";
-import { BrandLogo } from "@/components/brand-logo";
-import { StudentTopNav, type StudentNavKey } from "@/components/student/student-topnav";
 
-/* ---------- Header ---------- */
-/** With `student`, the shared student top bar (the same one the dashboard
- * uses) plus a slim context row (the way back, the week and the progress
- * ring). Without it (the teacher portal), the classroom's own header. */
-export function ClassroomHeader({
-  home,
-  week,
-  percent,
+/* ---------- Page opening ---------- */
+/** The calm opening every classroom page starts with, inside the AppShell:
+ * an optional way back, an eyebrow, the serif title and a lede, with the
+ * week and course progress set quietly to the right when known. */
+export function PageOpening({
+  eyebrow,
+  title,
+  titleId,
+  lede,
   back,
-  inbox,
-  student,
+  week = null,
+  percent = null,
+  actions,
 }: {
-  home: string;
-  week: { current: number; total: number } | null;
-  percent: number | null;
-  back: { href: string; label: string };
-  /** LMS Phase 5: the notifications link and unread count (omitted before the migration). */
-  inbox?: { href: string; unread: number } | null;
-  /** Student pages: which top-bar item is active (null: none). */
-  student?: { active: StudentNavKey | null };
+  eyebrow?: ReactNode;
+  title?: ReactNode;
+  titleId?: string;
+  lede?: ReactNode;
+  back?: { href: string; label: string };
+  week?: { current: number; total: number } | null;
+  percent?: number | null;
+  actions?: ReactNode;
 }) {
-  if (student)
-    return (
-      <>
-        <StudentTopNav active={student.active} inbox={inbox ?? null} />
-        <div className={s.ctx}>
-          <div className={`${s.wrap} ${s.ctxRow}`}>
-            <Link href={back.href} className={s.back}>
-              <span aria-hidden="true">←</span>&nbsp;{back.label}
-            </Link>
-            <span className={s.spacer} />
+  const stats = week || percent !== null;
+  return (
+    <header className={s.opening}>
+      {back ? (
+        <Link href={back.href} className={s.backLink}>
+          <span aria-hidden="true">←</span> {back.label}
+        </Link>
+      ) : null}
+      <div className={s.openingRow}>
+        <div className={s.openingText}>
+          {eyebrow ? <p className={s.eyebrow}>{eyebrow}</p> : null}
+          {title ? (
+            <h1 id={titleId} className={s.pageTitle}>
+              {title}
+            </h1>
+          ) : null}
+        </div>
+        {stats || actions ? (
+          <div className={s.stats}>
+            {actions}
             {week ? (
               <span className={s.wk}>
                 Week <b>{week.current}</b> of {week.total}
@@ -60,57 +69,9 @@ export function ClassroomHeader({
               </span>
             ) : null}
           </div>
-        </div>
-      </>
-    );
-  return (
-    <header className={s.header}>
-      <div className={`${s.wrap} ${s.headRow}`}>
-        {/* The real TGA logo, same asset and sizes as the landing nav */}
-        <Link href={home} className={s.logo} aria-label="Sīrah Classroom: The Global Awakening">
-          <BrandLogo alt="" sizes="(min-width: 64rem) 160px, 112px" priority className={s.logoImg} />
-          <span className={s.place} aria-hidden="true">
-            <b>Sīrah Classroom</b>
-            <span>Beyond Chronology</span>
-          </span>
-        </Link>
-        <span className={s.spacer} />
-        {week ? (
-          <span className={s.wk}>
-            Week <b>{week.current}</b> of {week.total}
-          </span>
         ) : null}
-        {percent !== null ? (
-          <span
-            className={s.ring}
-            style={{ "--p": percent } as React.CSSProperties}
-            role="img"
-            aria-label={`${percent}% of sessions completed`}
-          >
-            <i>{percent}%</i>
-          </span>
-        ) : null}
-        {inbox ? (
-          <Link
-            href={inbox.href}
-            className={p5.bell}
-            aria-label={inbox.unread ? `Notifications, ${inbox.unread} unread` : "Notifications"}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" />
-            </svg>
-            <span className={p5.bellLabel}>Notifications</span>
-            {inbox.unread ? (
-              <span className={p5.count} aria-hidden="true">
-                {inbox.unread > 99 ? "99+" : inbox.unread}
-              </span>
-            ) : null}
-          </Link>
-        ) : null}
-        <Link href={back.href} className={s.back}>
-          {back.label}
-        </Link>
       </div>
+      {lede ? <p className={s.pageLede}>{lede}</p> : null}
     </header>
   );
 }

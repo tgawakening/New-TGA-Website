@@ -1,36 +1,36 @@
-/* Indigo Geometry · teacher portal. Mobile first. Same ground, tokens and
- * card language as the student dashboard (components/dashboard/
- * student-dashboard.module.css) inside the classroom shell
- * (classroom.module.css). Tokens: styles/tokens.css. */
+/* The teaching pages, inside the AppShell. The Indigo variables used below
+ * resolve to the app tokens there (styles/app-theme.css, "the bridge"), so
+ * this reads as the same product as the classroom, in light and dark. */
 
-/* ---------- Hero ---------- */
+/* ---------- Opening ---------- */
 .hero {
   display: grid;
-  gap: var(--sp-5);
-  padding: var(--sp-8) 0 var(--sp-2);
+  gap: 2rem;
+  padding: 0 0 0.5rem;
 }
 
 .eyebrow {
-  font-size: var(--fs-2xs);
+  font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.26em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--teal);
+  color: var(--primary);
 }
 
 .title {
-  margin-top: var(--sp-2);
-  font-family: var(--display);
-  font-weight: 500;
-  font-size: var(--fs-2xl);
-  line-height: var(--lh-tight);
+  margin-top: 0.75rem;
+  font-family: var(--font-stack-display);
+  font-weight: 600;
+  font-size: clamp(2.25rem, 1.6rem + 2.4vw, 3.25rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
 }
 
 .lede {
-  margin-top: var(--sp-2);
+  margin-top: 1rem;
   max-width: 44rem;
-  font-size: var(--fs-sm);
-  color: var(--dim);
+  font-size: 1.0625rem;
+  color: var(--muted-foreground);
 }
 
 .heroLinks {
@@ -51,7 +51,7 @@
 }
 
 .nextLive {
-  border-color: rgba(217, 121, 79, 0.55);
+  border-color: color-mix(in oklab, var(--gold) 50%, var(--border));
 }
 
 .nextTitle {
@@ -167,12 +167,12 @@
 }
 
 .chipLive {
-  border-color: rgba(217, 121, 79, 0.6);
+  border-color: color-mix(in oklab, var(--gold) 55%, var(--border));
   color: var(--terrab);
 }
 
 .chipDone {
-  border-color: rgba(43, 182, 163, 0.45);
+  border-color: color-mix(in oklab, var(--primary) 40%, var(--border));
   color: var(--tealb);
 }
 
@@ -194,7 +194,7 @@
   gap: var(--sp-2);
   min-height: 44px;
   padding: 0 var(--sp-5);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-pill);
   font-family: var(--body);
   font-size: var(--fs-sm);
   font-weight: 600;
@@ -226,14 +226,14 @@
 }
 
 .btnLive {
-  border: 1px solid var(--terra);
-  background: var(--terra);
-  color: #fff !important;
-  box-shadow: 0 10px 26px -12px rgba(217, 121, 79, 0.7);
+  border: 1px solid var(--live);
+  background: var(--live);
+  color: var(--live-foreground) !important;
+  box-shadow: 0 10px 26px -12px color-mix(in oklab, var(--live) 80%, transparent);
 }
 
 .btnLive:hover {
-  background: var(--terrab);
+  background: color-mix(in oklab, var(--live) 92%, white);
   transform: translateY(-1px);
 }
 
@@ -252,14 +252,14 @@
 }
 
 .flash {
-  border: 1px solid rgba(43, 182, 163, 0.45);
-  background: rgba(43, 182, 163, 0.08);
+  border: 1px solid color-mix(in oklab, var(--primary) 40%, var(--border));
+  background: var(--success-soft);
   color: var(--sand);
 }
 
 .flashError {
-  border: 1px solid rgba(217, 121, 79, 0.55);
-  background: rgba(217, 121, 79, 0.08);
+  border: 1px solid color-mix(in oklab, var(--gold) 50%, var(--border));
+  background: color-mix(in oklab, var(--destructive) 10%, var(--card));
   color: var(--sand);
 }
 
@@ -298,7 +298,7 @@
   padding: 0 var(--sp-3);
   border: 1px solid var(--line2);
   border-radius: var(--r-sm);
-  background: rgba(13, 20, 36, 0.55);
+  background: var(--background);
   color: var(--sand);
   font-family: var(--body);
   font-size: var(--fs-base);
@@ -359,13 +359,13 @@
   gap: var(--sp-3) var(--sp-4);
   align-items: center;
   padding: var(--sp-4);
-  background: rgba(237, 234, 223, 0.03);
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
 }
 
 .rowLive {
-  border-color: rgba(217, 121, 79, 0.55);
+  border-color: color-mix(in oklab, var(--gold) 50%, var(--border));
 }
 
 .date {

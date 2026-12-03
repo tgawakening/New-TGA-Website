@@ -224,10 +224,15 @@ export function MessagesApp({ data, workspaceLabel, progressBase, initialConvers
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not load earlier messages."); }
   }
 
-  // Follow new messages only when the reader is already at the bottom.
+  // Follow new messages only when the reader is already at the bottom: a jump
+  // when a conversation opens, a smooth glide for messages arriving in it.
+  const followed = useRef<string | null>(null);
   useEffect(() => {
     const stream = streamRef.current;
-    if (stream && stickToBottom.current) stream.scrollTop = stream.scrollHeight;
+    if (!stream || !stickToBottom.current) return;
+    const glide = followed.current === activeId && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    followed.current = activeId;
+    stream.scrollTo({ top: stream.scrollHeight, behavior: glide ? "smooth" : "auto" });
   }, [thread, pending, activeId]);
   const onScroll = () => { const stream = streamRef.current; if (stream) stickToBottom.current = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 80; };
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
 import { ClassroomLesson } from "@/components/indigo/classroom/classroom-lesson";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
@@ -30,6 +31,7 @@ export default async function SirahLessonPage({ params }: { params: Promise<{ le
   if (!detail) notFound();
 
   return (
+    <ShellPage activeId="classroom" shell={await loadShell(STUDENT_FIRST)}>
     <ClassroomLesson
       base="/seerah/classroom"
       detail={detail}
@@ -37,5 +39,6 @@ export default async function SirahLessonPage({ params }: { params: Promise<{ le
       now={now}
       completeAction={toggleLessonComplete}
     />
+    </ShellPage>
   );
 }

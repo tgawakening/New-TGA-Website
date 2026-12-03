@@ -1,22 +1,22 @@
 import type { Viewport } from "next";
 import type { ReactNode } from "react";
-import { indigoFontVariables } from "@/lib/fonts";
+import { AppProviders, appThemeColor } from "@/components/app/app-providers";
 import { ViewerTimeZoneSync } from "@/components/viewer-time-zone-sync";
 import { FilePreviewHost } from "@/components/files/file-preview-host";
 
-/* The student classroom (Indigo Geometry). Carries the Fraunces and Sora
- * variables for the classroom pages only; the rest of the site is unchanged.
+/* The classroom (student and teaching pages). Every page renders inside the
+ * AppShell, so it carries the app providers like the (app) group does.
  * ViewerTimeZoneSync reports the browser's time zone so class times render in
- * the viewer's own zone. */
-export const viewport: Viewport = { themeColor: "#141d33" };
+ * the viewer's own zone. Each page still runs its own access check. */
+export const viewport: Viewport = { themeColor: appThemeColor };
 
 export default function ClassroomLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={indigoFontVariables}>
+    <AppProviders>
       <ViewerTimeZoneSync />
       {/* Opens the in-app file viewer for links marked data-file-preview. */}
-      <FilePreviewHost dark />
+      <FilePreviewHost />
       {children}
-    </div>
+    </AppProviders>
   );
 }

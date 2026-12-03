@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
-import { ClassroomHeader } from "@/components/indigo/classroom/parts";
+import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page";
+import { PageOpening } from "@/components/indigo/classroom/parts";
 import { MessagesApp } from "@/components/messaging/messages-app";
 import { loadMessagingWorkspace } from "@/components/messaging/workspace-data";
 import c from "@/components/indigo/classroom/classroom.module.css";
@@ -16,11 +17,11 @@ export default async function TeacherMessagesPage({ searchParams }: { searchPara
   const data = await loadMessagingWorkspace();
   if (!data || data.viewer.role !== "TEACHER") notFound();
   return (
-    <div className={c.page}>
-      <ClassroomHeader home="/seerah/classroom/teaching" week={null} percent={null} back={{ href: "/seerah/classroom/teaching", label: "Teaching" }} />
-      <main className={c.wrap} style={{ paddingTop: 20, paddingBottom: 28 }}>
+    <ShellPage activeId="messages" shell={await loadShell(TEACHER_FIRST)}>
+      <div className={c.page}>
+        <PageOpening eyebrow="Sīrah teaching" title="Messages" lede="Your students' questions, one conversation each." />
         <MessagesApp data={data} workspaceLabel="Sīrah teaching · Beyond Chronology" progressBase="/seerah/classroom/teaching/progress" initialConversation={(await searchParams).c ?? null} />
-      </main>
-    </div>
+      </div>
+    </ShellPage>
   );
 }

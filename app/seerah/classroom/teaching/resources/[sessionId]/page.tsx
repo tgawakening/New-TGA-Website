@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { hostMaySessionResources, lmsContentAvailable, sessionResources } from "@/lib/lms/content";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { classroomClock } from "@/components/indigo/classroom/clock";
+import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page";
 import { MaterialSource } from "@/components/sirah/classroom-material-source";
 import { sirahFont } from "@/lib/sirah/font";
 import "@/app/seerah/classroom/tokens.css";
@@ -53,7 +54,8 @@ export default async function HostResourcesPage({
   const clock = classroomClock((await viewerTimeZone()) ?? profile?.timezone);
 
   return (
-    <main data-theme="sirah-classroom" className={`${styles.screen} ${sirahFont.variable}`} style={{ maxWidth: "60rem", margin: "0 auto", padding: "1.5rem 1rem 4rem" }}>
+    <ShellPage activeId="live" shell={await loadShell(TEACHER_FIRST)}>
+    <div data-theme="sirah-classroom" className={`${styles.screen} ${sirahFont.variable}`} style={{ maxWidth: "60rem" }}>
       <header className={styles.intro}>
         <div>
           <h1 className={styles.title}>Resources for {session.title}</h1>
@@ -174,6 +176,7 @@ export default async function HostResourcesPage({
           </div>
         </form>
       </section>
-    </main>
+    </div>
+    </ShellPage>
   );
 }

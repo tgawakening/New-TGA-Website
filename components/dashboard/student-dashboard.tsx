@@ -19,10 +19,8 @@ import {
   sirahPlanLabel,
   type SirahDashboardOrder,
 } from "@/components/sirah/dashboard-registration";
-import { StudentTopNav } from "@/components/student/student-topnav";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { paymentPlanTypeLabels } from "@/lib/course-payment";
-import { indigoFontVariables } from "@/lib/fonts";
 import s from "./student-dashboard.module.css";
 
 /** The student's next live class (read-only, from the dashboard page). */
@@ -44,7 +42,7 @@ type DashboardProps = {
   recentRecordings?: DashboardRecording[];
   resourceCount?: number | null;
   serverNow: string;
-  /** The classroom inbox for the top bar's bell (null: not enrolled in a cohort). */
+  /** The classroom inbox (null: not enrolled in a cohort). Its unread count shows on the Updates link. */
   inbox?: { href: string; unread: number } | null;
   /** Names of the student's active sponsors (they can see this student's progress). */
   sponsors?: string[];
@@ -744,7 +742,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
       <div className={s.nextActions}>
         {showNextClass && nextLiveClass ? (
           nextLiveClass.joinable ? (
-            <a href={nextLiveClass.joinPath} className={s.btn} target="_blank" rel="noopener noreferrer">{nextLiveClass.live ? "Enter the class" : "Join the class"} <span aria-hidden="true">→</span></a>
+            <a href={nextLiveClass.joinPath} className={`${s.btn} ${s.btnJoin}`} target="_blank" rel="noopener noreferrer">{nextLiveClass.live ? "Enter the class" : "Join the class"} <span aria-hidden="true">→</span></a>
           ) : <span className={s.muted}>Join opens {JOIN_OPENS_MINUTES_BEFORE} minutes before class or when the host starts.</span>
         ) : latestRecording ? (
           <a href={latestRecording.href} className={s.btn} {...(latestRecording.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>Watch recording <span aria-hidden="true">→</span></a>
@@ -814,7 +812,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
   const SECTION_TITLES: Record<DashboardSection, { eyebrow: string; title: string; lede: string }> = {
     overview: {
       eyebrow: "Student dashboard",
-      title: `Assalam-u-Alaikum, ${firstName}`,
+      title: `As-salāmu ʿalaykum, ${firstName}`,
       lede: "Your next class, your enrolment and everything else, one tap away.",
     },
     course: {
@@ -831,21 +829,8 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
   const heading = SECTION_TITLES[section];
 
   return (
-    <div className={`${s.page} ${indigoFontVariables}`}>
-      <StudentTopNav
-        active={section}
-        inbox={inbox}
-        classroomLocked={!classroomOpen}
-        lockedHint={lockedHint}
-        accountName={fullName}
-        accountLinks={[
-          ...(user.showTeachingLink ? [{ label: "My sessions", href: "/seerah/classroom/teaching" }] : []),
-          ...(user.showAdminLink ? [{ label: "Admin Panel", href: "/admin" }] : []),
-        ]}
-        onSection={(id, event) => go(id)(event)}
-      />
-
-      <main className={s.main} id="dashboard-content">
+    <div className={s.page}>
+      <div className={s.main} id="dashboard-content" data-stagger>
         <header className={s.hero} aria-labelledby="dashboard-title">
           <p className={s.eyebrow}>{heading.eyebrow}</p>
           <h1 id="dashboard-title" className={s.title} tabIndex={-1} ref={titleRef}>
@@ -857,11 +842,24 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
               {sponsors.length === 1 ? `Your sponsor, ${sponsors[0]}, can` : `Your sponsors (${sponsors.join(", ")}) can`} see your progress and the work you hand in, and the feedback your teacher returns to you.
             </p>
           ) : null}
-          <p className={s.lede}>
-            <Link href="/account/profile">Your Majlis profile</Link> · <Link href="/members">Members</Link>
+          <p className={s.links}>
+            <Link href="/account/profile">Your Majlis profile</Link>
+            <Link href="/members">Members</Link>
+            {inbox ? <Link href={inbox.href}>Updates{inbox.unread ? ` (${inbox.unread > 99 ? "99+" : inbox.unread} unread)` : ""}</Link> : null}
+            {user.showTeachingLink ? <Link href="/seerah/classroom/teaching">My sessions</Link> : null}
+            {user.showAdminLink ? <Link href="/admin">Admin Panel</Link> : null}
           </p>
           {notices}
         </header>
+
+        {/* The three parts of the account, switched in place (the URL hash follows). */}
+        <nav className={s.sections} aria-label="Account sections">
+          {SECTIONS.map((id) => (
+            <a key={id} href={`#${id}`} onClick={go(id)} aria-current={section === id ? "page" : undefined}>
+              {SECTION_LABELS[id]}
+            </a>
+          ))}
+        </nav>
 
         <div className={s.stack}>
           {section === "overview" ? (
@@ -948,10 +946,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
           ) : null}
         </div>
 
-        <footer className={s.foot}>
-          <b>Sīrah · Beyond Chronology</b> · The Global Awakening
-        </footer>
-      </main>
+      </div>
     </div>
   );
 }
@@ -960,6 +955,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
 
 type DashboardSection = "overview" | "course" | "payments";
 const SECTIONS: DashboardSection[] = ["overview", "course", "payments"];
+const SECTION_LABELS: Record<DashboardSection, string> = { overview: "Overview", course: "My course", payments: "Payments & subscription" };
 
 const navIcon = (path: string) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

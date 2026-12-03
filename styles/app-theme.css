@@ -63,8 +63,14 @@
 
   /* --app-font-ui / --app-font-arabic come from next/font (app/(app)/layout.tsx). */
   --font-stack-ui: var(--app-font-ui), "Amiri Marks", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-stack-display: var(--app-font-display), "Amiri Marks", Georgia, "Times New Roman", serif;
   --font-stack-arabic: var(--app-font-arabic), "Amiri", "Noto Naskh Arabic", "Traditional Arabic", serif;
   --elevation: 0 1px 2px oklch(0.24 0.02 220 / 0.05), 0 2px 10px -2px oklch(0.24 0.02 220 / 0.06);
+  --elevation-lift: 0 1px 2px oklch(0.24 0.02 220 / 0.06), 0 18px 40px -18px oklch(0.24 0.02 220 / 0.22);
+  /* The hero ground: the brand hue, deep and quiet, in both themes. */
+  --hero: oklch(0.3 0.045 210);
+  --hero-foreground: oklch(0.97 0.008 85);
+  --hero-muted: oklch(0.83 0.02 200);
 }
 
 :root.dark:has([data-ui="app"]),
@@ -107,6 +113,10 @@
   --sidebar: oklch(0.205 0.016 220);
 
   --elevation: 0 1px 2px oklch(0 0 0 / 0.3), 0 2px 10px -2px oklch(0 0 0 / 0.25);
+  --elevation-lift: 0 1px 2px oklch(0 0 0 / 0.35), 0 22px 48px -20px oklch(0 0 0 / 0.6);
+  --hero: oklch(0.255 0.035 210);
+  --hero-foreground: oklch(0.96 0.008 85);
+  --hero-muted: oklch(0.8 0.02 200);
 }
 
 @theme inline {
@@ -140,6 +150,9 @@
   --color-gold: var(--gold);
   --color-gold-soft: var(--gold-soft);
   --color-sidebar: var(--sidebar);
+  --color-hero: var(--hero);
+  --color-hero-foreground: var(--hero-foreground);
+  --color-hero-muted: var(--hero-muted);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -147,9 +160,11 @@
   --radius-xl: calc(var(--radius) + 4px);
 
   --shadow-card: var(--elevation);
+  --shadow-lift: var(--elevation-lift);
 
   /* Stacks are defined with the colour tokens above. */
   --font-ui: var(--font-stack-ui);
+  --font-display: var(--font-stack-display);
   --font-arabic: var(--font-stack-arabic);
 
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
@@ -172,6 +187,20 @@
     outline-offset: 2px;
   }
 
+  /* Editorial headings: page titles and section titles in the display serif
+   * (small label-sized h2s stay in the UI sans). Component classes still win. */
+  [data-ui="app"] :where(h1),
+  [data-ui="app"] :where(h2:not(.text-xs, .text-sm, .text-base)) {
+    font-family: var(--font-stack-display);
+    font-optical-sizing: auto;
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+
+  [data-ui="app"] :where(p) {
+    text-wrap: pretty;
+  }
+
   [data-ui="app"] :lang(ar),
   [data-ui="island"] :lang(ar) {
     font-family: var(--font-stack-arabic);
@@ -191,6 +220,37 @@
   50% { opacity: 0.45; }
 }
 
+/* Arrival: page content fades in on every navigation (opacity only, so the
+ * main column never becomes a containing block for fixed descendants), and
+ * anything marked data-stagger reveals its children in a quiet sequence. */
+@keyframes app-fade {
+  from { opacity: 0; }
+}
+
+@keyframes app-rise {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+.app-enter {
+  animation: app-fade 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+[data-stagger] > * {
+  animation: app-rise 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+[data-stagger] > :nth-child(2) { animation-delay: 60ms; }
+[data-stagger] > :nth-child(3) { animation-delay: 120ms; }
+[data-stagger] > :nth-child(4) { animation-delay: 180ms; }
+[data-stagger] > :nth-child(5) { animation-delay: 240ms; }
+[data-stagger] > :nth-child(6) { animation-delay: 300ms; }
+[data-stagger] > :nth-child(n + 7) { animation-delay: 340ms; }
+
+/* Streamed content (a Suspense boundary resolving) fades in where its
+ * skeleton was, instead of popping. */
+.app-stream {
+  animation: app-fade 360ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-ui="app"] *,
   [data-ui="app"] *::before,
@@ -203,4 +263,76 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* The bridge: older screens now inside the shell (the classroom, teaching and
+ * account pages) were built on the Indigo variables in styles/tokens.css.
+ * While the shell is mounted those variables resolve to the app tokens, so
+ * every such module follows the app palette, type and theme (light and dark)
+ * without a second colour system. Pages without the shell are unaffected. */
+:root:has([data-ui="app"]) {
+  --ink: var(--background);
+  --bg: var(--background);
+  --surf: var(--card);
+  --surf2: var(--muted);
+  --line: var(--border);
+  --line2: var(--input);
+  --sand: var(--foreground);
+  --dim: color-mix(in oklab, var(--foreground) 72%, var(--muted-foreground));
+  --faint: var(--muted-foreground);
+  --teal: var(--primary);
+  --tealb: var(--primary);
+  --on-teal: var(--primary-foreground);
+  --terra: var(--gold);
+  --terrab: var(--gold);
+  --display: var(--font-stack-display);
+  --body: var(--font-stack-ui);
+  --surface-grad: var(--card);
+  --highlight: 0 0 #0000;
+  --shadow-card: var(--elevation);
+  --shadow-lift: var(--elevation-lift);
+  --shadow-float: var(--elevation-lift);
+  --focus-ring: 0 0 0 3px color-mix(in oklab, var(--ring) 35%, transparent);
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+  --r-2xl: 20px;
+  --dur: 200ms;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* The same bridge for the ivory "sirah-classroom" tokens (app/seerah/classroom/
+ * tokens.css), used by the teacher's session resources page inside the shell.
+ * The admin workspace, outside the shell, keeps the ivory theme. */
+[data-ui="app"] [data-theme="sirah-classroom"] {
+  --color-paper: var(--background);
+  --color-paper-2: var(--muted);
+  --color-surface: var(--card);
+  --color-ink: var(--foreground);
+  --color-ink-2: color-mix(in oklab, var(--foreground) 80%, var(--muted-foreground));
+  --color-muted: var(--muted-foreground);
+  --color-rule: var(--border);
+  --color-rule-strong: var(--input);
+  --color-night: var(--hero);
+  --color-night-2: var(--hero);
+  --color-night-ink: var(--hero-foreground);
+  --color-night-muted: var(--hero-muted);
+  --color-night-rule: oklch(1 0 0 / 0.14);
+  --color-accent: var(--primary);
+  --color-accent-hover: color-mix(in oklab, var(--primary) 90%, var(--foreground));
+  --color-accent-soft: var(--brand-soft);
+  --color-gold-text: var(--primary);
+  --color-accent-ink: var(--primary-foreground);
+  --color-focus: var(--ring);
+  --color-danger: var(--destructive);
+  --color-danger-soft: color-mix(in oklab, var(--destructive) 12%, var(--card));
+  --color-ok: var(--success);
+  --color-ok-soft: var(--success-soft);
+  --font-display: var(--font-stack-display);
+  --font-body: var(--font-stack-ui);
+  --radius-control: 10px;
+  --shadow-pop: var(--elevation-lift);
+  --shadow-card: var(--elevation);
 }

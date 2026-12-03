@@ -56,7 +56,6 @@ export function ResourceList({ resources }: { resources: StudentResource[] }) {
             return (
               <li key={resource.id}>
                 <FileTile
-                  dark
                   id={resource.id}
                   title={resource.title}
                   filename={resource.fileName}
@@ -86,7 +85,6 @@ export function ResourceList({ resources }: { resources: StudentResource[] }) {
               </a>
               {resource.kind === "LINK" && resource.fileHref && (
                 <FileTile
-                  dark
                   className="mt-2"
                   id={resource.id}
                   title={resource.fileName || `${resource.title} file`}

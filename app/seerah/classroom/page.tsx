@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
 import { ClassroomOverview } from "@/components/indigo/classroom/classroom-overview";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { lmsSessionsAvailable, studentSchedule } from "@/lib/lms/schedule";
@@ -43,6 +44,7 @@ export default async function SirahClassroomPage({ searchParams }: { searchParam
   const tasks = user.status === "ACTIVE" ? await studentTaskList(user.id, now) : [];
 
   return (
+    <ShellPage activeId="classroom" shell={await loadShell(STUDENT_FIRST)}>
     <ClassroomOverview
       base="/seerah/classroom"
       chronicleTab={(await searchParams)?.tab}
@@ -57,5 +59,6 @@ export default async function SirahClassroomPage({ searchParams }: { searchParam
       standaloneRecordings={standalone.flatMap((recording) => recording.url || recording.bunnyVideoId ? [{ id: recording.id, title: recording.title, description: recording.originalFilename }] : [])}
       tasks={tasks.map((task) => ({ id: task.id, title: task.title, submitted: task.submissions.length > 0, sessionId: task.sessionId, recordingId: task.recordingId, externalRecordingId: task.externalRecordingId }))}
     />
+    </ShellPage>
   );
 }

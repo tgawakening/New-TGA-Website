@@ -94,3 +94,76 @@
 .broadcastForm button { justify-self: start; border: 0; border-radius: .5rem; padding: .7rem 1rem; color: white; background: #14715b; font: inherit; font-weight: 700; cursor: pointer; }
 .broadcastForm button:disabled { opacity: .5; cursor: not-allowed; }
 .messageStatus { padding: .8rem 1.5rem; }
+
+/* Inside the AppShell (the teaching pages): the same views on the app tokens
+ * and theme. The admin workspace keeps the light rules above. */
+:global([data-ui="app"]) .page { padding: 0; background: transparent; color: var(--foreground); font-family: var(--font-stack-ui); border-radius: 0; }
+:global([data-ui="app"]) .header p,
+:global([data-ui="app"]) .cardHead p,
+:global([data-ui="app"]) .detailHead p,
+:global([data-ui="app"]) .table small,
+:global([data-ui="app"]) .empty,
+:global([data-ui="app"]) .submittedAt,
+:global([data-ui="app"]) .stats span,
+:global([data-ui="app"]) .stats small,
+:global([data-ui="app"]) .workspaceHead p:not(.kicker),
+:global([data-ui="app"]) .accessNote,
+:global([data-ui="app"]) .resultBar p,
+:global([data-ui="app"]) .resultBar p span,
+:global([data-ui="app"]) .studentCell small,
+:global([data-ui="app"]) .inlineDetails span,
+:global([data-ui="app"]) .noResults,
+:global([data-ui="app"]) .noResults p,
+:global([data-ui="app"]) .broadcastForm p,
+:global([data-ui="app"]) .messageStatus,
+:global([data-ui="app"]) .overviewLabel,
+:global([data-ui="app"]) .filterGrid label,
+:global([data-ui="app"]) .broadcastForm label { color: var(--muted-foreground); }
+:global([data-ui="app"]) .header .eyebrow,
+:global([data-ui="app"]) .table a,
+:global([data-ui="app"]) .details a,
+:global([data-ui="app"]) .studentCell a,
+:global([data-ui="app"]) .inlineDetails a,
+:global([data-ui="app"]) .expandCell button,
+:global([data-ui="app"]) .resultBar button,
+:global([data-ui="app"]) .selectionBar button,
+:global([data-ui="app"]) .noResults button,
+:global([data-ui="app"]) .accessPill { color: var(--primary); }
+:global([data-ui="app"]) .kicker { color: var(--gold); }
+:global([data-ui="app"]) .filters,
+:global([data-ui="app"]) .card,
+:global([data-ui="app"]) .workspace,
+:global([data-ui="app"]) .stats { border-color: var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--elevation); }
+:global([data-ui="app"]) .filters select,
+:global([data-ui="app"]) .filterGrid input,
+:global([data-ui="app"]) .filterGrid select,
+:global([data-ui="app"]) .broadcastForm select,
+:global([data-ui="app"]) .broadcastForm textarea,
+:global([data-ui="app"]) .export { border-color: var(--input); background: var(--background); color: var(--foreground); }
+:global([data-ui="app"]) .filters button,
+:global([data-ui="app"]) .back,
+:global([data-ui="app"]) .broadcastForm button { border-color: transparent; background: var(--primary); color: var(--primary-foreground); border-radius: 999px; }
+:global([data-ui="app"]) :is(.cardHead, .details > li, .table th, .table td, .stats > div, .segments, .tableWrap, .dashboardTable th, .dashboardTable td, .inlineDetails div) { border-color: var(--border); }
+:global([data-ui="app"]) :is(.table thead th, .dashboardTable th, .submission, .inlineDetails, .selectionBar, .broadcastForm) { background: var(--muted); color: var(--muted-foreground); }
+:global([data-ui="app"]) .submission { border-color: var(--border); color: var(--foreground); }
+:global([data-ui="app"]) :is(.stats strong, .workspaceHead h2, .dashboardTable, .progressValue strong) { color: var(--foreground); }
+:global([data-ui="app"]) .stats strong { font-family: var(--font-stack-display); font-weight: 500; letter-spacing: -.02em; }
+:global([data-ui="app"]) .workspaceHead h2 { font-family: var(--font-stack-display); font-weight: 600; letter-spacing: -.01em; }
+:global([data-ui="app"]) .segments button { color: var(--muted-foreground); }
+:global([data-ui="app"]) .segments .segmentActive { color: var(--foreground); border-color: var(--primary); }
+:global([data-ui="app"]) .avatar { background: var(--brand-soft); color: var(--accent-foreground); }
+:global([data-ui="app"]) .track { background: var(--muted); }
+:global([data-ui="app"]) .track i { background: var(--primary); }
+:global([data-ui="app"]) .submitted { color: var(--success); background: var(--success-soft); }
+:global([data-ui="app"]) .pending { color: var(--warning); background: var(--warning-soft); }
+:global([data-ui="app"]) .neutral { color: var(--accent-foreground); background: var(--brand-soft); }
+:global([data-ui="app"]) .page :focus-visible { outline: 2px solid var(--ring); }
+@media (max-width: 760px) {
+  :global([data-ui="app"]) .tableWrap { background: var(--muted); }
+  :global([data-ui="app"]) .studentRow { border-color: var(--border); background: var(--card); }
+}
+:global([data-ui="app"]) .header { margin-bottom: 1rem; }
+:global([data-ui="app"]) .header h1 { margin: .75rem 0 0; font-family: var(--font-stack-display); font-size: clamp(2.25rem, 1.6rem + 2.4vw, 3.25rem); font-weight: 600; line-height: 1.05; letter-spacing: -.02em; }
+:global([data-ui="app"]) .header p { font-size: 1.0625rem; margin-top: 1rem; }
+:global([data-ui="app"]) .header .eyebrow { font-size: .8125rem; letter-spacing: .12em; font-weight: 600; margin: 0; }
+:global([data-ui="app"]) .cardHead h2 { font-family: var(--font-stack-display); font-weight: 600; }

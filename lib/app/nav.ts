@@ -26,6 +26,7 @@ export type NavIcon =
   | "live"
   | "majlis"
   | "notifications"
+  | "messages"
   | "account"
   | "sessions"
   | "progress"
@@ -91,6 +92,7 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         { id: "classroom", label: "Classroom", subtitle: "Lessons, notes and resources", href: "/seerah/classroom", icon: "classroom", primary: true },
         { id: "live", label: "Live Classes", subtitle: "Upcoming, live now and recordings", href: "/classes", icon: "live", primary: true },
         majlis("/majlis"),
+        { id: "messages", label: "Messages", subtitle: "Write to your teachers", href: "/seerah/classroom/messages", icon: "messages" },
         members,
         { id: "notifications", label: "Updates", subtitle: "News from your teachers", href: "/seerah/classroom/notifications", icon: "notifications" },
         { id: "account", label: "My account", subtitle: "Registration and payments", href: "/dashboard", icon: "account" },
@@ -101,6 +103,7 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         { id: "live", label: "Live Classes", subtitle: "Your sessions, start and schedule", href: "/seerah/classroom/teaching", icon: "live", primary: true },
         { id: "review", label: "Review", subtitle: "Check and return students' work", href: "/review", icon: "review", primary: true },
         { id: "progress", label: "Student progress", short: "Progress", subtitle: "Tasks and submissions", href: "/seerah/classroom/teaching/progress", icon: "progress" },
+        { id: "messages", label: "Messages", subtitle: "Your students' questions", href: "/seerah/classroom/teaching/messages", icon: "messages" },
         majlis("/majlis"),
         members,
         ...(flags.earnings

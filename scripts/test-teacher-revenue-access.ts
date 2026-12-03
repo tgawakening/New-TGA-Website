@@ -29,6 +29,13 @@ mock.module("next/navigation", { namedExports: {
 mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => role ? { role } : null } });
 mock.module(file("../lib/auth/session.ts"), { namedExports: { getSessionIdentity: async () => identity } });
 mock.module(file("../lib/lms/schedule.ts"), { namedExports: { hostsForIdentity: async (who: unknown) => who ? hosts : [] } });
+// The page renders inside the AppShell; the frame is presentation only and not under test here.
+mock.module(file("../components/app/shell-page.tsx"), { namedExports: {
+  loadShell: async () => null,
+  ShellPage: ({ children }: { children: unknown }) => children,
+  STUDENT_FIRST: [],
+  TEACHER_FIRST: [],
+} });
 mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: { zoomHost: {
   findMany: async ({ where, select }: { where: { revenuePartner?: boolean; id?: { in: string[] } }; select: Record<string, boolean> }) => {
     const rows = partner ? (where.id ? hosts.filter(host => where.id!.in.includes(host.id)) : [{ id: "host_1" }]) : [];

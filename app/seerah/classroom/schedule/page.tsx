@@ -13,7 +13,8 @@ import { getSirahStudentAccess } from "@/services/sirah-classroom.service";
 import { studentTaskList } from "@/lib/lms/tasks";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import { RecordingLibrary } from "@/components/indigo/classroom/recording-library";
-import { ClassroomHeader, SectionHead } from "@/components/indigo/classroom/parts";
+import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
+import { PageOpening, SectionHead } from "@/components/indigo/classroom/parts";
 import { LiveSessionRows, NextLiveClass } from "@/components/indigo/classroom/live-sessions";
 import s from "@/components/indigo/classroom/classroom.module.css";
 
@@ -51,13 +52,13 @@ export default async function LiveSchedulePage() {
   }
 
   return (
-    <div className={s.page}>
-      <ClassroomHeader home="/seerah/classroom" week={null} percent={null} back={{ href: "/seerah/classroom", label: "Classroom" }} inbox={phase5?.inbox ?? null} student={{ active: "live" }} />
-      <main className={s.wrap}>
+    <ShellPage activeId="live" shell={await loadShell(STUDENT_FIRST)}>
+    <div className={s.page} data-stagger>
+      <PageOpening back={{ href: "/seerah/classroom", label: "Classroom" }} eyebrow="Sīrah classroom" title="Live classes" titleId="live-title" lede="Your next class, everything that follows, and every published recording." />
         {!schedule?.allowed ? (
           <section className={s.hero} aria-labelledby="gated-title">
             <div className={s.empty}>
-              <h1 id="gated-title">{schedule ? "Live classes are for enrolled students" : "Live classes are not open yet"}</h1>
+              <h2 id="gated-title">{schedule ? "Live classes are for enrolled students" : "Live classes are not open yet"}</h2>
               <p>
                 {schedule
                   ? "Your account does not have an active, paid enrolment for the current cohort, so the live class schedule is hidden. Your dashboard shows your enrolment and any payment that is due."
@@ -75,10 +76,10 @@ export default async function LiveSchedulePage() {
             <section className={s.hero} aria-labelledby="next-live">
               <p className={s.eyebrow}>{schedule.next?.phase === "live" ? "Happening now" : "Your next live class"}</p>
               {schedule.next ? (
-                <NextLiveClass session={schedule.next} now={now} clock={clock} headingLevel={1} />
+                <NextLiveClass session={schedule.next} now={now} clock={clock} headingLevel={2} />
               ) : (
                 <div className={s.empty}>
-                  <h1 id="next-live">No live class is scheduled right now</h1>
+                  <h2 id="next-live">No live class is scheduled right now</h2>
                   <p>New classes appear here as soon as they are booked.</p>
                 </div>
               )}
@@ -142,10 +143,7 @@ export default async function LiveSchedulePage() {
             </section>
           </>
         )}
-      </main>
-      <footer className={s.foot}>
-        <b>Sīrah · Beyond Chronology</b> · The Global Awakening
-      </footer>
     </div>
+    </ShellPage>
   );
 }

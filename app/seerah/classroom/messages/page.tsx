@@ -4,9 +4,8 @@ import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { getSirahStudentAccess } from "@/services/sirah-classroom.service";
 import { sirahStudentCohortAccess } from "@/lib/lms/access";
 import { lmsContentAvailable } from "@/lib/lms/content";
-import { unreadCount } from "@/lib/lms/notifications";
-import { INBOX_PATH } from "@/lib/lms/student-phase5";
-import { ClassroomHeader } from "@/components/indigo/classroom/parts";
+import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
+import { PageOpening } from "@/components/indigo/classroom/parts";
 import { MessagesApp } from "@/components/messaging/messages-app";
 import { loadMessagingWorkspace } from "@/components/messaging/workspace-data";
 import s from "@/components/indigo/classroom/classroom.module.css";
@@ -24,13 +23,12 @@ export default async function StudentMessagesPage({ searchParams }: { searchPara
   const data = await loadMessagingWorkspace();
   if (!data) redirect("/dashboard");
   if (data.viewer.isStaff) redirect("/seerah/classroom/teaching/messages");
-  const unread = await unreadCount(user.id);
   return (
-    <div className={s.page}>
-      <ClassroomHeader home="/seerah/classroom" week={null} percent={null} back={{ href: "/seerah/classroom", label: "Classroom" }} inbox={{ href: INBOX_PATH, unread }} student={{ active: "messages" }} />
-      <main className={s.wrap} style={{ paddingTop: 20, paddingBottom: 28 }}>
+    <ShellPage activeId="messages" shell={await loadShell(STUDENT_FIRST)}>
+      <div className={s.page}>
+        <PageOpening eyebrow="Sīrah classroom" title="Messages" lede="Private conversations with your teachers." />
         <MessagesApp data={data} workspaceLabel="Sīrah classroom · Beyond Chronology" progressBase={null} initialConversation={(await searchParams).c ?? null} />
-      </main>
-    </div>
+      </div>
+    </ShellPage>
   );
 }

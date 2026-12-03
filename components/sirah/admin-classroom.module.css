@@ -921,3 +921,8 @@
   background: #fde4e1;
   color: #9c2318;
 }
+
+/* Inside the AppShell (the teacher's session resources page): no second
+ * frame, and the title at the app's display weight. Admin is unchanged. */
+:global([data-ui="app"]) .screen { padding: 0; background: transparent; }
+:global([data-ui="app"]) .title { font-weight: 600; }

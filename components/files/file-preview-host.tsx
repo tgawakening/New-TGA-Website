@@ -8,7 +8,9 @@ import { FileViewerSheet } from "./file-viewer-sheet";
  * data-file-preview="<resource id>" (and optionally data-file-title). Mount it
  * once per page. Progressive enhancement: without JavaScript, or with a
  * modifier key / middle click, the link behaves exactly as before. */
-export function FilePreviewHost({ dark = false }: { dark?: boolean }) {
+/** Inside the app shell the viewer uses the app's tokens and theme; a page
+ * outside it passes `island` (and `dark` for the dark palette). */
+export function FilePreviewHost({ island = false, dark = false }: { island?: boolean; dark?: boolean }) {
   const [target, setTarget] = React.useState<{ id: string; title: string } | null>(null);
 
   React.useEffect(() => {
@@ -26,7 +28,7 @@ export function FilePreviewHost({ dark = false }: { dark?: boolean }) {
   }, []);
 
   return (
-    <UiScope island dark={dark}>
+    <UiScope island={island} dark={dark}>
       <FileViewerSheet fileId={target?.id ?? null} title={target?.title} open={target !== null} onOpenChange={(open) => !open && setTarget(null)} />
     </UiScope>
   );

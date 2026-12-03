@@ -2,12 +2,12 @@ import Link from "next/link";
 import { ClassroomPlayer } from "@/components/sirah/classroom-player";
 import type { getLessonDetail } from "@/services/sirah-classroom.service";
 import { classroomClock, STATUS_TEXT } from "./clock";
-import { ClassroomHeader, CompletionForm, Dispatch, MaterialRows, SectionHead } from "./parts";
+import { CompletionForm, Dispatch, MaterialRows, PageOpening, SectionHead } from "./parts";
 import s from "./classroom.module.css";
 
 type Detail = NonNullable<Awaited<ReturnType<typeof getLessonDetail>>>;
 
-/** One session, Indigo Geometry. Same pieces as app/seerah/classroom/[lessonId]. */
+/** One session, inside the AppShell. Same pieces as app/seerah/classroom/[lessonId]. */
 export function ClassroomLesson({
   base,
   detail,
@@ -36,14 +36,10 @@ export function ClassroomLesson({
   const when = <time dateTime={lesson.scheduledAt.toISOString()}>{clock.longDate.format(lesson.scheduledAt)}</time>;
 
   return (
-    <div className={s.page}>
-      <ClassroomHeader home={base} week={null} percent={null} back={{ href: base, label: "All sessions" }} student={{ active: null }} />
+    <div className={s.page} data-stagger>
+      <PageOpening back={{ href: base, label: "All sessions" }} eyebrow={`Week ${lesson.weekNumber} · ${STATUS_TEXT[lesson.status]}`} />
 
-      <main className={s.wrap}>
         <section className={s.hero} aria-labelledby="lesson-title">
-          <p className={s.eyebrow}>
-            Week {lesson.weekNumber} · {STATUS_TEXT[lesson.status]}
-          </p>
           {lesson.status === "past" ? (
             <div className={s.card}>
               <h1 id="lesson-title" className={s.dTitle}>
@@ -149,11 +145,6 @@ export function ClassroomLesson({
             <span />
           )}
         </nav>
-      </main>
-
-      <footer className={s.foot}>
-        <b>Sīrah · Beyond Chronology</b> · The Global Awakening
-      </footer>
     </div>
   );
 }

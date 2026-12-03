@@ -1,49 +1,13 @@
-/* Indigo Geometry · student dashboard, dark celestial. Mobile first. The
- * navy ground, the faint star lattice, teal / terracotta accents, Fraunces
- * headings and Sora body of the classroom (components/indigo/classroom/
- * classroom.module.css), under the shared student top bar (components/
- * student/student-topnav.tsx), so the dashboard, Live classes and Resources
- * read as one product. Tokens from styles/tokens.css, fonts from lib/fonts.
- * Contrast on --surf #1b2742: body #c9c3b6 8.1:1, labels #aeaab5 6.4:1,
- * teal #48d6c2 7.9:1. */
+/* The account page (/dashboard), inside the AppShell. Every colour, face,
+ * radius and shadow comes from the app tokens (styles/app-theme.css), so it
+ * reads as the same product as the classroom and Today, in light and dark.
+ * The next-class card is the same deep hero panel the classroom opens with. */
 
 .page {
-  position: relative;
-  isolation: isolate;
-  min-height: 100vh;
-  overflow-x: clip;
-  background: var(--bg);
-  color: var(--sand);
-  --dim: #dedbd3;
-  --faint: #c9c8cd;
-  font-family: var(--body);
-  font-size: var(--fs-base);
-  line-height: 1.55;
-  -webkit-font-smoothing: antialiased;
-}
-
-.page::before,
-.page::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-
-.page::before {
-  background:
-    radial-gradient(900px 540px at 80% -8%, rgba(43, 182, 163, 0.1), transparent 60%),
-    radial-gradient(700px 500px at 5% 110%, rgba(217, 121, 79, 0.07), transparent 60%),
-    linear-gradient(180deg, #0f1729, var(--bg) 55%, #111a2e);
-}
-
-.page::after {
-  opacity: 0.035;
-  background-image:
-    linear-gradient(45deg, var(--sand) 1px, transparent 1px),
-    linear-gradient(-45deg, var(--sand) 1px, transparent 1px);
-  background-size: 44px 44px;
+  color: var(--foreground);
+  font-family: var(--font-stack-ui);
+  font-size: 1.0625rem;
+  line-height: 1.6;
 }
 
 .page :where(h1, h2, h3, p, dl, dd, ul, ol) {
@@ -55,100 +19,144 @@
   list-style: none;
 }
 
-.page a {
+.page :where(a) {
   color: inherit;
 }
 
-.page :focus-visible {
-  outline: 2px solid var(--tealb);
-  outline-offset: 3px;
-}
-
-
-/* ---------- Content column (under the top bar) ---------- */
+/* ---------- Content column ---------- */
 .main {
   display: grid;
   align-content: start;
   min-width: 0;
-  max-width: 64rem;
-  margin: 0 auto;
-  padding: 0 var(--gutter);
 }
 
-/* ---------- Hero ---------- */
+/* ---------- Opening ---------- */
 .hero {
-  padding: var(--sp-8) 0 var(--sp-2);
+  display: grid;
+  gap: 0.875rem;
+  padding-bottom: 2rem;
 }
 
 .eyebrow {
-  margin-bottom: var(--sp-3);
-  font-size: var(--fs-2xs);
+  font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.26em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--teal);
+  color: var(--primary);
 }
 
 .title {
   outline: none;
-  font-family: var(--display);
-  font-weight: 500;
-  font-size: var(--fs-3xl);
-  letter-spacing: var(--track-title);
-  line-height: var(--lh-snug);
+  font-family: var(--font-stack-display);
+  font-weight: 600;
+  font-size: clamp(2.25rem, 1.6rem + 2.4vw, 3.25rem);
+  letter-spacing: -0.02em;
+  line-height: 1.06;
   overflow-wrap: anywhere;
 }
 
 .lede {
-  margin-top: var(--sp-2);
-  max-width: 46rem;
-  font-size: var(--fs-md);
-  color: var(--dim);
+  max-width: 42rem;
+  font-size: 1.125rem;
+  color: var(--muted-foreground);
 }
 
-@media (min-width: 56rem) {
-  .hero {
-    padding-top: var(--sp-12);
-  }
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin-top: 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--primary);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in oklab, var(--primary) 35%, transparent);
+  text-underline-offset: 4px;
+  transition: text-decoration-color 200ms var(--ease);
+}
+
+.links a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ---------- Section switcher ---------- */
+.sections {
+  display: inline-flex;
+  justify-self: start;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 2.5rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.sections a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 1.125rem;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 200ms var(--ease), color 200ms var(--ease), box-shadow 200ms var(--ease);
+}
+
+.sections a:hover {
+  color: var(--foreground);
+}
+
+.sections a[aria-current="page"] {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--elevation);
 }
 
 /* ---------- Notices ---------- */
 .notice,
 .noticeError {
-  margin-top: var(--sp-4);
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-sm);
-  font-size: var(--fs-sm);
+  margin-top: 0.5rem;
+  padding: 0.875rem 1.125rem;
+  border-radius: 12px;
+  font-size: 0.9375rem;
 }
 
 .notice {
-  border: 1px solid rgba(43, 182, 163, 0.4);
-  background: rgba(43, 182, 163, 0.1);
-  color: var(--sand);
+  border: 1px solid color-mix(in oklab, var(--success) 35%, transparent);
+  background: var(--success-soft);
+  color: var(--foreground);
 }
 
 .noticeError {
-  border: 1px solid rgba(217, 121, 79, 0.5);
-  background: rgba(217, 121, 79, 0.12);
-  color: var(--sand);
+  border: 1px solid color-mix(in oklab, var(--destructive) 40%, transparent);
+  background: color-mix(in oklab, var(--destructive) 10%, var(--card));
+  color: var(--foreground);
 }
 
 /* ---------- Layout ---------- */
 .stack {
   display: grid;
-  gap: var(--sp-5);
-  padding-bottom: var(--sp-16);
+  gap: 1.25rem;
 }
 
 .section {
   display: grid;
-  gap: var(--sp-6);
-  padding-top: var(--sp-8);
+  gap: 1.25rem;
 }
 
 .grid {
   display: grid;
-  gap: var(--sp-5);
+  gap: 1.25rem;
 }
 
 @media (min-width: 48rem) {
@@ -162,66 +170,63 @@
 .card {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: 1.125rem;
   min-width: 0;
-  padding: var(--sp-5);
-  background: var(--surface-grad);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  box-shadow: var(--highlight);
+  padding: 1.75rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--elevation);
 }
 
 @media (min-width: 48rem) {
   .card {
-    padding: var(--sp-6);
+    padding: 2rem;
   }
 }
 
 /* A booking that still needs payment: the one card that should catch the eye. */
 .cardAttention {
-  border-color: rgba(217, 121, 79, 0.6);
-  background:
-    linear-gradient(135deg, rgba(217, 121, 79, 0.1), transparent 55%),
-    var(--surf);
+  border-color: color-mix(in oklab, var(--gold) 50%, var(--border));
+  box-shadow: inset 3px 0 0 var(--gold), var(--elevation);
 }
 
 .cardTitle {
-  font-size: var(--fs-2xs);
+  font-size: 0.8125rem;
   font-weight: 600;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--teal);
+  color: var(--muted-foreground);
 }
 
 .cardHeading {
-  font-family: var(--display);
-  font-weight: 500;
-  font-size: var(--fs-xl);
+  font-family: var(--font-stack-display);
+  font-weight: 600;
+  font-size: 1.5rem;
   line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 
 .muted {
-  font-size: var(--fs-sm);
-  color: var(--dim);
+  color: var(--muted-foreground);
 }
 
 .muted strong {
-  color: var(--sand);
+  color: var(--foreground);
 }
 
 /* Label / value rows: labels in one column, values aligned in the next. */
 .facts {
   display: grid;
-  gap: 0;
 }
 
 .fact {
   display: grid;
   grid-template-columns: minmax(7.5rem, 38%) minmax(0, 1fr);
-  gap: var(--sp-4);
-  padding: var(--sp-3) 0;
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-sm);
+  gap: 1rem;
+  padding: 0.875rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.9375rem;
 }
 
 .fact:first-child {
@@ -230,43 +235,45 @@
 }
 
 .fact dt {
-  color: var(--faint);
+  color: var(--muted-foreground);
 }
 
 .fact dd {
-  color: var(--sand);
+  color: var(--foreground);
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The monthly-renewal lines (components/sirah/renewal-cycle.tsx). */
 .renewal {
   display: grid;
-  gap: var(--sp-2);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--line2);
-  font-size: var(--fs-sm);
-  color: var(--dim);
+  gap: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.9375rem;
+  color: var(--muted-foreground);
 }
 
 .renewal strong {
-  color: var(--sand);
+  color: var(--foreground);
 }
 
 /* Lists: payment history, lessons, support links */
 .list {
   display: grid;
-  gap: var(--sp-3);
+  gap: 0.5rem;
 }
 
 .item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-4);
-  padding: var(--sp-3) var(--sp-4);
-  background: rgba(237, 234, 223, 0.03);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  gap: 1rem;
+  min-height: 3.75rem;
+  padding: 0.75rem 1rem;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 
 .item > div {
@@ -276,33 +283,32 @@
 .item strong {
   display: block;
   font-weight: 600;
-  font-size: var(--fs-sm);
 }
 
 .item p {
-  margin-top: 2px;
-  font-size: var(--fs-xs);
-  color: var(--faint);
+  margin-top: 0.125rem;
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
 }
 
 .itemValue {
   flex: none;
-  font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--tealb);
+  color: var(--foreground);
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Actions ---------- */
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-3);
+  gap: 0.75rem;
 }
 
 .cardActions {
   margin-top: auto;
-  padding-top: var(--sp-2);
+  padding-top: 0.5rem;
 }
 
 .btn,
@@ -310,42 +316,49 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: 0 var(--sp-5);
-  border-radius: var(--r-sm);
-  font-family: var(--body);
-  font-size: var(--fs-sm);
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  font-family: var(--font-stack-ui);
+  font-size: 1rem;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
   text-decoration: none;
   cursor: pointer;
   transition:
-    background-color var(--dur) var(--ease),
-    border-color var(--dur) var(--ease),
-    color var(--dur) var(--ease);
+    background-color 200ms var(--ease),
+    border-color 200ms var(--ease),
+    color 200ms var(--ease),
+    transform 150ms var(--ease);
+}
+
+.btn:active,
+.btnGhost:active {
+  transform: translateY(1px);
 }
 
 .btn {
-  border: 1px solid var(--teal);
-  background: var(--teal);
-  color: var(--on-teal) !important;
+  border: 1px solid transparent;
+  background: var(--primary);
+  color: var(--primary-foreground) !important;
+  box-shadow: var(--elevation);
 }
 
 .btn:hover {
-  border-color: var(--tealb);
-  background: var(--tealb);
+  background: color-mix(in oklab, var(--primary) 90%, var(--foreground));
 }
 
 .btnGhost {
-  border: 1px solid var(--line2);
-  background: transparent;
-  color: var(--sand);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
 }
 
 .btnGhost:hover {
-  border-color: var(--teal);
-  color: var(--tealb);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 
 .btn:disabled,
@@ -355,52 +368,55 @@
 }
 
 .btnSmall {
-  min-height: 38px;
-  padding: 0 var(--sp-4);
+  min-height: 2.5rem;
+  padding: 0 1rem;
+  font-size: 0.9375rem;
 }
 
 /* ---------- Profile form ---------- */
 .form {
   display: grid;
-  gap: var(--sp-4);
+  gap: 1rem;
 }
 
 .field {
   display: grid;
-  gap: var(--sp-2);
-  font-size: var(--fs-xs);
+  gap: 0.5rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  color: var(--faint);
+  color: var(--muted-foreground);
 }
 
 .field input,
 .field select {
   width: 100%;
-  min-height: 44px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--line2);
-  border-radius: var(--r-sm);
-  background: rgba(13, 20, 36, 0.55);
-  color: var(--sand);
-  font-family: var(--body);
-  font-size: var(--fs-base);
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--input);
+  border-radius: 10px;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-stack-ui);
+  font-size: 1rem;
   font-weight: 400;
+  transition: border-color 200ms var(--ease), box-shadow 200ms var(--ease);
 }
 
 .field select option {
-  background: var(--surf);
-  color: var(--sand);
+  background: var(--popover);
+  color: var(--popover-foreground);
 }
 
 .field input:focus,
 .field select:focus {
-  border-color: var(--teal);
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
   outline: none;
 }
 
 .formRow {
   display: grid;
-  gap: var(--sp-4);
+  gap: 1rem;
 }
 
 @media (min-width: 30rem) {
@@ -410,135 +426,170 @@
 }
 
 .success {
-  font-size: var(--fs-sm);
-  color: var(--tealb);
+  font-size: 0.9375rem;
+  color: var(--success);
 }
 
 .error {
-  font-size: var(--fs-sm);
-  color: var(--terrab);
+  font-size: 0.9375rem;
+  color: var(--destructive);
 }
 
-/* ---------- Footer ---------- */
+/* Retired: the shell frames every page. */
 .foot {
-  padding: 0 var(--gutter) var(--sp-10);
-  text-align: center;
-  font-size: var(--fs-xs);
-  color: var(--faint);
-}
-
-.foot b {
-  font-family: var(--display);
-  font-weight: 500;
-  color: var(--teal);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .btn,
-  .btnGhost {
-    transition: none;
-  }
+  display: none;
 }
 
 /* ---------- Overview: next class, enrolment, quick actions ---------- */
 
-/* The most prominent element: the next live class. A raised panel with a
- * teal edge glow, the title in Fraunces, the time in the student's zone. */
+/* The opening moment: the next live class on the deep brand panel. */
 .nextCard {
   position: relative;
+  isolation: isolate;
   display: grid;
-  gap: var(--sp-5);
-  padding: var(--sp-6) var(--sp-5);
+  gap: 1.75rem;
+  padding: 2rem 1.5rem;
   overflow: hidden;
-  border: 1px solid rgba(72, 214, 194, 0.28);
-  border-radius: var(--r-2xl);
-  background:
-    radial-gradient(520px 260px at 100% 0%, rgba(43, 182, 163, 0.16), transparent 70%),
-    radial-gradient(420px 240px at 0% 120%, rgba(217, 121, 79, 0.1), transparent 70%),
-    var(--surf);
-  box-shadow: var(--highlight), var(--shadow-card);
-}
-
-/* A hairline of the brand across the top. */
-.nextCard::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: linear-gradient(90deg, var(--teal), var(--tealb) 60%, var(--terra));
+  border-radius: 20px;
+  background: radial-gradient(60rem 30rem at 100% 0%, oklch(1 0 0 / 0.07), transparent 60%), var(--hero);
+  color: var(--hero-foreground);
+  box-shadow: var(--elevation-lift);
 }
 
 .nextLive {
-  border-color: rgba(217, 121, 79, 0.55);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--live) 55%, transparent), var(--elevation-lift);
 }
 
 .heroRosette {
   position: absolute;
-  right: -2rem;
+  right: -3rem;
   top: 50%;
-  width: 18rem;
-  height: 18rem;
-  color: var(--tealb);
+  z-index: -1;
+  width: 22rem;
+  height: 22rem;
+  color: var(--hero-foreground);
   opacity: 0.07;
   transform: translateY(-50%);
   pointer-events: none;
 }
 
-.nextBody, .nextActions {
+.nextBody,
+.nextActions {
   position: relative;
-  z-index: 1;
 }
 
-.countdown { margin-top: var(--sp-2); }
-.countUnits { display: flex; gap: var(--sp-4); }
-.countUnit { display: flex; align-items: baseline; gap: 4px; }
-.countValue { color: var(--sand); font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
-.countLabel, .countNote { color: var(--dim); font-size: var(--fs-xs); }
-.countNote { margin-top: 4px !important; }
+.nextCard .cardTitle,
+.nextCard .muted,
+.nextCard .zone {
+  color: var(--hero-muted);
+}
+
+.countdown {
+  margin-top: 0.75rem;
+}
+
+.countUnits {
+  display: flex;
+  gap: 1.5rem;
+}
+
+.countUnit {
+  display: flex;
+  align-items: baseline;
+  gap: 0.375rem;
+}
+
+.countValue {
+  font-family: var(--font-stack-display);
+  font-size: 2rem;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.countLabel,
+.countNote {
+  color: var(--hero-muted);
+  font-size: 0.875rem;
+}
+
+.countNote {
+  margin-top: 0.375rem !important;
+}
 
 .nextBody {
   display: grid;
-  gap: var(--sp-2);
+  gap: 0.625rem;
   min-width: 0;
 }
 
 .nextTitle {
-  font-family: var(--display);
-  font-weight: 500;
-  font-size: var(--fs-2xl);
-  letter-spacing: var(--track-title);
-  line-height: 1.2;
+  font-family: var(--font-stack-display);
+  font-weight: 600;
+  font-size: clamp(1.875rem, 1.4rem + 2vw, 2.75rem);
+  letter-spacing: -0.02em;
+  line-height: 1.08;
   overflow-wrap: anywhere;
 }
 
 .nextWhen {
-  color: var(--sand);
-  font-size: var(--fs-md);
+  font-size: 1.0625rem;
   font-weight: 500;
 }
 
 .zone {
-  color: var(--faint);
-  font-size: var(--fs-sm);
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
   font-weight: 400;
 }
 
 .nextActions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-3);
+  gap: 0.75rem;
 }
 
 .nextActions:empty {
   display: none;
 }
 
+.nextCard .btn {
+  background: var(--hero-foreground);
+  color: var(--hero) !important;
+  box-shadow: none;
+}
+
+.nextCard .btn:hover {
+  background: color-mix(in oklab, var(--hero-foreground) 88%, var(--hero));
+}
+
+/* Gold means one thing: the class is open and you can go in. */
+.nextCard .btnJoin {
+  background: var(--live);
+  color: var(--live-foreground) !important;
+  box-shadow: 0 10px 28px -12px color-mix(in oklab, var(--live) 80%, transparent);
+}
+
+.nextCard .btnJoin:hover {
+  background: color-mix(in oklab, var(--live) 92%, white);
+}
+
+.nextCard .btnGhost {
+  border-color: oklch(1 0 0 / 0.24);
+  background: transparent;
+  color: var(--hero-foreground);
+}
+
+.nextCard .btnGhost:hover {
+  background: oklch(1 0 0 / 0.08);
+}
+
 @media (min-width: 48rem) {
   .nextCard {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--sp-8);
-    padding: var(--sp-8);
+    gap: 3rem;
+    padding: 3rem;
   }
 
   .nextActions {
@@ -547,30 +598,30 @@
   }
 }
 
-/* The compact enrolment status: one small card. */
+/* The compact enrolment status: one quiet card. */
 .statusCard {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-3) var(--sp-5);
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface-grad);
-  box-shadow: var(--highlight);
+  gap: 1rem 1.5rem;
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--elevation);
 }
 
 .statusMain {
   display: grid;
-  gap: 4px;
+  gap: 0.375rem;
   min-width: 0;
 }
 
 .statusCourse {
-  font-family: var(--display);
-  font-weight: 500;
-  font-size: var(--fs-lg);
+  font-family: var(--font-stack-display);
+  font-weight: 600;
+  font-size: 1.375rem;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
@@ -579,154 +630,162 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-3) var(--sp-4);
+  gap: 0.75rem 1.25rem;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--line2);
-  border-radius: var(--r-pill);
-  color: var(--dim);
-  font-size: var(--fs-xs);
+  gap: 0.5rem;
+  min-height: 1.875rem;
+  padding: 0 0.875rem;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .chip::before {
   content: "";
-  width: 6px;
-  height: 6px;
+  width: 0.375rem;
+  height: 0.375rem;
   border-radius: 50%;
   background: currentColor;
 }
 
 .chipACTIVE {
-  border-color: rgba(72, 214, 194, 0.45);
-  background: rgba(43, 182, 163, 0.12);
-  color: var(--tealb);
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .chipPAY {
-  border-color: rgba(217, 121, 79, 0.55);
-  background: rgba(217, 121, 79, 0.12);
-  color: var(--terrab);
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 
 .chipVERIFYING {
-  border-color: rgba(201, 162, 76, 0.5);
-  background: rgba(201, 162, 76, 0.12);
-  color: #e3c47e;
+  background: var(--gold-soft);
+  color: var(--gold);
 }
 
 .chipCLOSED {
-  color: var(--faint);
+  color: var(--muted-foreground);
 }
 
 .statusLink {
-  color: var(--tealb);
-  font-size: var(--fs-sm);
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--primary);
+  font-size: 0.9375rem;
   font-weight: 600;
   text-decoration: underline;
-  text-decoration-color: rgba(72, 214, 194, 0.35);
-  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in oklab, var(--primary) 35%, transparent);
+  text-underline-offset: 4px;
 }
 
 .page .statusLink {
-  color: var(--tealb);
+  color: var(--primary);
 }
 
 .statusLink:hover {
-  text-decoration-color: var(--tealb);
+  text-decoration-color: currentColor;
 }
 
-/* Quick actions: four simple tiles, 2 x 2 on phones, one row on desktop. */
+/* Quick actions: 2 x 2 on phones, one row on desktop. */
 .tiles {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--sp-3);
+  gap: 0.75rem;
 }
 
 .tile {
   position: relative;
   display: grid;
   align-content: space-between;
-  gap: var(--sp-4);
-  min-height: 10rem;
-  padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface-grad);
-  box-shadow: var(--highlight);
-  color: var(--sand);
+  gap: 1.5rem;
+  min-height: 10.5rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--elevation);
+  color: var(--foreground);
   text-decoration: none;
-  transition: border-color var(--dur) var(--ease), transform var(--dur) var(--ease), background-color var(--dur) var(--ease);
+  transition:
+    border-color 200ms var(--ease),
+    box-shadow 200ms var(--ease),
+    transform 200ms var(--ease);
 }
 
 .tileIcon {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--r-md);
-  background: rgba(43, 182, 163, 0.12);
-  color: var(--tealb);
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--accent-foreground);
 }
 
 .tileIcon svg {
-  width: 20px;
-  height: 20px;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .tileText {
   display: grid;
-  gap: var(--sp-2);
+  gap: 0.375rem;
 }
 
 .tileMeta {
-  color: var(--dim);
-  font-size: var(--fs-xs);
-  line-height: 1.55;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
 .tileLabel {
-  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.3;
 }
 
 .tileGo {
   position: absolute;
-  top: var(--sp-4);
-  right: var(--sp-4);
-  color: var(--faint);
-  transition: transform var(--dur) var(--ease), color var(--dur) var(--ease);
+  top: 1.25rem;
+  right: 1.25rem;
+  color: var(--muted-foreground);
+  transition: transform 200ms var(--ease), color 200ms var(--ease);
 }
 
 @media (hover: hover) {
   a.tile:hover {
-    border-color: rgba(72, 214, 194, 0.45);
-    transform: translate3d(0, -2px, 0);
+    border-color: color-mix(in oklab, var(--primary) 40%, var(--border));
+    box-shadow: var(--elevation-lift);
+    transform: translateY(-2px);
   }
 
   a.tile:hover .tileGo {
-    color: var(--tealb);
-    transform: translate3d(2px, 0, 0);
+    color: var(--primary);
+    transform: translateX(3px);
   }
+}
+
+a.tile:active {
+  transform: translateY(0) scale(0.99);
 }
 
 .tileLocked {
   cursor: not-allowed;
-  opacity: 0.8;
+  opacity: 0.7;
 }
 
 .tileLocked .tileIcon {
-  background: rgba(237, 234, 223, 0.06);
-  color: var(--faint);
+  background: var(--muted);
+  color: var(--muted-foreground);
 }
 
 @media (min-width: 48rem) {
@@ -735,11 +794,13 @@
   }
 
   .tile {
-    padding: var(--sp-5);
+    padding: 1.5rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .btn,
+  .btnGhost,
   .tile,
   .tileGo {
     transition: none;

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { SIRAH_PRICING_VERSION, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { redirect } from "next/navigation";
 import StudentDashboard from "@/components/dashboard/student-dashboard";
+import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getCurrentAdmin } from "@/lib/auth/admin-session";
 import { canSeeDashboardAdminLink } from "@/lib/auth/dashboard-admin-link";
@@ -120,6 +121,7 @@ export default async function DashboardPage() {
       ? { href: INBOX_PATH, unread: await unreadCount(refreshedUser.id) }
       : null;
   return (
+    <ShellPage activeId="account" shell={await loadShell(STUDENT_FIRST)}>
     <StudentDashboard
       nextLiveClass={nextLiveClass}
       latestRecording={latestRecording}
@@ -211,5 +213,6 @@ export default async function DashboardPage() {
         })),
       }}
     />
+    </ShellPage>
   );
 }

@@ -5,7 +5,8 @@ import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { playPath, recordingsAvailable, resolveRecordingPlayback } from "@/lib/lms/recordings";
 import { getSirahStudentAccess } from "@/services/sirah-classroom.service";
 import { classroomClock } from "@/components/indigo/classroom/clock";
-import { ClassroomHeader } from "@/components/indigo/classroom/parts";
+import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
+import { PageOpening } from "@/components/indigo/classroom/parts";
 import { RecordingPlayer } from "@/components/indigo/classroom/recording-player";
 import { TaskLinks } from "@/components/sirah/tasks/task-links";
 import { studentTaskList } from "@/lib/lms/tasks";
@@ -35,9 +36,9 @@ export default async function RecordingPage({ params }: { params: Promise<{ id: 
   const back = { href: "/seerah/classroom/schedule", label: "Live classes" };
 
   return (
-    <div className={s.page}>
-      <ClassroomHeader home="/seerah/classroom" week={null} percent={null} back={back} student={{ active: "live" }} />
-      <main className={s.wrap}>
+    <ShellPage activeId="live" shell={await loadShell(STUDENT_FIRST)}>
+    <div className={s.page} data-stagger>
+      <PageOpening back={back} />
         {decision?.ok ? (
           <section className={s.hero} aria-labelledby="recording-title">
             <p className={s.eyebrow}>Class recording</p>
@@ -68,10 +69,7 @@ export default async function RecordingPage({ params }: { params: Promise<{ id: 
             </div>
           </section>
         )}
-      </main>
-      <footer className={s.foot}>
-        <b>Sīrah · Beyond Chronology</b> · The Global Awakening
-      </footer>
     </div>
+    </ShellPage>
   );
 }

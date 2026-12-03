@@ -2,7 +2,7 @@ import Link from "next/link";
 import { courseProgress, toLessonView } from "@/lib/sirah/classroom";
 import type { getClassroomData } from "@/services/sirah-classroom.service";
 import { classroomClock } from "./clock";
-import { ClassroomHeader, Dispatch, MaterialRows, ProgressBar, SectionHead } from "./parts";
+import { Dispatch, MaterialRows, PageOpening, ProgressBar, SectionHead } from "./parts";
 import { NextLiveClass } from "./live-sessions";
 import { Chronicle } from "./chronicle";
 import type { StudentSessionView } from "@/lib/lms/schedule";
@@ -13,8 +13,8 @@ import s from "./classroom.module.css";
 
 type Data = Awaited<ReturnType<typeof getClassroomData>>;
 
-/** The classroom overview, Indigo Geometry. Pure render: the route does the
- * gate and the reads, exactly as app/seerah/classroom/page.tsx does. */
+/** The classroom overview, rendered inside the AppShell. Pure render: the
+ * route does the gate and the reads, exactly as app/seerah/classroom/page.tsx does. */
 export function ClassroomOverview({
   base,
   data,
@@ -67,27 +67,25 @@ export function ClassroomOverview({
     progress.totalWeeks && progress.currentWeek ? Math.min(100, (progress.currentWeek / progress.totalWeeks) * 100) : 0;
 
   return (
-    <div className={s.page}>
-      <ClassroomHeader
-        home={base}
+    <div className={s.page} data-stagger>
+      <PageOpening
+        eyebrow="Sīrah · Beyond Chronology"
+        title="Your classroom"
+        lede="Every session with its notes, materials and recording, and everything your teachers share."
         week={progress.currentWeek ? { current: progress.currentWeek, total: progress.totalWeeks } : null}
         percent={percent}
-        back={{ href: "/dashboard", label: "Dashboard" }}
-        inbox={phase5?.inbox ?? null}
-        student={{ active: "resources" }}
       />
 
-      <main className={s.wrap}>
         {/* Next gathering */}
         <section className={s.hero} aria-labelledby="next-title">
           <p className={s.eyebrow}>{nextLive?.phase === "live" || (!nextLive && next?.status === "live") ? "Happening now" : "Your next gathering"}</p>
           {nextLive ? (
-            <NextLiveClass session={nextLive} now={now} clock={clock} headingLevel={1} headingId="next-title" />
+            <NextLiveClass session={nextLive} now={now} clock={clock} headingLevel={2} headingId="next-title" />
           ) : next ? (
             <Dispatch lesson={next} now={now} clock={clock} label={next.status === "live" ? "Live class" : "Next live class"}>
-              <h1 id="next-title" className={s.dTitle}>
+              <h2 id="next-title" className={s.dTitle}>
                 <Link href={`${base}/${next.id}`}>{next.title}</Link>
-              </h1>
+              </h2>
               <p className={s.when}>
                 <time dateTime={next.scheduledAt.toISOString()}>{clock.longDate.format(next.scheduledAt)}</time>{" "}
                 <span className={s.tz}>your time ({clock.zoneName})</span>
@@ -96,9 +94,9 @@ export function ClassroomOverview({
             </Dispatch>
           ) : (
             <div className={s.empty}>
-              <h1 id="next-title">
+              <h2 id="next-title">
                 No upcoming live session is scheduled
-              </h1>
+              </h2>
               <p>When the team publishes it, its date, joining link and materials appear here.</p>
             </div>
           )}
@@ -236,11 +234,6 @@ export function ClassroomOverview({
             </ul>
           </section>
         ) : null}
-      </main>
-
-      <footer className={s.foot}>
-        <b>Sīrah · Beyond Chronology</b> · The Global Awakening
-      </footer>
     </div>
   );
 }

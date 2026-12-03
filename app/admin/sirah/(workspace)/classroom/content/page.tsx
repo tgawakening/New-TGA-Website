@@ -186,7 +186,7 @@ export default async function LmsContentAdminPage({
   return (
     <section data-theme="sirah-classroom" className={themed}>
       {/* Opens the in-app file viewer for links marked data-file-preview. */}
-      <FilePreviewHost />
+      <FilePreviewHost island />
       <header className={styles.intro}>
         <div>
           <h2 className={styles.title}>Resources and announcements</h2>

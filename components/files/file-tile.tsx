@@ -52,7 +52,8 @@ export type FileTileProps = {
   sizeBytes?: number | null;
   /** Extra context, e.g. the session it belongs to. */
   detail?: string | null;
-  /** Use the dark palette (the classroom pages are dark). */
+  /** Outside the app shell only: render as a self-contained token island in
+   * this palette. Omitted, the tile uses the app's own tokens and theme. */
   dark?: boolean;
   className?: string;
   /** Start with the viewer open (deep links and the design preview). */
@@ -61,7 +62,7 @@ export type FileTileProps = {
   overlay?: (page: number) => React.ReactNode;
 };
 
-export function FileTile({ id, title, filename, contentType, sizeBytes, detail, dark = false, className, defaultOpen = false, overlay }: FileTileProps) {
+export function FileTile({ id, title, filename, contentType, sizeBytes, detail, dark, className, defaultOpen = false, overlay }: FileTileProps) {
   const source = usePreviewSource();
   const [open, setOpen] = React.useState(defaultOpen);
   const [thumb, setThumb] = React.useState<"loading" | "ok" | "none">("loading");
@@ -79,8 +80,8 @@ export function FileTile({ id, title, filename, contentType, sizeBytes, detail, 
   const meta = [typeLabel(contentType, filename), sizeLabel(sizeBytes), detail].filter(Boolean).join(" · ");
 
   return (
-    <UiScope island dark={dark}>
-      <div data-ui="island" className={cn(dark && "dark", className)}>
+    <UiScope island={dark !== undefined} dark={Boolean(dark)}>
+      <div data-ui={dark !== undefined ? "island" : undefined} className={cn(dark && "dark", className)}>
         <button
           type="button"
           aria-haspopup="dialog"
