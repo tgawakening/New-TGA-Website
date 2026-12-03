@@ -24,6 +24,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { FileViewer } from "@/components/files/file-viewer-sheet";
 import { TaskInstructions } from "./task-instructions";
+import { TaskResourceChips } from "./task-resources";
+import { RESOURCE_SOURCE, type PreviewSource } from "@/components/files/preview-source";
+import type { StudentResource } from "@/lib/lms/content";
 import { EmptyState } from "@/components/app/empty-state";
 import { AnnotationLayer, type AnnotationColor, type AnnotationTool, type NewAnnotation } from "./annotation-layer";
 import { RubricControl } from "./rubric-control";
@@ -56,6 +59,8 @@ export type WorkspaceData = {
   basePath: string;
   queueHref: string;
   task: { id: string; title: string; body: string; type: string | null; dueAt: string | null; session: { id: string; title: string; startsAt: string } | null };
+  /** Resources attached to the task that this reviewer may open (filtered on the server). */
+  resources?: StudentResource[];
   roster: RosterEntry[];
   counts: { total: number; unreviewed: number; ready: number };
   filter: "all" | "unreviewed";
@@ -74,7 +79,7 @@ const STATUS_TONE: Record<SubmissionStatus, "neutral" | "brand" | "success" | "w
   RELEASED: "outline",
 };
 
-export function ReviewWorkspace({ data, actions, onNavigate }: { data: WorkspaceData; actions: ReviewActions; onNavigate: (href: string) => void }) {
+export function ReviewWorkspace({ data, actions, onNavigate, resourceSource = RESOURCE_SOURCE }: { data: WorkspaceData; actions: ReviewActions; onNavigate: (href: string) => void; resourceSource?: PreviewSource }) {
   const [current, setCurrent] = React.useState(data.current);
   const [roster, setRoster] = React.useState(data.roster);
   const [fileId, setFileId] = React.useState(data.current?.files[0]?.id ?? null);
@@ -173,6 +178,11 @@ export function ReviewWorkspace({ data, actions, onNavigate }: { data: Workspace
                 · {data.counts.total} handed in, {data.counts.unreviewed} to review
               </span>
             </p>
+            {data.resources && data.resources.length > 0 && (
+              <div className="mt-3">
+                <TaskResourceChips resources={data.resources} source={resourceSource} />
+              </div>
+            )}
           </div>
           <Button onClick={release} disabled={busy || readyIds.length === 0} className="shrink-0">
             <SendIcon aria-hidden="true" /> Return to students{readyIds.length ? ` (${readyIds.length})` : ""}
@@ -338,6 +348,7 @@ export function ReviewWorkspace({ data, actions, onNavigate }: { data: Workspace
               <summary className="cursor-pointer text-sm font-semibold">Task instructions</summary>
               <TaskInstructions body={data.task.body} className="mt-2 text-base" />
             </details>
+
           </section>
 
           {/* Right: decide, score, talk */}

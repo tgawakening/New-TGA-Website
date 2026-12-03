@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { taskTarget, validateTask } from "@/lib/lms/tasks";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { parseTaskType } from "@/lib/classwork/status";
+import { parseTaskResources } from "@/lib/classwork/task-resources";
 import { SIRAH_DEFAULT_TIMEZONE, zonedLocalToUtc } from "@/lib/sirah/classroom";
 
 const base = "/admin/sirah/classroom/tasks";
@@ -35,7 +36,8 @@ export async function createTask(form: FormData) {
     const input = validateTask(value(form, "title"), value(form, "body"));
     const target = await taskTarget(value(form, "target"));
     const createdByUserId = (await getSessionIdentity())?.id ?? "super-admin";
-    id = (await prisma.lmsTask.create({ data: { ...input, ...target, ...taskExtras(form), createdByUserId } })).id;
+    const resourceIds = await parseTaskResources(form);
+    id = (await prisma.lmsTask.create({ data: { ...input, ...target, ...taskExtras(form), resourceIds, createdByUserId } })).id;
   } catch (error) { fail(base, error); }
   done(`${base}/${id}`, "Task created as a draft.");
 }
@@ -44,7 +46,7 @@ export async function updateTask(form: FormData) {
   const id = taskId(form);
   if (!id) fail(base, new Error("Invalid task."));
   const path = `${base}/${id}`;
-  try { await prisma.lmsTask.update({ where: { id }, data: { ...validateTask(value(form, "title"), value(form, "body")), ...taskExtras(form) } }); }
+  try { await prisma.lmsTask.update({ where: { id }, data: { ...validateTask(value(form, "title"), value(form, "body")), ...taskExtras(form), resourceIds: await parseTaskResources(form) } }); }
   catch (error) { fail(path, error); }
   done(path, "Task updated.");
 }

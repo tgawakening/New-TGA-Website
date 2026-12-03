@@ -5,6 +5,8 @@ import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { taskAdminRole } from "@/lib/lms/task-admin-access";
 import { tasksAvailable } from "@/lib/lms/tasks";
 import { TaskEditor } from "@/components/sirah/tasks/task-editor";
+import { TaskResourcePicker } from "@/components/sirah/tasks/task-resource-picker";
+import { pickableResources, taskResourceIds } from "@/lib/classwork/task-resources";
 import { sirahFont } from "@/lib/sirah/font";
 import "@/app/seerah/classroom/tokens.css";
 import { publishTask, updateTask } from "../actions";
@@ -35,7 +37,7 @@ export default async function AdminTaskDetail({ params, searchParams }: { params
       <label className={styles.field}>Title<input className={styles.input} name="title" defaultValue={task.title} required maxLength={191} /></label>
       <label className={styles.field}>Task type<select className={styles.input} name="type" defaultValue={task.type ?? ""}><option value="">No type</option><option value="notes">Notes</option><option value="reflection">Reflection</option><option value="worksheet">Worksheet</option><option value="drawing">Drawing</option></select></label>
       <label className={styles.field}>Due (UK time, optional)<input className={styles.input} type="datetime-local" name="dueAt" defaultValue={task.dueAt ? ukLocal(task.dueAt) : ""} /></label>
-      <TaskEditor initial={task.body} /><button className={styles.primary}>Save changes</button>
+      <TaskEditor initial={task.body} /><TaskResourcePicker resources={await pickableResources()} selected={taskResourceIds(task.resourceIds)} /><button className={styles.primary}>Save changes</button>
     </form><form action={publishTask}><input type="hidden" name="id" value={task.id} /><input type="hidden" name="publish" value={task.publishedAt ? "0" : "1"} /><button className={styles.secondary}>{task.publishedAt ? "Unpublish task" : "Publish task"}</button></form></section>
     <section className={styles.card}><h3 className={styles.cardTitle}>Submissions ({task.submissions.length})</h3>
       {task.submissions.length ? <ul className={styles.rows}>{task.submissions.map(submission => <li key={submission.id} className={styles.row}><div>

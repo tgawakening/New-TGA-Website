@@ -13,6 +13,7 @@ import { StatusChip } from "@/components/app/status-chip";
 import { FileTile } from "@/components/files/file-tile";
 import { PreviewSourceProvider, SUBMISSION_SOURCE, type PreviewSource } from "@/components/files/preview-source";
 import { TaskInstructions } from "./task-instructions";
+import { TaskResources } from "./task-resources";
 import { DirectUpload } from "@/components/sirah/uploads/direct-upload";
 import { AnnotationLayer } from "./annotation-layer";
 import { CommentThread } from "./comment-thread";
@@ -57,24 +58,7 @@ export function TaskPanel({ data, actions, fileSource = SUBMISSION_SOURCE, uploa
         </div>
         <h2 className="text-2xl leading-tight font-semibold text-balance">{task.title}</h2>
         <TaskInstructions body={task.body} className="text-lg leading-relaxed" />
-        {task.resources.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <h3 className="text-sm font-semibold text-muted-foreground">You will need</h3>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {task.resources.map((r) => (
-                <li key={r.id}>
-                  {r.kind === "FILE" || r.fileHref ? (
-                    <FileTile id={r.id} title={r.title} filename={r.fileName} contentType={r.contentType} sizeBytes={r.sizeBytes} />
-                  ) : (
-                    <a href={r.href} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center rounded-lg border border-border bg-card px-4 font-semibold text-primary hover:underline">
-                      {r.title}
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <TaskResources resources={task.resources} />
       </Card>
 
       {released && submission && (
