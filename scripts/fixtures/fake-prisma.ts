@@ -25,6 +25,7 @@ const relationTable: Record<string, string> = {
   order: "sirahOrder",
   registration: "registration",
   zoomHost: "zoomHost",
+  conversation: "conversation",
 };
 /** One-to-many relations a filter may use with some / none / every:
  * field -> [child table, foreign key on the child]. */

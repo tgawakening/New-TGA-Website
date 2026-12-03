@@ -150,3 +150,10 @@ export function queueFixture(now: Date): QueueData {
     ],
   };
 }
+
+/** The session page's Discussion tab: the class's Majlis group, open. */
+export function classDiscussionFixture(now: Date): import("./class-group").ClassDiscussion {
+  const { detail } = spaceFixture(now, "barakah");
+  const pick = detail.messages.filter((m) => m.state === "ok").slice(-3);
+  return { state: "open", id: "cohort-group", title: "Sīrah 2026 class discussion", description: "Talk about this week's class, ask questions and share notes.", joined: true, memberCount: 41, unread: 2, recent: pick };
+}

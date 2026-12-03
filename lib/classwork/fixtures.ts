@@ -55,6 +55,7 @@ export function sessionFixture(now: Date, kind: "upcoming" | "past"): SessionPag
   const summary = kind === "upcoming" ? live.next! : { ...live.past[0].classes[0], recording: { kind: "bunny" as const, key: "external:r7", embed: "#", thumbnail: `${SAMPLE}/photo.png`, watched: false } };
   return {
     summary,
+    cohortId: "Sīrah 2026",
     icsHref: "#",
     resources: [
       { id: "notes", title: "Reading notes: the Year of Sorrow", kind: "FILE", href: "#", fileHref: null, fileName: "reading-notes.pdf", sessionId: summary.id, sessionTitle: summary.title, publishedAt: now, contentType: "application/pdf", sizeBytes: 1_240_000 },
@@ -107,6 +108,16 @@ export function submissionFixture(now: Date, state: "submitted" | "revise" | "re
   };
 }
 
+/** Resources attached to the sample task: two files (the shared viewer's samples) and a link. */
+export function taskResourcesFixture(now: Date): StudentTaskData["task"]["resources"] {
+  const base = { fileHref: null, sessionId: "s7", sessionTitle: "The boycott of Banū Hāshim", publishedAt: now };
+  return [
+    { ...base, id: "notes", title: "Reading notes: the boycott years", kind: "FILE", href: "#", fileName: "reading-notes.pdf", contentType: "application/pdf", sizeBytes: 1_240_000 },
+    { ...base, id: "photo", title: "Map of Makkah and the valley", kind: "FILE", href: "#", fileName: "map-photo.png", contentType: "image/png", sizeBytes: 674_000 },
+    { ...base, id: "link", title: "Timeline: the Makkan years", kind: "LINK", href: "https://example.org/timeline", fileName: null, contentType: null, sizeBytes: null },
+  ];
+}
+
 export function studentTaskFixture(now: Date, state: "not_started" | "submitted" | "revise" | "reviewed"): StudentTaskData {
   const chip = state === "not_started" ? "not_started" : state === "submitted" ? "submitted" : state === "revise" ? "needs_another_try" : "reviewed";
   return {
@@ -117,7 +128,7 @@ export function studentTaskFixture(now: Date, state: "not_started" | "submitted"
       type: "worksheet",
       dueAt: new Date(now.getTime() + 2 * D).toISOString(),
       session: { id: "s7", title: "The boycott of Banū Hāshim" },
-      resources: sessionFixture(now, "past").resources.slice(0, 1),
+      resources: taskResourcesFixture(now),
     },
     chip,
     maySubmit: state === "not_started" || state === "submitted" || state === "revise",

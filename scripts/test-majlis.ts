@@ -256,3 +256,41 @@ test("the Phase 1 staff-student conversations are never Majlis conversations", a
   assert.equal(await access.loadConversation("legacy"), null);
   assert.equal(await access.authorizeConversation(await as("amina"), "legacy"), null);
 });
+
+test("a class's Discussion tab resolves to its cohort's Majlis group, never another cohort's", async () => {
+  const classGroup = await import("../lib/majlis/class-group");
+  const none = await classGroup.classDiscussion(await as("amina"), "A");
+  assert.equal(none.state, "none");
+  assert.equal(none.state === "none" && none.canStart, false, "students cannot start it");
+  const forStaff = await classGroup.classDiscussion(await as("lead"), "A");
+  assert.equal(forStaff.state === "none" && forStaff.canStart, true);
+  assert.equal(forStaff.state === "none" && forStaff.startHref, "/majlis/new-group?cohort=A");
+  const group = await conversations.createGroup(await as("lead"), { title: "Cohort A class discussion", description: "", cohortId: "A" });
+  await conversations.joinGroup(await as("bilal"), group, true);
+  await messages.sendMessage(await as("bilal"), { conversationId: group, body: "Question about week 7" });
+  const open = await classGroup.classDiscussion(await as("amina"), "A");
+  assert.equal(open.state, "open");
+  assert.equal(open.state === "open" && open.id, group);
+  assert.equal(open.state === "open" && open.recent[0].body, "Question about week 7");
+  assert.equal(open.state === "open" && open.joined, false);
+  // Cohort B's student asking for cohort A's group gets nothing.
+  assert.equal((await classGroup.classDiscussion(await as("cara"), "A")).state, "none");
+  identity = people.outsider;
+  assert.equal((await classGroup.classDiscussion(await access.majlisActor(), "A")).state, "closed");
+});
+
+test("the nav unread total follows each member's read marker, skipping muted conversations and members", async () => {
+  const salam = await spaceId("salam");
+  await messages.conversationDetail(await as("amina"), salam, "Salām"); // opens the space: a read marker at 0
+  await messages.sendMessage(await as("bilal"), { conversationId: salam, body: "One" });
+  await messages.sendMessage(await as("cara"), { conversationId: salam, body: "Two" });
+  assert.equal(await messages.unreadTotal(await as("amina")), 2);
+  await profiles.setRestriction(await as("amina"), "cara", "MUTE", true);
+  assert.equal(await messages.unreadTotal(await as("amina")), 1, "a muted member's posts are not counted");
+  await conversations.muteConversation(await as("amina"), salam, 24);
+  assert.equal(await messages.unreadTotal(await as("amina")), 0, "a muted conversation is not counted");
+  await conversations.muteConversation(await as("amina"), salam, null);
+  const last = Number((table("conversation").find((c) => c.id === salam) as { lastSequence: number }).lastSequence);
+  await messages.markRead(await as("amina"), salam, last);
+  assert.equal(await messages.unreadTotal(await as("amina")), 0);
+});
