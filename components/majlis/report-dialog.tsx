@@ -65,7 +65,7 @@ export function ReportDialog({ open, onOpenChange, author, onSubmit }: { open: b
               ))}
             </fieldset>
             <label className="flex flex-col gap-1.5 text-sm font-semibold">
-              Anything else the moderators should know? <span className="font-normal text-muted-foreground">(optional)</span>
+              <span>Anything else the moderators should know? <span className="font-normal text-muted-foreground">(optional)</span></span>
               <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} rows={3} className="rounded-md border border-input bg-background p-3 text-base font-normal" />
             </label>
             {error && (

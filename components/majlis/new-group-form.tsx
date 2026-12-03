@@ -26,7 +26,7 @@ export function NewGroupForm({ cohorts }: { cohorts: string[] }) {
             <input name="title" required minLength={3} maxLength={80} placeholder="e.g. Clinicians and carers" className="h-11 rounded-md border border-input bg-background px-3 font-normal" />
           </label>
           <label className="flex flex-col gap-1.5 text-base font-semibold">
-            What it is for <span className="font-normal text-muted-foreground">(optional)</span>
+            <span>What it is for <span className="font-normal text-muted-foreground">(optional)</span></span>
             <textarea name="description" maxLength={500} rows={3} className="rounded-md border border-input bg-background p-3 font-normal" />
           </label>
           <label className="flex flex-col gap-1.5 text-base font-semibold">

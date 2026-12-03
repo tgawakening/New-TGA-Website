@@ -103,15 +103,15 @@ export function ProfileForm({ initial, accountName, save }: { initial: ProfileDa
             </div>
           </div>
           <label className="flex flex-col gap-1.5 text-base font-semibold">
-            Where you are <span className="font-normal text-muted-foreground">(optional)</span>
+            <span>Where you are <span className="font-normal text-muted-foreground">(optional)</span></span>
             <input className={input} value={data.location} onChange={(e) => set("location", e.target.value)} maxLength={120} placeholder="e.g. Manchester, UK" />
           </label>
           <label className="flex flex-col gap-1.5 text-base font-semibold">
-            Website <span className="font-normal text-muted-foreground">(optional)</span>
+            <span>Website <span className="font-normal text-muted-foreground">(optional)</span></span>
             <input className={input} type="url" value={data.website} onChange={(e) => set("website", e.target.value)} maxLength={300} placeholder="https://" />
           </label>
           <label className="flex flex-col gap-1.5 text-base font-semibold sm:col-span-2">
-            LinkedIn <span className="font-normal text-muted-foreground">(optional)</span>
+            <span>LinkedIn <span className="font-normal text-muted-foreground">(optional)</span></span>
             <input className={input} type="url" value={data.linkedin} onChange={(e) => set("linkedin", e.target.value)} maxLength={300} placeholder="https://linkedin.com/in/…" />
           </label>
         </div>

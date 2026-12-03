@@ -202,7 +202,7 @@ export function SponsorAdmin({ data, actions, initialSponsor = null, initialStud
                 </ul>
               </fieldset>
               <label className="flex flex-col gap-1.5 text-base font-semibold">
-                Note <span className="font-normal text-muted-foreground">(optional, staff only)</span>
+                <span>Note <span className="font-normal text-muted-foreground">(optional, staff only)</span></span>
                 <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="e.g. Full fees for 2026" className="h-11 rounded-md border border-input bg-background px-3 font-normal" />
               </label>
               <Button type="submit" disabled={pending || !picked.size || !sponsor} className="self-start">

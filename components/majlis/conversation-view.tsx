@@ -242,7 +242,7 @@ export function ConversationView({ initial, api, fileSource, backHref, memberHre
     const newDay = !previous || dayLabel(previous.createdAt, now) !== day;
     if (newDay) {
       rows.push(
-        <div key={`day-${m.id}`} className="sticky top-2 z-10 my-4 flex justify-center" role="separator" aria-label={day}>
+        <div key={`day-${m.id}`} className="my-4 flex justify-center" role="separator" aria-label={day}>
           <span className="rounded-full border border-border bg-background/95 px-3 py-1 text-xs font-semibold text-muted-foreground shadow-card backdrop-blur">{day}</span>
         </div>,
       );

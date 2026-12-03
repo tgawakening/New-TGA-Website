@@ -91,7 +91,7 @@ export function MemberDirectory({ members, fields, interests, total, query, base
                 key={i}
                 href={href({ interest: on ? null : i })}
                 aria-pressed={on}
-                className={cn("inline-flex h-10 items-center rounded-full border px-3 text-sm font-semibold transition-colors duration-150", on ? "border-primary bg-brand-soft text-accent-foreground" : "border-border bg-card text-muted-foreground hover:bg-accent")}
+                className={cn("inline-flex h-10 items-center rounded-full border px-3 text-sm font-semibold capitalize transition-colors duration-150", on ? "border-primary bg-brand-soft text-accent-foreground" : "border-border bg-card text-muted-foreground hover:bg-accent")}
               >
                 {i}
               </Link>

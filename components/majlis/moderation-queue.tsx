@@ -131,6 +131,7 @@ export function ModerationQueue({ data, actions, now, conversationBase }: { data
                   </p>
                 )}
 
+                {(r.author.sanction || r.author.priorActions > 0) && (
                 <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   {r.author.sanction ? (
                     <>
@@ -158,6 +159,7 @@ export function ModerationQueue({ data, actions, now, conversationBase }: { data
                     </span>
                   )}
                 </div>
+                )}
 
                 {r.status === "OPEN" && (
                   <div className="flex flex-wrap gap-2 border-t border-border pt-4">
@@ -217,7 +219,7 @@ export function ModerationQueue({ data, actions, now, conversationBase }: { data
                 </label>
               )}
               <label className="flex flex-col gap-1.5 text-base font-semibold">
-                Note for the audit log <span className="font-normal text-muted-foreground">(optional)</span>
+                <span>Note for the audit log <span className="font-normal text-muted-foreground">(optional)</span></span>
                 <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} className="rounded-md border border-input bg-background p-3 font-normal" />
               </label>
               <div className="flex justify-end gap-2">
