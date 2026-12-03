@@ -9,12 +9,13 @@ import { TodaySkeleton } from "@/components/app/today/today-skeleton";
 import { StudentTodayView } from "@/components/app/today/student-today";
 import { TeacherTodayView } from "@/components/app/today/teacher-today";
 import { OpsTodayView } from "@/components/app/today/ops-today";
-import { FamilyTodayView } from "@/components/app/today/family-today";
+import { SponsorDashboard } from "@/components/sponsor/sponsor-dashboard";
 import { pickView, resolveTodayViewer, type TodayViewer } from "@/lib/today/viewer";
 import { loadStudentToday } from "@/lib/today/student";
 import { loadTeacherToday } from "@/lib/today/teacher";
 import { loadOpsToday } from "@/lib/today/ops";
-import { loadFamilyToday } from "@/lib/today/guardian";
+import { currentSponsor } from "@/lib/sponsor/policy";
+import { sponsoredStudents } from "@/lib/sponsor/dashboard";
 import type { AppView } from "@/lib/app/nav";
 
 export const dynamic = "force-dynamic";
@@ -52,8 +53,12 @@ async function TodayContent({ view, viewer }: { view: AppView; viewer: TodayView
       return <StudentTodayView date={date} data={await loadStudentToday(viewer.userId, viewer.firstName, clock, now)} />;
     case "teacher":
       return <TeacherTodayView date={date} data={await loadTeacherToday({ email: viewer.email }, viewer.firstName, clock, now)} />;
-    case "family":
-      return <FamilyTodayView date={date} data={await loadFamilyToday(viewer.firstName, clock, now)} />;
+    case "sponsor": {
+      // The Sponsor view: the same read-only dashboard as /sponsor, after the sponsor check.
+      const sponsor = await currentSponsor();
+      if (!sponsor) return null;
+      return <SponsorDashboard firstName={viewer.firstName} students={await sponsoredStudents(sponsor.userId, now)} basePath="/sponsor" />;
+    }
     default:
       if (!viewer.staffRole) return null;
       return <OpsTodayView date={date} data={await loadOpsToday(viewer.staffRole, viewer.firstName, clock, now)} />;

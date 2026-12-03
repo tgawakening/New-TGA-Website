@@ -1,12 +1,10 @@
 import type { ClassroomClock } from "@/components/indigo/classroom/clock";
-import type { ClassItem, FamilyToday, OpsToday, StudentToday, TeacherToday } from "./types";
+import type { ClassItem, OpsToday, StudentToday, TeacherToday } from "./types";
 
-/* SAMPLE DATA, for two uses only:
- *  1. The design preview (/today/preview), which is not served in production
- *     except to the Super Admin, and always carries a "Sample data" banner.
- *  2. The Family view's placeholder source (lib/today/guardian.ts) until
- *     guardian links are modelled.
- * Nothing here is ever mixed into a real role's data. Names are fictional. */
+/* SAMPLE DATA for the design preview (/preview/today) only, which is not
+ * served in production except to the Super Admin and always carries a
+ * "Sample data" banner. Nothing here is ever mixed into a real role's data.
+ * Names are fictional. */
 
 const MIN = 60 * 1000;
 
@@ -71,32 +69,5 @@ export function opsFixture(now: Date, clock: ClassroomClock, roleLabel = "Super 
         ],
     unreadMessages: lead ? null : 2,
     canSeeStudents: !lead,
-  };
-}
-
-export function familyFixture(now: Date, clock: ClassroomClock): Omit<FamilyToday, "firstName"> {
-  return {
-    placeholder: true,
-    children: [
-      {
-        id: "k1",
-        name: "Yusuf",
-        course: "Sīrah | Beyond Chronology",
-        nextClass: cls("k1c", "The Year of Sorrow and the journey to Ṭāʾif", new Date(now.getTime() + 26 * 60 * MIN), clock, "upcoming"),
-        tasks: [
-          { id: "k1t1", title: "Reflection: what did patience look like in Makkah?", status: "not_started", href: "#" },
-          { id: "k1t2", title: "Map the hijrah to Abyssinia", status: "submitted", href: "#" },
-        ],
-        feedback: [{ id: "f1", from: "Ustadh Kareem", excerpt: "A thoughtful answer, Yusuf. Look again at how the Companions supported one another.", when: "Yesterday" }],
-      },
-      {
-        id: "k2",
-        name: "Safiyyah",
-        course: "Sīrah | Beyond Chronology",
-        nextClass: null,
-        tasks: [],
-        feedback: [],
-      },
-    ],
   };
 }

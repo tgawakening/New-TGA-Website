@@ -16,7 +16,7 @@ import { useActiveView } from "./view-context";
 const HINT: Record<AppView, string> = {
   student: "Your own classroom",
   teacher: "Your classes and students",
-  family: "Preview with sample data",
+  sponsor: "The students you sponsor",
   super_admin: "Everything, with full controls",
   manager: "Students, payments and classes",
   community_lead: "Classes and the community",

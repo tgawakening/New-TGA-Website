@@ -87,19 +87,3 @@ export type OpsToday = {
   unreadMessages: number | null;
   canSeeStudents: boolean;
 };
-
-export type FamilyChild = {
-  id: string;
-  name: string;
-  course: string;
-  nextClass: ClassItem | null;
-  tasks: TaskItem[];
-  feedback: { id: string; from: string; excerpt: string; when: string }[];
-};
-
-export type FamilyToday = {
-  firstName: string;
-  /** True while guardian links are not modelled: the data is sample data. */
-  placeholder: boolean;
-  children: FamilyChild[];
-};

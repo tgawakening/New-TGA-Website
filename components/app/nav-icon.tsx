@@ -1,5 +1,8 @@
 import {
+  ContactRoundIcon,
+  HandCoinsIcon,
   HeartHandshakeIcon,
+  ShieldCheckIcon,
   BellIcon,
   BookOpenIcon,
   CalendarClockIcon,
@@ -35,7 +38,10 @@ const ICONS: Record<NavIconKey, React.ComponentType<LucideProps>> = {
   payments: CreditCardIcon,
   resources: FolderOpenIcon,
   access: KeyRoundIcon,
-  family: HeartHandshakeIcon,
+  sponsor: HeartHandshakeIcon,
+  members: ContactRoundIcon,
+  moderation: ShieldCheckIcon,
+  sponsors: HandCoinsIcon,
 };
 
 /** Decorative: every nav entry also carries a visible text label. */

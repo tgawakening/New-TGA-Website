@@ -6,7 +6,7 @@
  * are not shown doors they cannot open. It is a convenience only: every
  * destination still runs its own access check on the server. */
 
-export type AppView = "student" | "teacher" | "family" | "super_admin" | "manager" | "community_lead";
+export type AppView = "student" | "teacher" | "sponsor" | "super_admin" | "manager" | "community_lead";
 
 export const STAFF_VIEWS: readonly AppView[] = ["super_admin", "manager", "community_lead"];
 export const isStaffView = (view: AppView) => STAFF_VIEWS.includes(view);
@@ -14,7 +14,7 @@ export const isStaffView = (view: AppView) => STAFF_VIEWS.includes(view);
 export const VIEW_LABELS: Record<AppView, string> = {
   student: "Student",
   teacher: "Teacher",
-  family: "Family",
+  sponsor: "Sponsor",
   super_admin: "Super Admin",
   manager: "Manager",
   community_lead: "Community Lead",
@@ -36,7 +36,10 @@ export type NavIcon =
   | "payments"
   | "resources"
   | "access"
-  | "family";
+  | "sponsor"
+  | "members"
+  | "moderation"
+  | "sponsors";
 
 export type NavItem = {
   id: string;
@@ -59,6 +62,8 @@ export type NavFlags = {
 };
 
 export const todayHref = (view: AppView, defaultView: AppView, base = "/today") => (view === defaultView ? base : `${base}?as=${view}`);
+
+const members: NavItem = { id: "members", label: "Members", subtitle: "Find people by field and interest", href: "/members", icon: "members" };
 
 const majlis = (href: string): NavItem => ({
   id: "majlis",
@@ -85,7 +90,8 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         today,
         { id: "classroom", label: "Classroom", subtitle: "Lessons, notes and resources", href: "/seerah/classroom", icon: "classroom", primary: true },
         { id: "live", label: "Live Classes", subtitle: "Upcoming, live now and recordings", href: "/classes", icon: "live", primary: true },
-        majlis("/seerah/classroom/messages"),
+        majlis("/majlis"),
+        members,
         { id: "notifications", label: "Updates", subtitle: "News from your teachers", href: "/seerah/classroom/notifications", icon: "notifications" },
         { id: "account", label: "My account", subtitle: "Registration and payments", href: "/dashboard", icon: "account" },
       ];
@@ -95,15 +101,17 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         { id: "live", label: "Live Classes", subtitle: "Your sessions, start and schedule", href: "/seerah/classroom/teaching", icon: "live", primary: true },
         { id: "review", label: "Review", subtitle: "Check and return students' work", href: "/review", icon: "review", primary: true },
         { id: "progress", label: "Student progress", short: "Progress", subtitle: "Tasks and submissions", href: "/seerah/classroom/teaching/progress", icon: "progress" },
-        majlis("/seerah/classroom/teaching/messages"),
+        majlis("/majlis"),
+        members,
         ...(flags.earnings
           ? [{ id: "earnings", label: "Earnings", subtitle: "Your share and advances", href: "/seerah/classroom/teaching/revenue", icon: "earnings" as const }]
           : []),
         { id: "account", label: "My account", subtitle: "Profile and sign-in", href: "/dashboard", icon: "account" },
       ];
-    case "family":
+    case "sponsor":
       return [
-        { ...today, label: "Family", subtitle: "Your children's learning", icon: "family" },
+        today,
+        { id: "sponsor", label: "Your students", short: "Students", subtitle: "Progress and returned feedback", href: "/sponsor", icon: "sponsor", primary: true },
         { id: "account", label: "My account", subtitle: "Profile and sign-in", href: "/dashboard", icon: "account", primary: true },
       ];
     default: {
@@ -117,9 +125,11 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         !lead && { id: "students", label: "Students", subtitle: "Records and enrolments", href: "/admin/sirah", icon: "students" },
         !lead && { id: "payments", label: "Payments", subtitle: "Receipts and reviews", href: "/admin/sirah/payments", icon: "payments" },
         { id: "live", label: "Live Classes", subtitle: "Sessions and recordings", href: "/admin/sirah/classroom/live", icon: "live", primary: true },
-        { id: "resources", label: "Resources and notices", short: "Resources", subtitle: "What students can see", href: "/admin/sirah/classroom/content", icon: "resources", primary: lead },
+        { id: "resources", label: "Resources and notices", short: "Resources", subtitle: "What students can see", href: "/admin/sirah/classroom/content", icon: "resources" },
         !lead && { id: "progress", label: "Student progress", subtitle: "Tasks and submissions", href: "/admin/sirah/progress", icon: "progress" },
-        !lead && majlis("/admin/sirah/messages"),
+        majlis("/majlis"),
+        { id: "moderation", label: "Moderation", subtitle: "Reports from the Majlis", href: "/moderation", icon: "moderation" },
+        !lead && { id: "sponsors", label: "Sponsors", subtitle: "Sponsors and their students", href: "/sponsors", icon: "sponsors" },
         view === "super_admin" && { id: "access", label: "Access and roles", subtitle: "Who can do what", href: "/admin/sirah/access", icon: "access" },
       ];
       return items.filter((item): item is NavItem => Boolean(item));

@@ -7,7 +7,7 @@ export async function classworkShell(kind: "student" | "staff") {
   const viewer = await resolveTodayViewer();
   if (!viewer) return null;
   const view: AppView | undefined =
-    kind === "student" ? (viewer.views.includes("student") ? "student" : undefined) : viewer.views.find((v) => v !== "student" && v !== "family");
+    kind === "student" ? (viewer.views.includes("student") ? "student" : undefined) : viewer.views.find((v) => v !== "student" && v !== "sponsor");
   if (!view) return null;
   return { viewer: { name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings }, view, firstName: viewer.firstName, userId: viewer.userId };
 }

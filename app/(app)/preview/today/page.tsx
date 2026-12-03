@@ -8,8 +8,9 @@ import { TodaySkeleton } from "@/components/app/today/today-skeleton";
 import { StudentTodayView } from "@/components/app/today/student-today";
 import { TeacherTodayView } from "@/components/app/today/teacher-today";
 import { OpsTodayView } from "@/components/app/today/ops-today";
-import { FamilyTodayView } from "@/components/app/today/family-today";
-import { familyFixture, opsFixture, studentFixture, teacherFixture } from "@/lib/today/fixtures";
+import { SponsorDashboard } from "@/components/sponsor/sponsor-dashboard";
+import { sponsorStudentsFixture } from "@/lib/sponsor/fixtures";
+import { opsFixture, studentFixture, teacherFixture } from "@/lib/today/fixtures";
 import { VIEW_LABELS, type AppView } from "@/lib/app/nav";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export const metadata: Metadata = { title: "Today (design preview) | The Global 
 /* DESIGN PREVIEW with sample data (lib/today/fixtures.ts), for reviewing the
  * Today screens without real accounts. Served in development, and in
  * production only to the Super Admin. Reads no student data.
- *   ?as=student|teacher|family|super_admin|manager|community_lead
+ *   ?as=student|teacher|sponsor|super_admin|manager|community_lead
  *   &state=loading   the skeleton for that view
  *   &state=empty     the designed empty states
  *   &theme=light|dark pin the theme */
@@ -48,9 +49,8 @@ export default async function TodayPreviewPage({ searchParams }: { searchParams:
   } else if (view === "teacher") {
     const data = teacherFixture(now, clock);
     content = <TeacherTodayView date={date} data={empty ? { ...data, classesToday: [], recentSubmissions: 0, unreadMessages: 0 } : data} />;
-  } else if (view === "family") {
-    const data = { ...familyFixture(now, clock), firstName: "Khadijah" };
-    content = <FamilyTodayView date={date} data={empty ? { ...data, children: [] } : data} />;
+  } else if (view === "sponsor") {
+    content = <SponsorDashboard firstName="Khadijah" students={empty ? [] : sponsorStudentsFixture(now)} basePath="/preview/majlis/sponsor" />;
   } else {
     const data = opsFixture(now, clock, VIEW_LABELS[view]);
     content = (

@@ -22,6 +22,7 @@ export function CommentThread({
   onSend,
   onSaveToBank,
   placeholder,
+  readOnly = false,
 }: {
   comments: ReviewComment[];
   audioHref: (commentId: string) => string;
@@ -30,6 +31,8 @@ export function CommentThread({
   onSend: (body: string, isPrivate: boolean) => Promise<boolean>;
   onSaveToBank?: (body: string) => Promise<boolean>;
   placeholder?: string;
+  /** Show the thread without a composer (a sponsor's read-only view). */
+  readOnly?: boolean;
 }) {
   const [body, setBody] = React.useState("");
   const [isPrivate, setPrivate] = React.useState(false);
@@ -97,6 +100,8 @@ export function CommentThread({
       ) : (
         <p className="rounded-lg bg-muted px-3 py-4 text-center text-sm text-muted-foreground">{staff ? "No comments yet. Start with a kind word." : "No messages yet."}</p>
       )}
+      {!readOnly && (
+      <>
 
       {staff && bank.length > 0 && (
         <div>
@@ -154,6 +159,8 @@ export function CommentThread({
           </div>
         </div>
       </form>
+      </>
+      )}
     </div>
   );
 }

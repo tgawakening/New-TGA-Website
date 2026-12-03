@@ -4,6 +4,7 @@ import { getSirahWorkspaceAccess, type SirahWorkspaceRole } from "@/lib/auth/sir
 import { getCurrentAdmin } from "@/lib/auth/admin-session";
 import { hostsForIdentity, lmsSessionsAvailable } from "@/lib/lms/schedule";
 import { teacherEarningsAccess } from "@/services/teacher-earnings.service";
+import { isSponsor } from "@/lib/sponsor/policy";
 import type { AppView } from "@/lib/app/nav";
 
 /* Who is looking at /today, and which views they may switch between.
@@ -11,7 +12,7 @@ import type { AppView } from "@/lib/app/nav";
  *   Super Admin / Manager / Community Lead  -> getSirahWorkspaceAccess()
  *   Teacher -> an ACTIVE ZoomHost with this account's email (hostsForIdentity)
  *   Student -> any other signed-in account (data is gated by the paid + active rule)
- *   Family  -> not modelled yet; the Super Admin may open it as a labelled preview.
+ *   Sponsor -> an active SPONSOR RoleGrant (lib/sponsor/policy)
  * The `as` query parameter only ever selects from this server-built list. */
 
 const STAFF_VIEW: Record<SirahWorkspaceRole, AppView> = {
@@ -44,8 +45,8 @@ export async function resolveTodayViewer(): Promise<TodayViewer | null> {
   if (identity && (await lmsSessionsAvailable())) teacher = (await hostsForIdentity(identity)).length > 0;
   if (teacher) views.push("teacher");
 
+  if (identity && (await isSponsor(identity.id))) views.push("sponsor");
   if (identity && identity.role === "STUDENT") views.push("student");
-  if (access?.role === "SUPER_ADMIN") views.push("family");
   // A signed-in account with no other view still gets a home (the student
   // view explains that the classroom opens once enrolment is confirmed).
   if (!views.length && identity) views.push("student");

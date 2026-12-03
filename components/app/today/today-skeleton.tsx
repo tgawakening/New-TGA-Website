@@ -162,7 +162,7 @@ function OpsSkeleton() {
   );
 }
 
-function FamilySkeleton() {
+function SponsorTodaySkeleton() {
   return (
     <div className="flex flex-col gap-5">
       {[0, 1].map((i) => (
@@ -191,12 +191,12 @@ function FamilySkeleton() {
 
 export function TodaySkeleton({ view }: { view: AppView }) {
   return (
-    <div aria-busy="true" className={view === "student" || view === "family" ? "text-lg" : undefined}>
+    <div aria-busy="true" className={view === "student" || view === "sponsor" ? "text-lg" : undefined}>
       <span className="sr-only" role="status">
         Loading your day…
       </span>
       <HeaderSkeleton />
-      {view === "student" ? <StudentSkeleton /> : view === "teacher" ? <TeacherSkeleton /> : view === "family" ? <FamilySkeleton /> : <OpsSkeleton />}
+      {view === "student" ? <StudentSkeleton /> : view === "teacher" ? <TeacherSkeleton /> : view === "sponsor" ? <SponsorTodaySkeleton /> : <OpsSkeleton />}
     </div>
   );
 }

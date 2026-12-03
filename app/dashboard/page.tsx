@@ -15,6 +15,7 @@ import { studentExternalRecordings } from "@/lib/lms/external-recordings";
 import { unreadCount } from "@/lib/lms/notifications";
 import { INBOX_PATH } from "@/lib/lms/student-phase5";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
+import { sponsorsOf } from "@/lib/sponsor/policy";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import {
   processDueManualSubscriptions,
@@ -126,6 +127,7 @@ export default async function DashboardPage() {
       resourceCount={content?.allowed ? content.resources.length : null}
       serverNow={now.toISOString()}
       inbox={inbox}
+      sponsors={await sponsorsOf(refreshedUser.id)}
       user={{
         id: refreshedUser.id,
         currentSirahOnly:

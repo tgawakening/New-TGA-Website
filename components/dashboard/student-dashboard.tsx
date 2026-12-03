@@ -46,6 +46,8 @@ type DashboardProps = {
   serverNow: string;
   /** The classroom inbox for the top bar's bell (null: not enrolled in a cohort). */
   inbox?: { href: string; unread: number } | null;
+  /** Names of the student's active sponsors (they can see this student's progress). */
+  sponsors?: string[];
   user: {
     id: string;
     currentSirahOnly?: boolean;
@@ -117,7 +119,7 @@ function formatMoney(amount: number, currency: string) {
   }
 }
 
-export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, serverNow, inbox = null }: DashboardProps) {
+export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, serverNow, inbox = null, sponsors = [] }: DashboardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -850,6 +852,14 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
             {heading.title}
           </h1>
           <p className={s.lede}>{heading.lede}</p>
+          {sponsors.length ? (
+            <p className={s.lede} role="note">
+              {sponsors.length === 1 ? `Your sponsor, ${sponsors[0]}, can` : `Your sponsors (${sponsors.join(", ")}) can`} see your progress and the work you hand in, and the feedback your teacher returns to you.
+            </p>
+          ) : null}
+          <p className={s.lede}>
+            <Link href="/account/profile">Your Majlis profile</Link> · <Link href="/members">Members</Link>
+          </p>
           {notices}
         </header>
 
