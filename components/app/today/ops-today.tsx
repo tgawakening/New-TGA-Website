@@ -74,7 +74,7 @@ export function OpsTodayView({ data, date }: { data: OpsToday; date: string }) {
               <span className="flex flex-col">
                 <span className="text-base font-semibold">The Majlis</span>
                 <span className="text-sm text-muted-foreground">
-                  {data.unreadMessages ? `${data.unreadMessages} unread ${data.unreadMessages === 1 ? "message" : "messages"}` : "You are all caught up"}
+                  {data.unreadMessages ? `${data.unreadMessages} unread ${data.unreadMessages === 1 ? "message" : "messages"}` : "No unread messages"}
                 </span>
               </span>
             </Link>

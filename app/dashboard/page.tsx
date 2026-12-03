@@ -17,6 +17,7 @@ import { unreadCount } from "@/lib/lms/notifications";
 import { INBOX_PATH } from "@/lib/lms/student-phase5";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { sponsorsOf } from "@/lib/sponsor/policy";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import {
   processDueManualSubscriptions,
@@ -120,9 +121,11 @@ export default async function DashboardPage() {
     contentAvailable
       ? { href: INBOX_PATH, unread: await unreadCount(refreshedUser.id) }
       : null;
+  const shell = await loadShell(STUDENT_FIRST);
   return (
-    <ShellPage activeId="account" shell={await loadShell(STUDENT_FIRST)}>
+    <ShellPage activeId="account" shell={shell}>
     <StudentDashboard
+      community={!shell || (featureOpen("majlis", shell.viewer.views) && featureOpen("members", shell.viewer.views))}
       nextLiveClass={nextLiveClass}
       latestRecording={latestRecording}
       recentRecordings={recentRecordings}

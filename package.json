@@ -40,6 +40,7 @@
     "test:messaging": "node --conditions=react-server --import tsx --test scripts/test-messaging-policy.ts scripts/test-messaging-upload.ts",
     "test:messaging-integration": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-messaging-integration.ts",
     "test:external-origin": "node --import tsx --test scripts/test-external-origin.ts",
+    "test:launch-flags": "node --import tsx --test scripts/test-launch-flags.ts",
     "email:sender:check": "node --import tsx scripts/check-email-sender.ts",
     "test:lms-zoom": "node --conditions=react-server --import tsx --test scripts/test-lms-zoom.ts",
     "test:lms-sessions": "node --conditions=react-server --import tsx --test scripts/test-lms-sessions.ts",

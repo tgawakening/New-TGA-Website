@@ -32,7 +32,7 @@ export default async function TaskPage({ params }: { params: Promise<{ taskId: s
 async function Content({ userId, name, taskId }: { userId: string; name: string; taskId: string }) {
   const data = await studentTask(userId, name, taskId);
   if (!data) notFound();
-  const back = data.task.session ? { href: `/classes/${encodeURIComponent(data.task.session.id)}`, label: data.task.session.title } : { href: "/classes?view=recordings", label: "Live Classes" };
+  const back = data.task.session ? { href: `/classes/${encodeURIComponent(data.task.session.id)}`, label: data.task.session.title } : { href: "/classes?view=recordings", label: "All classes" };
   return (
     <div className="flex flex-col gap-4">
       <Link href={back.href} className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-sm text-sm font-semibold text-primary hover:underline">

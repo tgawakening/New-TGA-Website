@@ -46,6 +46,8 @@ type DashboardProps = {
   inbox?: { href: string; unread: number } | null;
   /** Names of the student's active sponsors (they can see this student's progress). */
   sponsors?: string[];
+  /** Majlis profile and Members links (off while they are Coming soon for this viewer). */
+  community?: boolean;
   user: {
     id: string;
     currentSirahOnly?: boolean;
@@ -117,7 +119,7 @@ function formatMoney(amount: number, currency: string) {
   }
 }
 
-export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, serverNow, inbox = null, sponsors = [] }: DashboardProps) {
+export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, serverNow, inbox = null, sponsors = [], community = true }: DashboardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -734,8 +736,8 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
           <h2 id="next-class-title" className={s.nextTitle}>{latestRecording.title}</h2>
         ) : (
           <>
-            <h2 id="next-class-title" className={s.nextTitle}>You’re all caught up</h2>
-            <p className={s.muted}>{classroomOpen ? "Your next class will appear here." : lockedHint}</p>
+            <h2 id="next-class-title" className={s.nextTitle}>No class is scheduled right now</h2>
+            <p className={s.muted}>{classroomOpen ? "Your next class will appear here as soon as it is booked, with a link to join." : lockedHint}</p>
           </>
         )}
       </div>
@@ -843,8 +845,8 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
             </p>
           ) : null}
           <p className={s.links}>
-            <Link href="/account/profile">Your Majlis profile</Link>
-            <Link href="/members">Members</Link>
+            {community ? <Link href="/account/profile">Your Majlis profile</Link> : null}
+            {community ? <Link href="/members">Members</Link> : null}
             {inbox ? <Link href={inbox.href}>Updates{inbox.unread ? ` (${inbox.unread > 99 ? "99+" : inbox.unread} unread)` : ""}</Link> : null}
             {user.showTeachingLink ? <Link href="/seerah/classroom/teaching">My sessions</Link> : null}
             {user.showAdminLink ? <Link href="/admin">Admin Panel</Link> : null}

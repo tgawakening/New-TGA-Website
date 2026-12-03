@@ -148,7 +148,7 @@ export function ConversationList({ lists, activeId, basePath, now, membersHref, 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
         {nothing ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground" role="status">
-            {filter === "unread" && !q ? "You’re all caught up." : "No conversations match."}
+            {filter === "unread" && !q ? "No unread conversations." : "No conversations match."}
           </p>
         ) : (
           <>

@@ -68,7 +68,7 @@ export function ReviewQueue({ data, staff, filters, now, basePath = "/review", r
             </span>
           </span>
           <span className={cn("text-4xl font-semibold tracking-tight", urgent(data.totals.oldestUnreviewedAt, now) && "text-warning")}>{waitingFor(data.totals.oldestUnreviewedAt, now)}</span>
-          <span className="text-sm text-muted-foreground">{data.totals.oldestUnreviewedAt ? "Since the oldest unreviewed hand-in" : "All caught up"}</span>
+          <span className="text-sm text-muted-foreground">{data.totals.oldestUnreviewedAt ? "Since the oldest unreviewed hand-in" : "Nothing waiting for review"}</span>
         </div>
       </div>
 
@@ -183,7 +183,7 @@ export function ReviewQueue({ data, staff, filters, now, basePath = "/review", r
           </ul>
         ) : (
           <Card>
-            <EmptyState illustration="tasks" title={filters.cohort || filters.teacher ? "Nothing waiting for this filter." : "All caught up. Nothing is waiting to be reviewed."} action={filters.cohort || filters.teacher ? { label: "Clear filters", href: basePath } : undefined} />
+            <EmptyState illustration="tasks" title={filters.cohort || filters.teacher ? "Nothing waiting for this filter." : "Nothing is waiting to be reviewed. New hand-ins will appear here."} action={filters.cohort || filters.teacher ? { label: "Clear filters", href: basePath } : undefined} />
           </Card>
         )}
       </section>

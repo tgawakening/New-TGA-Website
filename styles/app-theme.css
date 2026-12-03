@@ -19,45 +19,55 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Palette ("Ivory and jade", the launch pass): clean, near-white surfaces with
+ * deep ink type; one jade brand hue (182) for actions and links; gold kept for
+ * "live / join now" and the brand's hairline accents. Colour is an accent on
+ * clean ground, never a wash. Distinctiveness comes from the serif display
+ * face, generous space and a sparing eight-point-star motif.
+ * The hero ("--hero") is a quiet ivory panel in light and a lifted charcoal
+ * panel in dark, edged with a gold rule, not a dark brand-colour block.
+ * Every text pair measures at least 4.5:1 in both themes (audited). */
 :root:has([data-ui="app"]),
 [data-ui="island"] {
   color-scheme: light;
 
-  --background: oklch(0.985 0.006 85);
-  --foreground: oklch(0.24 0.02 220);
-  --card: oklch(0.998 0.003 85);
-  --card-foreground: oklch(0.24 0.02 220);
-  --popover: oklch(0.998 0.003 85);
-  --popover-foreground: oklch(0.24 0.02 220);
+  --background: oklch(0.99 0.003 90);
+  --foreground: oklch(0.22 0.014 255);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.014 255);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.014 255);
 
-  --primary: oklch(0.45 0.09 200);
-  --primary-foreground: oklch(0.985 0.01 200);
-  --secondary: oklch(0.955 0.01 85);
-  --secondary-foreground: oklch(0.28 0.02 220);
-  --muted: oklch(0.955 0.01 85);
-  --muted-foreground: oklch(0.48 0.02 220);
-  --accent: oklch(0.945 0.022 200);
-  --accent-foreground: oklch(0.33 0.07 200);
+  --primary: oklch(0.45 0.085 182);
+  --primary-foreground: oklch(0.99 0.004 182);
+  --secondary: oklch(0.965 0.005 90);
+  --secondary-foreground: oklch(0.26 0.014 255);
+  --muted: oklch(0.965 0.005 90);
+  --muted-foreground: oklch(0.46 0.014 255);
+  --accent: oklch(0.955 0.02 182);
+  --accent-foreground: oklch(0.35 0.07 182);
   --destructive: oklch(0.52 0.19 27);
-  --destructive-foreground: oklch(0.985 0.01 27);
+  --destructive-foreground: oklch(0.99 0.01 27);
 
-  --border: oklch(0.905 0.01 85);
-  --input: oklch(0.87 0.012 85);
-  --ring: oklch(0.52 0.11 200);
+  --border: oklch(0.915 0.006 90);
+  --input: oklch(0.85 0.008 90);
+  --ring: oklch(0.5 0.1 182);
 
   /* TGA additions */
-  --brand: oklch(0.45 0.09 200);
-  --brand-soft: oklch(0.945 0.025 200);
-  --success: oklch(0.48 0.11 155);
-  --success-soft: oklch(0.95 0.035 155);
+  --brand: oklch(0.45 0.085 182);
+  --brand-soft: oklch(0.955 0.022 182);
+  --success: oklch(0.47 0.11 155);
+  --success-soft: oklch(0.955 0.035 155);
   --warning: oklch(0.5 0.11 55);
-  --warning-soft: oklch(0.955 0.04 75);
-  --live: oklch(0.8 0.14 78);
-  --live-foreground: oklch(0.27 0.05 65);
-  --gold: oklch(0.52 0.11 75);
-  --gold-soft: oklch(0.95 0.045 85);
+  --warning-soft: oklch(0.96 0.04 75);
+  --live: oklch(0.82 0.14 80);
+  --live-foreground: oklch(0.26 0.05 65);
+  --gold: oklch(0.52 0.105 75);
+  --gold-soft: oklch(0.96 0.04 85);
+  /* Gold as a line (hairlines, the hero's top rule, ornaments): not for text. */
+  --gold-line: oklch(0.78 0.12 80);
 
-  --sidebar: oklch(0.975 0.008 85);
+  --sidebar: oklch(0.982 0.004 90);
 
   --radius: 0.75rem;
 
@@ -65,58 +75,64 @@
   --font-stack-ui: var(--app-font-ui), "Amiri Marks", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
   --font-stack-display: var(--app-font-display), "Amiri Marks", Georgia, "Times New Roman", serif;
   --font-stack-arabic: var(--app-font-arabic), "Amiri", "Noto Naskh Arabic", "Traditional Arabic", serif;
-  --elevation: 0 1px 2px oklch(0.24 0.02 220 / 0.05), 0 2px 10px -2px oklch(0.24 0.02 220 / 0.06);
-  --elevation-lift: 0 1px 2px oklch(0.24 0.02 220 / 0.06), 0 18px 40px -18px oklch(0.24 0.02 220 / 0.22);
-  /* The hero ground: the brand hue, deep and quiet, in both themes. */
-  --hero: oklch(0.3 0.045 210);
-  --hero-foreground: oklch(0.97 0.008 85);
-  --hero-muted: oklch(0.83 0.02 200);
+  --elevation: 0 1px 2px oklch(0.22 0.014 255 / 0.04), 0 1px 8px -2px oklch(0.22 0.014 255 / 0.05);
+  --elevation-lift: 0 1px 2px oklch(0.22 0.014 255 / 0.05), 0 16px 36px -20px oklch(0.22 0.014 255 / 0.18);
+  /* The hero: a quiet ivory feature panel. Text on it uses the ink tokens. */
+  --hero: oklch(0.972 0.014 88);
+  --hero-foreground: oklch(0.22 0.014 255);
+  --hero-muted: oklch(0.44 0.016 255);
+  /* Hairlines and soft fills on the hero, so modules never assume a dark ground. */
+  --hero-rule: oklch(0.22 0.014 255 / 0.12);
+  --hero-tint: oklch(0.22 0.014 255 / 0.06);
 }
 
 :root.dark:has([data-ui="app"]),
 [data-ui="island"].dark {
   color-scheme: dark;
 
-  --background: oklch(0.19 0.015 220);
-  --foreground: oklch(0.95 0.008 85);
-  --card: oklch(0.225 0.017 220);
-  --card-foreground: oklch(0.95 0.008 85);
-  --popover: oklch(0.24 0.018 220);
-  --popover-foreground: oklch(0.95 0.008 85);
+  --background: oklch(0.175 0.008 255);
+  --foreground: oklch(0.95 0.005 90);
+  --card: oklch(0.21 0.009 255);
+  --card-foreground: oklch(0.95 0.005 90);
+  --popover: oklch(0.23 0.01 255);
+  --popover-foreground: oklch(0.95 0.005 90);
 
-  --primary: oklch(0.74 0.1 195);
-  --primary-foreground: oklch(0.18 0.03 210);
-  --secondary: oklch(0.27 0.016 220);
-  --secondary-foreground: oklch(0.93 0.01 85);
-  --muted: oklch(0.26 0.015 220);
-  --muted-foreground: oklch(0.75 0.015 85);
-  --accent: oklch(0.29 0.03 200);
-  --accent-foreground: oklch(0.93 0.02 195);
+  --primary: oklch(0.78 0.1 178);
+  --primary-foreground: oklch(0.18 0.02 200);
+  --secondary: oklch(0.255 0.01 255);
+  --secondary-foreground: oklch(0.93 0.006 90);
+  --muted: oklch(0.245 0.01 255);
+  --muted-foreground: oklch(0.76 0.01 255);
+  --accent: oklch(0.27 0.025 182);
+  --accent-foreground: oklch(0.92 0.03 178);
   --destructive: oklch(0.7 0.17 25);
   --destructive-foreground: oklch(0.18 0.03 25);
 
-  --border: oklch(0.32 0.018 220);
-  --input: oklch(0.36 0.02 220);
-  --ring: oklch(0.76 0.1 195);
+  --border: oklch(0.3 0.01 255);
+  --input: oklch(0.38 0.012 255);
+  --ring: oklch(0.78 0.1 178);
 
-  --brand: oklch(0.74 0.1 195);
-  --brand-soft: oklch(0.28 0.035 200);
-  --success: oklch(0.76 0.13 155);
-  --success-soft: oklch(0.28 0.04 155);
-  --warning: oklch(0.82 0.12 75);
-  --warning-soft: oklch(0.29 0.04 70);
-  --live: oklch(0.82 0.13 80);
+  --brand: oklch(0.78 0.1 178);
+  --brand-soft: oklch(0.27 0.03 182);
+  --success: oklch(0.78 0.13 155);
+  --success-soft: oklch(0.27 0.04 155);
+  --warning: oklch(0.83 0.12 75);
+  --warning-soft: oklch(0.28 0.04 70);
+  --live: oklch(0.83 0.13 80);
   --live-foreground: oklch(0.22 0.04 65);
-  --gold: oklch(0.82 0.13 80);
-  --gold-soft: oklch(0.29 0.045 75);
+  --gold: oklch(0.83 0.12 80);
+  --gold-soft: oklch(0.28 0.04 75);
+  --gold-line: oklch(0.72 0.11 80);
 
-  --sidebar: oklch(0.205 0.016 220);
+  --sidebar: oklch(0.195 0.009 255);
 
   --elevation: 0 1px 2px oklch(0 0 0 / 0.3), 0 2px 10px -2px oklch(0 0 0 / 0.25);
-  --elevation-lift: 0 1px 2px oklch(0 0 0 / 0.35), 0 22px 48px -20px oklch(0 0 0 / 0.6);
-  --hero: oklch(0.255 0.035 210);
-  --hero-foreground: oklch(0.96 0.008 85);
-  --hero-muted: oklch(0.8 0.02 200);
+  --elevation-lift: 0 1px 2px oklch(0 0 0 / 0.35), 0 22px 48px -20px oklch(0 0 0 / 0.55);
+  --hero: oklch(0.225 0.01 255);
+  --hero-foreground: oklch(0.96 0.005 90);
+  --hero-muted: oklch(0.78 0.01 255);
+  --hero-rule: oklch(1 0 0 / 0.12);
+  --hero-tint: oklch(1 0 0 / 0.07);
 }
 
 @theme inline {
@@ -149,10 +165,13 @@
   --color-live-foreground: var(--live-foreground);
   --color-gold: var(--gold);
   --color-gold-soft: var(--gold-soft);
+  --color-gold-line: var(--gold-line);
   --color-sidebar: var(--sidebar);
   --color-hero: var(--hero);
   --color-hero-foreground: var(--hero-foreground);
   --color-hero-muted: var(--hero-muted);
+  --color-hero-rule: var(--hero-rule);
+  --color-hero-tint: var(--hero-tint);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { ChatLayout } from "@/components/majlis/chat-layout";
 import { ConversationLive } from "@/components/majlis/conversation-live";
 import { MajlisClosed } from "@/components/majlis/majlis-closed";
@@ -22,6 +24,14 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const shell = await appShellFor(MEMBER_VIEWS);
   if (!shell) redirect(`/login?next=/majlis/${encodeURIComponent(id)}`);
+  // Launch gate (lib/app/launch-flags): students see Coming soon; staff and teachers the feature.
+  if (!featureOpen("majlis", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="majlis" forcedView={shell.view}>
+        <ComingSoon feature="majlis" />
+      </AppShell>
+    );
+  }
   const actor = await majlisActor();
   if (!actor || actor.sanctions.banned) {
     return (

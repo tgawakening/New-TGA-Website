@@ -77,15 +77,17 @@ export function SessionCard({
     );
   }
 
-  // The feature variant is the page's opening moment: the deep brand panel
-  // the classroom also opens with, the title in the display serif.
+  // The feature variant is the page's opening moment: the quiet hero panel
+  // (ivory in light, charcoal in dark) with a gold top rule, the title in the
+  // display serif. Colour comes from the one primary action, not the ground.
   return (
     <section
       className={cn(
-        "relative isolate overflow-hidden rounded-[20px] bg-hero p-7 text-hero-foreground shadow-lift sm:p-10 lg:p-12",
-        live && "ring-1 ring-live/60",
+        "relative isolate overflow-hidden rounded-[20px] bg-hero p-7 text-hero-foreground shadow-lift ring-1 ring-hero-rule sm:p-10 lg:p-12",
+        live && "ring-live/60",
       )}
     >
+      <span aria-hidden="true" className={cn("absolute inset-x-0 top-0 h-[3px]", live ? "bg-live" : "bg-gold-line")} />
       <HeroField />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-[0.8125rem] font-semibold tracking-[0.1em] text-hero-muted uppercase">
@@ -101,7 +103,7 @@ export function SessionCard({
             <time dateTime={session.startsAt} className="text-hero-foreground">{session.when}</time> · {session.durationMin} minutes
           </p>
         </div>
-        <div className="flex flex-col gap-5 lg:border-l lg:border-white/12 lg:pl-10">
+        <div className="flex flex-col gap-5 lg:border-l lg:border-hero-rule lg:pl-10">
           {!live && (
             <div className="flex items-baseline gap-3">
               <Countdown startsAt={session.startsAt} notify className="font-display text-5xl font-medium tracking-[-0.02em] tabular-nums" />
@@ -115,7 +117,6 @@ export function SessionCard({
               asChild
               size="lg"
               variant={live || session.joinable ? "live" : "default"}
-              className={cn(!live && !session.joinable && "bg-hero-foreground text-hero shadow-none hover:bg-hero-foreground/90")}
             >
               <Link href={session.href} {...linkProps}>
                 {label}

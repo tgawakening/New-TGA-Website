@@ -130,7 +130,7 @@ export default function AdminNotificationBell({
           <div className="ga-admin-notification-head">
             <div>
               <strong>Notifications</strong>
-              <p>{totalUnread > 0 ? `${totalUnread} new updates` : "All caught up"}</p>
+              <p>{totalUnread > 0 ? `${totalUnread} new updates` : "No new updates"}</p>
               {messageUnread > 0 && <p><a href="/admin/sirah/messages">{messageUnread} unread {messageUnread === 1 ? "message" : "messages"}</a></p>}
             </div>
             <div className="ga-admin-actions">

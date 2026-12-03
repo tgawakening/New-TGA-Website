@@ -72,10 +72,11 @@ export function BottomTabs({ items, activeId }: { items: NavItem[]; activeId: st
                         <span className="flex size-10 items-center justify-center rounded-full bg-muted">
                           <NavIcon name={item.icon} className="size-5 text-muted-foreground" />
                         </span>
-                        <span className="flex flex-col">
+                        <span className="flex min-w-0 flex-1 flex-col">
                           <span className="text-base font-semibold">{item.label}</span>
-                          <span className="text-sm text-muted-foreground">{item.subtitle}</span>
+                          <span className="text-sm text-muted-foreground">{item.soon ? "Coming soon" : item.subtitle}</span>
                         </span>
+                        {item.soon && <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs font-semibold text-muted-foreground">Soon</span>}
                       </Link>
                     </li>
                   ))}

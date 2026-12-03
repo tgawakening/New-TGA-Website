@@ -25,6 +25,6 @@ export function AppProviders({ children }: { children: ReactNode }) {
 
 /** The browser chrome colour for signed-in pages, in both themes. */
 export const appThemeColor = [
-  { media: "(prefers-color-scheme: light)", color: "#f8f6f1" },
-  { media: "(prefers-color-scheme: dark)", color: "#12191e" },
+  { media: "(prefers-color-scheme: light)", color: "#fcfcfa" },
+  { media: "(prefers-color-scheme: dark)", color: "#121418" },
 ];

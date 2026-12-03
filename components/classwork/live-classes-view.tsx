@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { Countdown } from "@/components/app/countdown";
 import { EmptyState } from "@/components/app/empty-state";
 import { LiveBadge } from "@/components/app/session-card";
+import { StarOrnament } from "@/components/app/brand-mark";
 import { StatusChip } from "@/components/app/status-chip";
 import { JoinButton } from "./live-parts";
 
@@ -101,56 +102,64 @@ function UpcomingRow({ item }: { item: ClassSummary }) {
 function Thumbnail({ item }: { item: ClassSummary }) {
   const thumb = item.recording?.kind === "bunny" ? item.recording.thumbnail : null;
   return (
-    <span className="relative block aspect-video w-full overflow-hidden rounded-md bg-primary">
+    <span className="relative isolate block aspect-video w-full overflow-hidden rounded-t-lg bg-hero text-hero-foreground">
       {thumb ? (
         // eslint-disable-next-line @next/next/no-img-element -- Bunny's CDN thumbnail
         <img src={thumb} alt="" className="h-full w-full object-cover" />
       ) : (
-        <span className="absolute inset-0 flex flex-col justify-end bg-[radial-gradient(circle_at_12%_22%,var(--live)_0_4.5%,transparent_5%)] p-3 text-primary-foreground">
-          <span className="text-xs font-semibold tracking-wide uppercase opacity-80">Week {item.week}</span>
-          <span className="line-clamp-2 text-base leading-snug font-semibold">{item.title}</span>
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-2">
+          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-gold-line" />
+          <StarOrnament className="size-14" />
+          <span className="text-sm font-semibold text-hero-muted">Week {item.week}</span>
         </span>
       )}
       {item.recording ? (
-        <span className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/65 px-2 py-0.5 text-xs font-semibold text-white">
+        <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-xs font-semibold text-white">
           <PlayIcon className="size-3 fill-current" aria-hidden="true" /> {item.durationMin} min
         </span>
       ) : null}
-      {item.recording?.watched && (
-        <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-success px-2 py-0.5 text-xs font-semibold text-card">
-          <CheckCircle2Icon className="size-3.5" aria-hidden="true" /> Watched
-        </span>
-      )}
     </span>
   );
 }
 
+/** A past class: one card, one link into the class page. */
 function PastCard({ item }: { item: ClassSummary }) {
+  const task = item.tasks[0];
   return (
-    <li className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 shadow-card">
-      <Link href={sessionHref(item.id, item.recording ? "recording" : "overview")} className="group flex flex-col gap-3 rounded-md">
+    <li className="flex">
+      <Link href={sessionHref(item.id)} className="group flex w-full flex-col overflow-hidden rounded-lg border border-border bg-card shadow-card transition-[border-color,transform,box-shadow] duration-150 ease-out hover:-translate-y-0.5 hover:border-primary hover:shadow-lift">
         <Thumbnail item={item} />
-        <span className="flex flex-col px-1">
-          <span className="font-semibold group-hover:underline">{item.title}</span>
-          <span className="text-sm text-muted-foreground">
-            <time dateTime={item.startsAt}>{item.when}</time>
+        <span className="flex flex-1 flex-col gap-3 p-4">
+          <span className="flex flex-col gap-0.5">
+            <span className="text-base leading-snug font-semibold text-pretty group-hover:underline">{item.title}</span>
+            <span className="text-sm text-muted-foreground">
+              <time dateTime={item.startsAt}>{item.when}</time>
+            </span>
+          </span>
+          <span className="mt-auto flex flex-wrap items-center gap-2">
+            {item.recording ? (
+              item.recording.watched ? (
+                <Badge tone="success">
+                  <CheckCircle2Icon aria-hidden="true" /> Watched
+                </Badge>
+              ) : (
+                <Badge tone="brand">
+                  <PlayIcon aria-hidden="true" /> Recording ready
+                </Badge>
+              )
+            ) : (
+              <Badge tone="outline">No recording yet</Badge>
+            )}
+            {task && <StatusChip status={task.chip} />}
+            {item.resourceCount > 0 && (
+              <Badge tone="neutral">
+                <FolderOpenIcon aria-hidden="true" /> {item.resourceCount}
+                <span className="sr-only">{item.resourceCount === 1 ? " resource" : " resources"}</span>
+              </Badge>
+            )}
           </span>
         </span>
       </Link>
-      <div className="flex flex-wrap items-center gap-2 px-1">
-        {!item.recording && <Badge tone="outline">Recording coming later</Badge>}
-        {item.resourceCount > 0 && (
-          <Badge tone="neutral">
-            <FolderOpenIcon aria-hidden="true" /> {item.resourceCount} {item.resourceCount === 1 ? "resource" : "resources"}
-          </Badge>
-        )}
-      </div>
-      {item.tasks.map((task) => (
-        <Link key={task.id} href={taskHref(task.id)} className="flex min-h-11 items-center justify-between gap-2 rounded-md border border-border px-3 text-sm hover:border-primary">
-          <span className="truncate font-semibold">{task.title}</span>
-          <StatusChip status={task.chip} />
-        </Link>
-      ))}
     </li>
   );
 }
@@ -159,15 +168,15 @@ export function LiveClassesView({ data, segment, basePath = "/classes", track = 
   const segments: { id: LiveSegment; label: string; count?: number }[] = [
     ...(data.live.length ? [{ id: "live" as const, label: "Live now", count: data.live.length }] : []),
     { id: "upcoming", label: "Upcoming" },
-    { id: "recordings", label: "Recordings & past classes" },
+    { id: "recordings", label: "Past classes & recordings" },
   ];
   const active = segment === "live" && !data.live.length ? "upcoming" : segment;
 
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
-        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Live Classes</h1>
-        <p className="text-lg text-muted-foreground">Times are shown in your time zone ({data.zone}).</p>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Your classes</h1>
+        <p className="text-lg text-muted-foreground">Join live sessions, watch recordings and hand in each class&apos;s task. Times are in your time zone ({data.zone}).</p>
       </header>
 
       {!data.allowed ? (
@@ -176,7 +185,7 @@ export function LiveClassesView({ data, segment, basePath = "/classes", track = 
         </Card>
       ) : (
         <>
-          <nav aria-label="Live Classes" className="-mx-1 overflow-x-auto px-1">
+          <nav aria-label="Classes" className="-mx-1 overflow-x-auto px-1">
             <ul className="flex w-max gap-1 rounded-full border border-border bg-muted p-1">
               {segments.map((s) => (
                 <li key={s.id}>

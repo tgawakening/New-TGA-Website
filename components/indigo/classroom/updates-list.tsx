@@ -14,7 +14,7 @@ export function UpdatesList({ items, unread, clock, actions }: { items: Item[]; 
   return (
     <div className={s.page} data-stagger>
       <PageOpening
-        eyebrow={unread ? `${unread} unread` : "You are all caught up"}
+        eyebrow={unread ? `${unread} unread` : "No unread updates"}
         title="Updates"
         titleId="inbox-title"
         lede="New classes, time changes, notices and resources for your cohort appear here, and by email."

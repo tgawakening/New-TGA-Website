@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import type { GatedFeature } from "@/lib/app/launch-flags";
 import { LiveClassesView, type LiveSegment } from "@/components/classwork/live-classes-view";
 import { SessionView, SESSION_TABS, type SessionTab } from "@/components/classwork/session-view";
 import { ReviewQueue } from "@/components/classwork/review-queue";
@@ -19,9 +21,11 @@ export const metadata: Metadata = { title: "Classwork (design preview) | The Glo
  * in-memory actions. Served in development, and in production only to the
  * Super Admin. Reads no student data.
  *   ?screen=classes&view=upcoming|live|recordings[&live=1]
- *   ?screen=session&kind=upcoming|past&tab=overview|task|resources|recording|discussion[&task=...][&group=none]
+ *   ?screen=session&kind=upcoming|past&tab=overview|task|discussion[&task=...][&group=none]
+ *     [&community=1]  (the class discussion row, as staff see it; students see it once the Majlis opens)
  *   &unread=N (the Majlis nav badge)
  *   ?screen=task&state=not_started|submitted|revise|reviewed
+ *   ?screen=soon&feature=majlis|members|sponsor   (the students' Coming-soon state)
  *   ?screen=review[&filter=unreviewed][&rubric=<id>][&role=teacher]   ?screen=queue[&role=teacher]
  *   ?screen=rubrics[&edit=new|<id>]   (the rubric library and editor)
  *   &loading=1 (the skeleton)   &theme=light|dark */
@@ -49,11 +53,14 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
     const state = (["not_started", "submitted", "revise", "reviewed"].includes(p.task ?? "") ? p.task : "not_started") as "not_started";
     body = loading ? <SessionSkeleton /> : (
       <SampleSource>
-        <SessionView data={data} tab={tab} basePath="/preview/classwork" track={false} taskPanel={<PreviewTaskPanel data={studentTaskFixture(now, state)} />}
+        <SessionView data={data} tab={tab} basePath={`/preview/classwork?screen=session&kind=${p.kind === "past" ? "past" : "upcoming"}`} track={false} community={p.community === "1"} taskPanel={<PreviewTaskPanel data={studentTaskFixture(now, state)} />}
           discussion={<ClassDiscussionPanel data={p.group === "none" ? { state: "none", canStart: p.staff === "1", startHref: "/majlis/new-group?cohort=x" } : classDiscussionFixture(now)} majlisBase="/preview/majlis" />}
         />
       </SampleSource>
     );
+  } else if (screen === "soon") {
+    const feature = (["majlis", "members", "sponsor"].includes(p.feature ?? "") ? p.feature : "majlis") as GatedFeature;
+    body = <ComingSoon feature={feature} />;
   } else if (screen === "task") {
     const state = (["not_started", "submitted", "revise", "reviewed"].includes(p.state ?? "") ? p.state : "not_started") as "not_started";
     body = loading ? <SessionSkeleton /> : <PreviewTaskPanel data={studentTaskFixture(now, state)} />;
@@ -88,7 +95,7 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
   }
 
   return (
-    <AppShell viewer={viewer} activeId={staff ? "review" : "live"} base="/preview/classwork" forcedView={staff ? "super_admin" : "student"} majlisUnread={Number(p.unread) || 0}>
+    <AppShell viewer={viewer} activeId={staff ? "review" : screen === "soon" ? (p.feature ?? "majlis") : "live"} base="/preview/classwork" forcedView={staff ? "super_admin" : "student"} majlisUnread={Number(p.unread) || 0}>
       <PreviewThemeSetter theme={theme} />
       <p role="note" className="mb-5 inline-flex rounded-full border border-border bg-muted px-4 py-1.5 text-sm font-semibold text-muted-foreground">
         Design preview · sample data

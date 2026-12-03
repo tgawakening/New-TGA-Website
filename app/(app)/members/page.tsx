@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { MajlisClosed } from "@/components/majlis/majlis-closed";
 import { MemberDirectory } from "@/components/majlis/member-directory";
 import { DirectorySkeleton } from "@/components/majlis/skeletons";
@@ -19,6 +21,14 @@ export const metadata: Metadata = { title: "Members | The Global Awakening" };
 export default async function MembersPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const shell = await appShellFor(MEMBER_VIEWS);
   if (!shell) redirect("/login?next=/members");
+  // Launch gate (lib/app/launch-flags): students see Coming soon; staff and teachers the feature.
+  if (!featureOpen("members", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="members" forcedView={shell.view}>
+        <ComingSoon feature="members" />
+      </AppShell>
+    );
+  }
   const actor = await majlisActor();
   const p = await searchParams;
   const clean = (v?: string) => (v && v.trim() && v.length <= 120 ? v.trim() : null);

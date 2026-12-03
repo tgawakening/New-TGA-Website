@@ -11,7 +11,7 @@ import { classworkShell } from "@/lib/classwork/shell";
 import { liveClasses } from "@/lib/classwork/live-classes";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Live Classes | The Global Awakening" };
+export const metadata: Metadata = { title: "Classes | The Global Awakening" };
 
 /* Live Classes (student). The paid + active rule (studentSchedule) decides
  * everything: without it the page shows the enrolment state and reads nothing. */

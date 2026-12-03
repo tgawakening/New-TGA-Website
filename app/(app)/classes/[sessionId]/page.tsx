@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app/app-shell";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { ViewerTimeZoneSync } from "@/components/viewer-time-zone-sync";
 import { SessionView, SESSION_TABS, type SessionTab } from "@/components/classwork/session-view";
 import { SessionSkeleton } from "@/components/classwork/skeletons";
@@ -33,18 +34,19 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
       <ViewerTimeZoneSync />
       <div className="text-lg">
         <Suspense fallback={<SessionSkeleton />}>
-          <Content userId={shell.userId} name={shell.viewer.name} sessionId={sessionId} tab={tab} />
+          <Content userId={shell.userId} name={shell.viewer.name} sessionId={sessionId} tab={tab} community={featureOpen("majlis", shell.viewer.views)} />
         </Suspense>
       </div>
     </AppShell>
   );
 }
 
-async function Content({ userId, name, sessionId, tab }: { userId: string; name: string; sessionId: string; tab: SessionTab }) {
+async function Content({ userId, name, sessionId, tab, community }: { userId: string; name: string; sessionId: string; tab: SessionTab; community: boolean }) {
   const data = await sessionPage(userId, sessionId, classroomClock(await viewerTimeZone()));
   if (!data) notFound();
   const first = tab === "task" && data.summary.tasks[0] ? await studentTask(userId, name, data.summary.tasks[0].id) : null;
-  // The class's Majlis group, after the Majlis member gate (only on that tab).
-  const discussion = tab === "discussion" ? <ClassDiscussionPanel data={await classDiscussion(await majlisActor(), data.cohortId)} /> : null;
-  return <SessionView data={data} tab={tab} basePath={`/classes/${encodeURIComponent(sessionId)}`} taskPanel={first ? <TaskPanelLive data={first} /> : null} discussion={discussion} />;
+  // The class's Majlis group, after the Majlis member gate (only on that tab,
+  // and only while the Majlis is open to this viewer: lib/app/launch-flags).
+  const discussion = tab === "discussion" && community ? <ClassDiscussionPanel data={await classDiscussion(await majlisActor(), data.cohortId)} /> : null;
+  return <SessionView data={data} tab={tab} basePath={`/classes/${encodeURIComponent(sessionId)}`} taskPanel={first ? <TaskPanelLive data={first} /> : null} discussion={discussion} community={community} />;
 }

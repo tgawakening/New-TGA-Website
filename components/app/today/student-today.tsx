@@ -89,7 +89,7 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
             <TaskCard task={data.todayTask} eyebrow={data.todayTask.status === "not_started" ? "Today's task" : "Your latest task"} />
           ) : (
             <Card className="h-full justify-center">
-              <EmptyState compact illustration="tasks" title="Nothing to hand in today. Enjoy the reading." />
+              <EmptyState compact illustration="tasks" title="No task is due today. Your next task will appear here." />
             </Card>
           )}
         </section>

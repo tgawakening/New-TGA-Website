@@ -27,7 +27,7 @@ export function TeacherTodayView({ data, date }: { data: TeacherToday; date: str
           <StatTile
             label="The Majlis"
             value={data.unreadMessages}
-            hint={data.unreadMessages ? "Unread in your class conversations" : "You are all caught up"}
+            hint={data.unreadMessages ? "Unread in your class conversations" : "No unread messages"}
             href="/seerah/classroom/teaching/messages"
             icon={<MessagesSquareIcon aria-hidden="true" />}
           />

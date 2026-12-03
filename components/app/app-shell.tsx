@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { CommandIcon } from "lucide-react";
 import { navFor, todayHref, VIEW_LABELS, type AppView, type NavItem } from "@/lib/app/nav";
+import { applyLaunchGates, featureOpen } from "@/lib/app/launch-flags";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 import { NavIcon } from "./nav-icon";
@@ -79,13 +80,15 @@ export function AppShell({
     [base, router, setOptimisticView, view, viewer.defaultView],
   );
 
-  const baseNav = navFor(view, viewer.defaultView, { earnings: viewer.earnings }, base);
+  // Launch gates: features not open to this viewer yet are listed apart as "Coming soon".
+  const baseNav = applyLaunchGates(navFor(view, viewer.defaultView, { earnings: viewer.earnings }, base), viewer.views);
   // The Majlis unread badge: polled for members, never in the design preview.
-  const polled = useMajlisUnread(majlisUnread === undefined && !base.startsWith("/preview") && baseNav.some((item) => item.id === "majlis"));
+  const polled = useMajlisUnread(majlisUnread === undefined && !base.startsWith("/preview") && baseNav.some((item) => item.id === "majlis" && !item.soon));
   const unread = majlisUnread ?? polled;
   const counts: Record<string, number | undefined> = { ...badges, majlis: unread || undefined };
   const nav = baseNav.map((item) => (counts[item.id] ? { ...item, badge: counts[item.id] } : item));
   const staff = viewer.views.some((item) => item !== "student" && item !== "sponsor");
+  const majlisOpen = featureOpen("majlis", viewer.views);
   const canSwitch = staff && viewer.views.length > 1;
   const context = React.useMemo(() => ({ view, switching, switchView }), [view, switching, switchView]);
 
@@ -127,7 +130,7 @@ export function AppShell({
                 <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-ui text-xs">Ctrl K</kbd>
               </button>
             )}
-            <AccountMenu name={viewer.name} email={viewer.email} />
+            <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} />
           </div>
         </aside>
 
@@ -149,7 +152,7 @@ export function AppShell({
                 <span className="sr-only">Jump to a page</span>
               </button>
             )}
-            <AccountMenu name={viewer.name} email={viewer.email} compact />
+            <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} compact />
           </div>
         </header>
 
@@ -192,8 +195,26 @@ function PendingDot() {
 }
 
 function SidebarList({ items, activeId }: { items: NavItem[]; activeId: string }) {
+  const ready = items.filter((item) => !item.soon);
+  const soon = items.filter((item) => item.soon);
   return (
-    <ul className="flex flex-col gap-0.5">
+    <>
+      <SidebarItems items={ready} activeId={activeId} />
+      {soon.length > 0 && (
+        <div className="mt-6 border-t border-border pt-4">
+          <p id="nav-soon" className="px-3 pb-1.5 text-[0.8125rem] font-semibold text-muted-foreground">
+            Coming soon
+          </p>
+          <SidebarItems items={soon} activeId={activeId} labelledBy="nav-soon" />
+        </div>
+      )}
+    </>
+  );
+}
+
+function SidebarItems({ items, activeId, labelledBy }: { items: NavItem[]; activeId: string; labelledBy?: string }) {
+  return (
+    <ul className="flex flex-col gap-0.5" aria-labelledby={labelledBy}>
       {items.map((item) => {
         const active = item.id === activeId;
         return (
@@ -209,7 +230,9 @@ function SidebarList({ items, activeId }: { items: NavItem[]; activeId: string }
             >
               <NavIcon name={item.icon} className={cn("size-[1.125rem] shrink-0 transition-colors duration-200", active ? "text-primary" : "text-muted-foreground group-hover:text-foreground")} />
               <span className="truncate">{item.label}</span>
-              {item.badge ? (
+              {item.soon ? (
+                <span className="ml-auto shrink-0 rounded-full border border-border px-2 py-0.5 text-xs font-semibold text-muted-foreground">Soon</span>
+              ) : item.badge ? (
                 <span className="ml-auto shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground tabular-nums">
                   {item.badge > 99 ? "99+" : item.badge}
                   <span className="sr-only"> new</span>

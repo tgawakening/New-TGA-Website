@@ -5,6 +5,8 @@ import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import { ViewerTimeZoneSync } from "@/components/viewer-time-zone-sync";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { TodaySkeleton } from "@/components/app/today/today-skeleton";
 import { StudentTodayView } from "@/components/app/today/student-today";
 import { TeacherTodayView } from "@/components/app/today/teacher-today";
@@ -55,6 +57,8 @@ async function TodayContent({ view, viewer }: { view: AppView; viewer: TodayView
       return <TeacherTodayView date={date} data={await loadTeacherToday({ email: viewer.email }, viewer.firstName, clock, now)} />;
     case "sponsor": {
       // The Sponsor view: the same read-only dashboard as /sponsor, after the sponsor check.
+      // Launch gate: the sponsor area is Coming soon for non-staff (lib/app/launch-flags).
+      if (!featureOpen("sponsor", viewer.views)) return <ComingSoon feature="sponsor" />;
       const sponsor = await currentSponsor();
       if (!sponsor) return null;
       return <SponsorDashboard firstName={viewer.firstName} students={await sponsoredStudents(sponsor.userId, now)} basePath="/sponsor" />;

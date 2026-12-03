@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeftIcon } from "lucide-react";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { MajlisClosed } from "@/components/majlis/majlis-closed";
 import { ProfileForm } from "@/components/majlis/profile-form";
 import { majlisActor } from "@/lib/majlis/access";
@@ -17,6 +19,14 @@ export const metadata: Metadata = { title: "Your profile | The Global Awakening"
 export default async function ProfilePage() {
   const shell = await appShellFor(MEMBER_VIEWS);
   if (!shell) redirect("/login?next=/account/profile");
+  // Launch gate (lib/app/launch-flags): students see Coming soon; staff and teachers the feature.
+  if (!featureOpen("majlis", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="account" forcedView={shell.view}>
+        <ComingSoon feature="majlis" />
+      </AppShell>
+    );
+  }
   const actor = await majlisActor();
   return (
     <AppShell viewer={shell.viewer} activeId="account" forcedView={shell.view}>

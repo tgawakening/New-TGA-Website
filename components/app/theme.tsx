@@ -6,14 +6,15 @@ import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /* Dark mode: next-themes writes `class="dark"` on <html> from an inline script
- * that runs before first paint (so no flash of the wrong theme), defaulting to
- * the operating-system preference. color-scheme is left to the app tokens
+ * that runs before first paint (so no flash of the wrong theme). Light is the
+ * default (the launch pass: clean and readable first); dark and "system" stay
+ * one tap away in the account menu, and a saved choice always wins. color-scheme is left to the app tokens
  * (styles/app-theme.css) so pages outside the app shell are untouched. */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <NextThemesProvider
       attribute="class"
-      defaultTheme="system"
+      defaultTheme="light"
       enableSystem
       enableColorScheme={false}
       disableTransitionOnChange

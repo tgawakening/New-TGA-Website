@@ -22,3 +22,17 @@ export function BrandLockup({ className }: { className?: string }) {
     </span>
   );
 }
+
+/** The brand's eight-point star, drawn in gold hairlines. Decorative. */
+export function StarOrnament({ className = "size-16" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" aria-hidden="true" className={className}>
+      <g fill="none" stroke="var(--gold-line)" strokeWidth="1.25">
+        <rect x="14" y="14" width="36" height="36" />
+        <rect x="14" y="14" width="36" height="36" transform="rotate(45 32 32)" />
+        <circle cx="32" cy="32" r="8" />
+      </g>
+      <circle cx="32" cy="32" r="2.5" fill="var(--primary)" />
+    </svg>
+  );
+}

@@ -71,7 +71,7 @@ export function ClassroomOverview({
       <PageOpening
         eyebrow="Sīrah · Beyond Chronology"
         title="Your classroom"
-        lede="Every session with its notes, materials and recording, and everything your teachers share."
+        lede="Every session with its recording and materials, and everything your teachers share."
         week={progress.currentWeek ? { current: progress.currentWeek, total: progress.totalWeeks } : null}
         percent={percent}
       />

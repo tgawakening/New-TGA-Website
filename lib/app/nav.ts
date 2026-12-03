@@ -55,6 +55,8 @@ export type NavItem = {
   primary?: boolean;
   /** An unread or attention count, when one is known. */
   badge?: number;
+  /** Not open to this viewer yet (lib/app/launch-flags): listed apart, opens a Coming-soon page. */
+  soon?: boolean;
 };
 
 export type NavFlags = {
@@ -89,8 +91,8 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
     case "student":
       return [
         today,
-        { id: "classroom", label: "Classroom", subtitle: "Lessons, notes and resources", href: "/seerah/classroom", icon: "classroom", primary: true },
-        { id: "live", label: "Live Classes", subtitle: "Upcoming, live now and recordings", href: "/classes", icon: "live", primary: true },
+        { id: "live", label: "Classes", subtitle: "Live sessions, recordings and tasks", href: "/classes", icon: "live", primary: true },
+        { id: "classroom", label: "Classroom", subtitle: "Course notes, notices and resources", href: "/seerah/classroom", icon: "classroom", primary: true },
         majlis("/majlis"),
         { id: "messages", label: "Messages", subtitle: "Write to your teachers", href: "/seerah/classroom/messages", icon: "messages" },
         members,

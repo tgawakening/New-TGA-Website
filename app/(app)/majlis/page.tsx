@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { EmptyState } from "@/components/app/empty-state";
 import { ChatLayout } from "@/components/majlis/chat-layout";
 import { List } from "@/components/majlis/conversation-list-server";
@@ -18,6 +20,14 @@ export const metadata: Metadata = { title: "The Majlis | The Global Awakening" }
 export default async function MajlisPage() {
   const shell = await appShellFor(MEMBER_VIEWS);
   if (!shell) redirect("/login?next=/majlis");
+  // Launch gate (lib/app/launch-flags): students see Coming soon; staff and teachers the feature.
+  if (!featureOpen("majlis", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="majlis" forcedView={shell.view}>
+        <ComingSoon feature="majlis" />
+      </AppShell>
+    );
+  }
   const actor = await majlisActor();
   return (
     <AppShell viewer={shell.viewer} activeId="majlis" forcedView={shell.view} layout={actor && !actor.sanctions.banned ? "chat" : "page"}>

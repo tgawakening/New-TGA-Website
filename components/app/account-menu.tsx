@@ -44,7 +44,7 @@ export function Avatar({ name, className }: { name: string; className?: string }
  * The signed-in person: profile, account, theme and sign out. Sign out posts
  * to the existing /api/logout (the same call the old account menu made).
  */
-export function AccountMenu({ name, email, compact = false }: { name: string; email: string; compact?: boolean }) {
+export function AccountMenu({ name, email, compact = false, profile = true }: { name: string; email: string; compact?: boolean; /** The Majlis profile link (off while the Majlis is Coming soon for this viewer). */ profile?: boolean }) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [leaving, setLeaving] = React.useState(false);
@@ -82,11 +82,13 @@ export function AccountMenu({ name, email, compact = false }: { name: string; em
           {email && <span className="truncate font-normal text-muted-foreground">{email}</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href="/account/profile">
-            <UserRoundIcon className="size-4 text-muted-foreground" aria-hidden="true" /> Majlis profile
-          </Link>
-        </DropdownMenuItem>
+        {profile && (
+          <DropdownMenuItem asChild>
+            <Link href="/account/profile">
+              <UserRoundIcon className="size-4 text-muted-foreground" aria-hidden="true" /> Majlis profile
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem asChild>
           <Link href="/dashboard">
             <WalletCardsIcon className="size-4 text-muted-foreground" aria-hidden="true" /> Account and payments

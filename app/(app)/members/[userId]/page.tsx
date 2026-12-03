@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeftIcon } from "lucide-react";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { MajlisClosed } from "@/components/majlis/majlis-closed";
 import { MemberProfileCard } from "@/components/majlis/member-profile-card";
 import { majlisActor } from "@/lib/majlis/access";
@@ -19,6 +21,14 @@ export default async function MemberPage({ params }: { params: Promise<{ userId:
   const { userId } = await params;
   const shell = await appShellFor(MEMBER_VIEWS);
   if (!shell) redirect(`/login?next=/members/${encodeURIComponent(userId)}`);
+  // Launch gate (lib/app/launch-flags): students see Coming soon; staff and teachers the feature.
+  if (!featureOpen("members", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="members" forcedView={shell.view}>
+        <ComingSoon feature="members" />
+      </AppShell>
+    );
+  }
   const actor = await majlisActor();
   if (!actor || actor.sanctions.banned) {
     return (

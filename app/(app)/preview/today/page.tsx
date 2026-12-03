@@ -22,11 +22,12 @@ export const metadata: Metadata = { title: "Today (design preview) | The Global 
  *   ?as=student|teacher|sponsor|super_admin|manager|community_lead
  *   &state=loading   the skeleton for that view
  *   &state=empty     the designed empty states
- *   &theme=light|dark pin the theme */
+ *   &theme=light|dark pin the theme
+ *   &only=1           the viewer holds only this view (a real student: launch gates apply) */
 
 const VIEWS = Object.keys(VIEW_LABELS) as AppView[];
 
-export default async function TodayPreviewPage({ searchParams }: { searchParams: Promise<{ as?: string; state?: string; theme?: string }> }) {
+export default async function TodayPreviewPage({ searchParams }: { searchParams: Promise<{ as?: string; state?: string; theme?: string; only?: string }> }) {
   if (process.env.NODE_ENV === "production" && (await getSirahWorkspaceAccess())?.role !== "SUPER_ADMIN") notFound();
   const params = await searchParams;
   const view = VIEWS.find((item) => item === params.as) ?? "student";
@@ -35,6 +36,8 @@ export default async function TodayPreviewPage({ searchParams }: { searchParams:
   const now = new Date();
   const date = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: clock.timeZone }).format(now);
   const empty = state === "empty";
+  // &only=1: the viewer holds just this view, as a real student or sponsor would (launch gates apply).
+  const only = params.only === "1";
 
   let content: React.ReactNode;
   if (state === "loading") content = <TodaySkeleton view={view} />;
@@ -63,7 +66,7 @@ export default async function TodayPreviewPage({ searchParams }: { searchParams:
 
   return (
     <AppShell
-      viewer={{ name: "Preview account", email: "", views: VIEWS, defaultView: "student", earnings: true }}
+      viewer={only ? { name: "Maryam Siddiqui", email: "", views: [view], defaultView: view, earnings: false } : { name: "Preview account", email: "", views: VIEWS, defaultView: "student", earnings: true }}
       activeId="today"
       base="/preview/today"
       forcedView={view}

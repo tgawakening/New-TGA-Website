@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { SponsorDashboard } from "@/components/sponsor/sponsor-dashboard";
 import { SponsorSkeleton } from "@/components/majlis/skeletons";
 import { appShellFor } from "@/lib/majlis/shell";
@@ -16,6 +18,14 @@ export const metadata: Metadata = { title: "Your students | The Global Awakening
 export default async function SponsorPage() {
   const shell = await appShellFor(["sponsor"]);
   if (!shell) redirect("/login?next=/sponsor");
+  // Launch gate (lib/app/launch-flags): students see Coming soon; staff and teachers the feature.
+  if (!featureOpen("sponsor", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="sponsor" forcedView="sponsor">
+        <ComingSoon feature="sponsor" />
+      </AppShell>
+    );
+  }
   const sponsor = await currentSponsor();
   if (!sponsor) notFound();
   return (

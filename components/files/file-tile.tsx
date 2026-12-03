@@ -60,9 +60,12 @@ export type FileTileProps = {
   defaultOpen?: boolean;
   /** Drawn over each page in the viewer (e.g. a teacher's released marks). */
   overlay?: (page: number) => React.ReactNode;
+  /** "row": a compact line for a class's content list (icon, name, type and
+   * size, an Open action). Same viewer either way. */
+  variant?: "tile" | "row";
 };
 
-export function FileTile({ id, title, filename, contentType, sizeBytes, detail, dark, className, defaultOpen = false, overlay }: FileTileProps) {
+export function FileTile({ id, title, filename, contentType, sizeBytes, detail, dark, className, defaultOpen = false, overlay, variant = "tile" }: FileTileProps) {
   const source = usePreviewSource();
   const [open, setOpen] = React.useState(defaultOpen);
   const [thumb, setThumb] = React.useState<"loading" | "ok" | "none">("loading");
@@ -78,6 +81,29 @@ export function FileTile({ id, title, filename, contentType, sizeBytes, detail, 
   }, [loaded]);
   const media = ["video", "audio"].includes(fileKind(contentType, filename));
   const meta = [typeLabel(contentType, filename), sizeLabel(sizeBytes), detail].filter(Boolean).join(" · ");
+
+  if (variant === "row") {
+    return (
+      <div className={className}>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+          className="group flex min-h-16 w-full items-center gap-4 px-4 py-3 text-left transition-colors duration-150 hover:bg-muted sm:px-5"
+        >
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-soft text-accent-foreground">
+            <KindIcon contentType={contentType} filename={filename} className="size-5" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-base leading-snug font-semibold text-pretty">{title}</span>
+            <span className="truncate text-sm text-muted-foreground">{meta}</span>
+          </span>
+          <span className="shrink-0 text-sm font-semibold text-primary group-hover:underline">{media ? "Play" : "Open"}</span>
+        </button>
+        <FileViewerSheet fileId={open ? id : null} title={title} open={open} onOpenChange={setOpen} overlay={overlay} />
+      </div>
+    );
+  }
 
   return (
     <UiScope island={dark !== undefined} dark={Boolean(dark)}>
