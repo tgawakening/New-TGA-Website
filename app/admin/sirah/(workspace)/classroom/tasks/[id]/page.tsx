@@ -11,6 +11,12 @@ import { publishTask, updateTask } from "../actions";
 import styles from "@/components/sirah/admin-classroom.module.css";
 
 export const dynamic = "force-dynamic";
+
+/** A Date as the value of a datetime-local input, in UK time. */
+function ukLocal(at: Date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
 export default async function AdminTaskDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; error?: string }> }) {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
@@ -27,6 +33,8 @@ export default async function AdminTaskDetail({ params, searchParams }: { params
     <section className={styles.card}><h3 className={styles.cardTitle}>Edit task</h3><form action={updateTask} className={styles.inlineForm}>
       <input type="hidden" name="id" value={task.id} />
       <label className={styles.field}>Title<input className={styles.input} name="title" defaultValue={task.title} required maxLength={191} /></label>
+      <label className={styles.field}>Task type<select className={styles.input} name="type" defaultValue={task.type ?? ""}><option value="">No type</option><option value="notes">Notes</option><option value="reflection">Reflection</option><option value="worksheet">Worksheet</option><option value="drawing">Drawing</option></select></label>
+      <label className={styles.field}>Due (UK time, optional)<input className={styles.input} type="datetime-local" name="dueAt" defaultValue={task.dueAt ? ukLocal(task.dueAt) : ""} /></label>
       <TaskEditor initial={task.body} /><button className={styles.primary}>Save changes</button>
     </form><form action={publishTask}><input type="hidden" name="id" value={task.id} /><input type="hidden" name="publish" value={task.publishedAt ? "0" : "1"} /><button className={styles.secondary}>{task.publishedAt ? "Unpublish task" : "Publish task"}</button></form></section>
     <section className={styles.card}><h3 className={styles.cardTitle}>Submissions ({task.submissions.length})</h3>

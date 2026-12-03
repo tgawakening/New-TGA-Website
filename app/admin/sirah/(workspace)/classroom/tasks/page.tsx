@@ -33,6 +33,8 @@ export default async function AdminTasks({ searchParams }: { searchParams: Promi
         {external.map(item => <option key={item.id} value={`external:${item.id}`}>Recording: {item.title}</option>)}
       </select></label>
       <label className={styles.field}>Title<input className={styles.input} name="title" required maxLength={191} /></label>
+      <label className={styles.field}>Task type<select className={styles.input} name="type" defaultValue=""><option value="">No type</option><option value="notes">Notes</option><option value="reflection">Reflection</option><option value="worksheet">Worksheet</option><option value="drawing">Drawing</option></select></label>
+      <label className={styles.field}>Due (UK time, optional)<input className={styles.input} type="datetime-local" name="dueAt" /></label>
       <TaskEditor /><button type="submit" className={styles.primary}>Create draft</button>
     </form></section>
     <section className={styles.card}><h3 className={styles.cardTitle}>Tasks</h3>{tasks.length ? <ul className={styles.rows}>{tasks.map(task => <li className={styles.row} key={task.id}><div><Link href={`/admin/sirah/classroom/tasks/${task.id}`}><strong>{task.title}</strong></Link><p>{task.session?.title || task.recording?.session.title || task.externalRecording?.title || "Class unavailable"} · {task.publishedAt ? "Published" : "Draft"} · {task._count.submissions} submissions</p></div></li>)}</ul> : <p>No tasks yet.</p>}</section>

@@ -5,6 +5,9 @@ import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { taskAdminRole } from "@/lib/lms/task-admin-access";
 import { prisma } from "@/lib/prisma";
 import { taskTarget, validateTask } from "@/lib/lms/tasks";
+import { getSessionIdentity } from "@/lib/auth/session";
+import { parseTaskType } from "@/lib/classwork/status";
+import { SIRAH_DEFAULT_TIMEZONE, zonedLocalToUtc } from "@/lib/sirah/classroom";
 
 const base = "/admin/sirah/classroom/tasks";
 async function requireEditor() {
@@ -17,13 +20,22 @@ function taskId(form: FormData) { const id = value(form, "id"); return /^[A-Za-z
 function done(path: string, message: string): never { revalidatePath(base); revalidatePath("/seerah/classroom/schedule"); redirect(`${path}?notice=${encodeURIComponent(message)}`); }
 function fail(path: string, error: unknown): never { redirect(`${path}?error=${encodeURIComponent(error instanceof Error && !error.constructor.name.startsWith("Prisma") ? error.message : "Could not save the task.")}`); }
 
+/** Phase 3 task details: a type (validated, else none) and an optional due time in UK time. */
+function taskExtras(form: FormData) {
+  const due = value(form, "dueAt").trim();
+  const dueAt = due ? zonedLocalToUtc(due, SIRAH_DEFAULT_TIMEZONE) : null;
+  if (due && !dueAt) throw new Error("Enter a valid due date and time.");
+  return { type: parseTaskType(value(form, "type")), dueAt };
+}
+
 export async function createTask(form: FormData) {
   await requireEditor();
   let id = "";
   try {
     const input = validateTask(value(form, "title"), value(form, "body"));
     const target = await taskTarget(value(form, "target"));
-    id = (await prisma.lmsTask.create({ data: { ...input, ...target } })).id;
+    const createdByUserId = (await getSessionIdentity())?.id ?? "super-admin";
+    id = (await prisma.lmsTask.create({ data: { ...input, ...target, ...taskExtras(form), createdByUserId } })).id;
   } catch (error) { fail(base, error); }
   done(`${base}/${id}`, "Task created as a draft.");
 }
@@ -32,7 +44,7 @@ export async function updateTask(form: FormData) {
   const id = taskId(form);
   if (!id) fail(base, new Error("Invalid task."));
   const path = `${base}/${id}`;
-  try { await prisma.lmsTask.update({ where: { id }, data: validateTask(value(form, "title"), value(form, "body")) }); }
+  try { await prisma.lmsTask.update({ where: { id }, data: { ...validateTask(value(form, "title"), value(form, "body")), ...taskExtras(form) } }); }
   catch (error) { fail(path, error); }
   done(path, "Task updated.");
 }
