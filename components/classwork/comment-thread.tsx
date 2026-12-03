@@ -35,6 +35,10 @@ export function CommentThread({
   readOnly?: boolean;
 }) {
   const [body, setBody] = React.useState("");
+  // Optimistic: a sent comment shows at once (marked as sending) and the
+  // parent's refreshed submission replaces it when the server answers.
+  const [shown, addPending] = React.useOptimistic(comments, (list: ReviewComment[], c: ReviewComment) => [...list, c]);
+  const [, startSending] = React.useTransition();
   const [isPrivate, setPrivate] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const field = React.useRef<HTMLTextAreaElement>(null);
@@ -42,28 +46,44 @@ export function CommentThread({
 
   // Keep the newest message in view by scrolling the thread itself, never the page.
   React.useEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [comments.length]);
+    const el = list.current;
+    if (!el) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+  }, [shown.length]);
 
-  const send = async (event: React.FormEvent) => {
+  const send = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!body.trim()) return;
+    const text = body.trim();
+    if (!text) return;
+    const priv = staff && isPrivate;
     setBusy(true);
-    if (await onSend(body.trim(), staff && isPrivate)) {
-      setBody("");
-      setPrivate(false);
-    }
-    setBusy(false);
+    setBody("");
+    setPrivate(false);
+    startSending(async () => {
+      addPending({ id: `pending:${Date.now()}`, authorRole: staff ? "STAFF" : "STUDENT", authorName: "You", mine: true, body: text, isPrivate: priv, hasAudio: false, audioDurationMs: null, visible: !staff, createdAt: new Date().toISOString() });
+      const ok = await onSend(text, priv);
+      if (!ok) {
+        setBody(text);
+        setPrivate(priv);
+      }
+      setBusy(false);
+    });
   };
 
   return (
     <div className="flex flex-col gap-3">
-      {comments.length ? (
+      {shown.length ? (
         <ol ref={list} className="flex max-h-80 flex-col gap-3 overflow-y-auto pr-1" aria-label="Feedback thread">
-          {comments.map((c) => {
+          {shown.map((c) => {
             const fromStudent = c.authorRole === "STUDENT";
+            const sending = c.id.startsWith("pending:");
             return (
-              <li key={c.id} className={cn("flex flex-col gap-1", fromStudent !== staff ? "items-start" : "items-end")}>
+              <li
+                key={c.id}
+                aria-busy={sending || undefined}
+                className={cn("flex flex-col gap-1 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300", fromStudent !== staff ? "items-start" : "items-end", sending && "opacity-70")}
+              >
                 <div
                   className={cn(
                     "max-w-[92%] rounded-lg px-3 py-2 text-sm",

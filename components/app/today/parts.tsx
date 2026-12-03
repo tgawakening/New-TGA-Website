@@ -15,16 +15,16 @@ export function TodayHeader({
   badge?: React.ReactNode;
 }) {
   return (
-    <header className="mb-6 flex flex-col gap-2 sm:mb-8">
-      <p className="flex flex-wrap items-center gap-3 text-sm font-semibold text-muted-foreground">
+    <header className="mb-10 flex flex-col gap-4 sm:mb-14">
+      <p className="flex flex-wrap items-center gap-3 text-[0.8125rem] font-semibold tracking-[0.12em] text-primary uppercase">
         {date}
         {badge}
       </p>
-      <h1 className="text-3xl leading-tight font-bold tracking-tight text-balance sm:text-4xl">
+      <h1 className="font-display text-[2.5rem] leading-[1.04] font-semibold tracking-[-0.02em] text-balance sm:text-[3.5rem]">
         As-salāmu ʿalaykum, {name}
-        <Ar className="ml-3 inline-block text-2xl font-normal text-muted-foreground sm:text-3xl">السَّلَامُ عَلَيْكُمْ</Ar>
       </h1>
-      <p className="max-w-2xl text-lg text-muted-foreground">{intro}</p>
+      <Ar className="self-start text-2xl text-muted-foreground sm:text-[1.75rem]">السَّلَامُ عَلَيْكُمْ</Ar>
+      <p className="max-w-2xl text-lg text-muted-foreground sm:text-xl">{intro}</p>
     </header>
   );
 }
@@ -32,7 +32,7 @@ export function TodayHeader({
 export function SectionTitle({ id, children, action }: { id: string; children: React.ReactNode; action?: { label: string; href: string } }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-3">
-      <h2 id={id} className="text-xl font-semibold">
+      <h2 id={id} className="text-2xl font-semibold tracking-[-0.01em]">
         {children}
       </h2>
       {action && (
@@ -68,7 +68,7 @@ export function StatTile({
           {icon}
         </span>
       </span>
-      <span className="text-4xl font-semibold tracking-tight tabular-nums">{value.toLocaleString("en-GB")}</span>
+      <span className="font-display text-[2.75rem] leading-none font-medium tracking-[-0.02em] tabular-nums">{value.toLocaleString("en-GB")}</span>
       <span className="text-sm text-muted-foreground">{hint}</span>
     </>
   );

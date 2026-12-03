@@ -123,11 +123,23 @@ export function ReviewWorkspace({ data, actions, onNavigate, resourceSource = RE
   }, [go]);
 
   /** Run an action that returns the refreshed submission; keep the roster row in step. */
-  const run = async (work: () => Promise<Result<ReviewSubmission>>, success?: string) => {
+  const run = async (work: () => Promise<Result<ReviewSubmission>>, success?: string, optimistic?: ReviewSubmission["status"]) => {
     setBusy(true);
+    // Optimistic: the chosen state shows at once; the server's answer replaces
+    // it, or the previous state comes back with the reason.
+    const before = { current, roster };
+    if (optimistic && current) {
+      const id = current.id;
+      setCurrent((c) => (c ? { ...c, status: optimistic } : c));
+      setRoster((rows) => rows.map((r) => (r.id === id ? { ...r, status: optimistic } : r)));
+    }
     const result = await work();
     setBusy(false);
     if (!result.ok) {
+      if (optimistic) {
+        setCurrent(before.current);
+        setRoster(before.roster);
+      }
       toast.error(result.error);
       return false;
     }
@@ -366,10 +378,10 @@ export function ReviewWorkspace({ data, actions, onNavigate, resourceSource = RE
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" className="min-h-11" variant={current.status === "REVIEWED" ? "default" : "secondary"} disabled={busy} onClick={() => void run(() => actions.setState(current.id, "complete"), "Marked as reviewed")}>
+                  <Button size="sm" className="min-h-11" variant={current.status === "REVIEWED" ? "default" : "secondary"} disabled={busy} onClick={() => void run(() => actions.setState(current.id, "complete"), "Marked as reviewed", "REVIEWED")}>
                     <CheckCheckIcon aria-hidden="true" /> Reviewed
                   </Button>
-                  <Button size="sm" className="min-h-11" variant={current.status === "RETURNED_FOR_REVISION" ? "default" : "secondary"} disabled={busy} onClick={() => void run(() => actions.setState(current.id, "revise"), "Marked: needs another try")}>
+                  <Button size="sm" className="min-h-11" variant={current.status === "RETURNED_FOR_REVISION" ? "default" : "secondary"} disabled={busy} onClick={() => void run(() => actions.setState(current.id, "revise"), "Marked: needs another try", "RETURNED_FOR_REVISION")}>
                     <RotateCcwIcon aria-hidden="true" /> Needs another try
                   </Button>
                   {decided && (

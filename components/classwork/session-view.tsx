@@ -39,7 +39,7 @@ export function SessionView({ data, tab, taskPanel, discussion = null, basePath,
           {s.phase === "live" && <LiveBadge />}
           {s.phase === "past" && <Badge tone="outline">Took place</Badge>}
         </div>
-        <h1 className="text-3xl leading-tight font-bold tracking-tight text-balance sm:text-4xl">{s.title}</h1>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">{s.title}</h1>
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-lg text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <Clock3Icon className="size-4" aria-hidden="true" />

@@ -9,22 +9,24 @@ const card = "flex flex-col gap-4 rounded-lg border border-border bg-card p-5 sh
 
 function HeaderSkeleton() {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:mb-8">
+    <div className="mb-10 flex flex-col gap-4 sm:mb-14">
       <Skeleton className="h-4 w-44" />
-      <Skeleton className="h-10 w-full max-w-md sm:h-11" />
+      <Skeleton className="h-11 w-full max-w-lg sm:h-14" />
+      <Skeleton className="h-7 w-40" />
       <Skeleton className="h-6 w-full max-w-sm" />
     </div>
   );
 }
 
+/** The hero's shape on the hero's ground, so the panel never changes colour on arrival. */
 export function SessionCardSkeleton({ className }: { className?: string }) {
+  const bar = "bg-white/10";
   return (
-    <div className={cn(card, className)}>
-      <Skeleton className="h-4 w-40" />
-      <Skeleton className="h-8 w-4/5" />
-      <Skeleton className="h-5 w-3/5" />
-      <Skeleton className="h-10 w-36" />
-      <Skeleton className="h-12 w-40 rounded-full" />
+    <div className={cn("flex flex-col gap-5 rounded-[20px] bg-hero p-7 shadow-lift sm:p-10 lg:p-12", className)}>
+      <Skeleton className={cn("h-4 w-44", bar)} />
+      <Skeleton className={cn("h-12 w-4/5", bar)} />
+      <Skeleton className={cn("h-6 w-3/5", bar)} />
+      <Skeleton className={cn("h-12 w-48 rounded-full", bar)} />
     </div>
   );
 }
@@ -95,7 +97,7 @@ function StatSkeleton() {
 
 function StudentSkeleton() {
   return (
-    <div className="grid gap-5 lg:grid-cols-3">
+    <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
       <SessionCardSkeleton className="lg:col-span-2" />
       <div className={cn(card, "items-center")}>
         <Skeleton className="h-4 w-24 self-start" />

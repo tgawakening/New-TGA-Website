@@ -28,7 +28,8 @@ export function Avatar({ name, className }: { name: string; className?: string }
 }
 
 export type BubbleActions = {
-  onReact: (key: ReactionKey) => void;
+  /** Resolves once the server has the reaction (the bar shows it at once). */
+  onReact: (key: ReactionKey) => void | Promise<unknown>;
   onReply?: () => void;
   onEdit: (body: string) => Promise<string | null>;
   onDelete: () => void;
@@ -37,7 +38,12 @@ export type BubbleActions = {
   onRemove?: () => void;
 };
 
-export function MessageBubble({ message, grouped, actions, readOnly = false, inThread = false }: { message: MessageView; grouped: boolean; actions: BubbleActions; readOnly?: boolean; inThread?: boolean }) {
+/** A message shown the moment it is sent, before the server has it (see ConversationView.send). */
+export const PENDING_PREFIX = "pending:";
+
+export function MessageBubble({ message, grouped, actions, readOnly: readOnlyProp = false, inThread = false }: { message: MessageView; grouped: boolean; actions: BubbleActions; readOnly?: boolean; inThread?: boolean }) {
+  const pending = message.id.startsWith(PENDING_PREFIX);
+  const readOnly = readOnlyProp || pending;
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(message.body ?? "");
   const [error, setError] = React.useState<string | null>(null);
@@ -110,8 +116,14 @@ export function MessageBubble({ message, grouped, actions, readOnly = false, inT
   return (
     <article
       aria-label={`${message.author.name}, ${timeFmt.format(new Date(message.createdAt))}`}
-      className={cn("group flex gap-2.5", mine ? "flex-row-reverse" : "flex-row", grouped ? "mt-1" : "mt-4")}
+      className={cn(
+        "group flex gap-2.5 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-300",
+        mine ? "flex-row-reverse" : "flex-row",
+        grouped ? "mt-1" : "mt-4",
+        pending && "opacity-70 transition-opacity duration-300",
+      )}
       data-message-id={message.id}
+      aria-busy={pending || undefined}
     >
       {!mine && (grouped ? <span className="w-9 shrink-0" aria-hidden="true" /> : <Avatar name={message.author.name} />)}
       <div className={cn("flex min-w-0 max-w-[min(36rem,85%)] flex-col gap-1", mine ? "items-end" : "items-start")}>

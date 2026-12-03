@@ -16,7 +16,7 @@ export function NewGroupForm({ cohorts, defaultCohort = "" }: { cohorts: string[
         <ArrowLeftIcon className="size-4" aria-hidden="true" /> The Majlis
       </Link>
       <div>
-        <h1 className="text-3xl font-semibold text-balance">New group</h1>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">New group</h1>
         <p className="text-base text-muted-foreground">A space for people who share a field, an interest or a class. Members join it themselves.</p>
       </div>
       <Card>

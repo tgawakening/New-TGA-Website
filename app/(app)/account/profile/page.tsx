@@ -28,7 +28,7 @@ export default async function ProfilePage() {
             <ArrowLeftIcon className="size-4" aria-hidden="true" /> My account
           </Link>
           <div>
-            <h1 className="text-3xl font-semibold">Your profile</h1>
+            <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Your profile</h1>
             <p className="text-base text-muted-foreground">How other members see you in the Majlis. You choose who can see it.</p>
           </div>
           <ProfileForm initial={await myProfile(actor)} accountName={actor.name} save={saveProfileAction} />

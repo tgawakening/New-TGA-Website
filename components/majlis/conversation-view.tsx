@@ -11,6 +11,10 @@ import { Dialog, DialogDescription, DialogTitle, SheetContent } from "@/componen
 import { EmptyState } from "@/components/app/empty-state";
 import { PreviewSourceProvider, type PreviewSource } from "@/components/files/preview-source";
 import { newClientId, type MajlisApi } from "./api";
+import { PENDING_PREFIX } from "./message-bubble";
+
+/** Smooth scrolling for arrivals, unless the reader prefers reduced motion. */
+const glide = (): ScrollBehavior => (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 import { MAJLIS_READ_EVENT } from "./use-unread";
 import { Composer } from "./composer";
 import { MessageBubble, type BubbleActions } from "./message-bubble";
@@ -159,7 +163,7 @@ export function ConversationView({ initial, api, fileSource, backHref, memberHre
   const lastSeq = messages[messages.length - 1]?.sequence ?? 0;
   React.useEffect(() => {
     const el = scroller.current;
-    if (el && nearBottom.current) el.scrollTop = el.scrollHeight;
+    if (el && nearBottom.current) el.scrollTo({ top: el.scrollHeight, behavior: glide() });
   }, [lastSeq]);
 
   // Move the read marker when the newest message has been seen.
@@ -217,7 +221,7 @@ export function ConversationView({ initial, api, fileSource, backHref, memberHre
 
   function bubbleActions(m: MessageView): BubbleActions {
     return {
-      onReact: (key: ReactionKey) => void api.react(m.id, key).then(after),
+      onReact: (key: ReactionKey) => api.react(m.id, key).then(after),
       onReply: m.parentId ? undefined : () => void openThread(m.id),
       onEdit: async (body) => after(await api.edit(m.id, body)),
       onDelete: () => {
@@ -229,12 +233,49 @@ export function ConversationView({ initial, api, fileSource, backHref, memberHre
     };
   }
 
+  // Optimistic: the message appears at once (quietly marked as sending), the
+  // server call runs, then the poll brings the real one and the placeholder
+  // goes in the same render. On failure the placeholder is withdrawn and the
+  // composer gets its text back with the reason.
   async function send(body: string, attachmentIds: string[], parentId: string | null = null) {
-    const result = await api.send({ conversationId: detail.id, body, parentId, attachmentIds, clientId: newClientId() });
-    if (!result.ok) return result.error;
+    const clientId = newClientId();
+    const placeholder: MessageView = {
+      id: `${PENDING_PREFIX}${clientId}`,
+      sequence: Number.MAX_SAFE_INTEGER,
+      parentId,
+      author: { principalId: "", userId: null, name: "You", badge: null },
+      mine: true,
+      body,
+      state: "ok",
+      moderatorBody: null,
+      createdAt: new Date().toISOString(),
+      editedAt: null,
+      pinned: false,
+      replyCount: 0,
+      lastReplyAt: null,
+      reactions: [],
+      attachments: [],
+      reported: false,
+    };
+    const withdraw = () => {
+      setMessages((list) => list.filter((m) => m.id !== placeholder.id));
+      setThread((t) => (t ? { ...t, replies: t.replies.filter((m) => m.id !== placeholder.id) } : t));
+    };
+    if (parentId) setThread((t) => (t && t.parent.id === parentId ? { ...t, replies: [...t.replies, placeholder] } : t));
+    else {
+      nearBottom.current = true;
+      setMessages((list) => [...list, placeholder]);
+      requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: glide() }));
+    }
+    const result = await api.send({ conversationId: detail.id, body, parentId, attachmentIds, clientId });
+    if (!result.ok) {
+      withdraw();
+      return result.error;
+    }
     nearBottom.current = !parentId || nearBottom.current;
     await poll();
-    if (!parentId) requestAnimationFrame(() => scroller.current && (scroller.current.scrollTop = scroller.current.scrollHeight));
+    withdraw();
+    if (!parentId) requestAnimationFrame(() => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: glide() }));
     return null;
   }
 

@@ -5,26 +5,23 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ProgressRing } from "./progress-ring";
 
-/** Generated cover art: a band of eight-point stars in the brand hue. */
+/** Generated cover art: the deep brand ground with one quiet eight-point star. */
 export function CoverArt({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 320 112" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={className}>
       <defs>
-        <pattern id="tga-cover-star" width="40" height="40" patternUnits="userSpaceOnUse">
-          <g fill="none" stroke="var(--primary-foreground)" strokeOpacity="0.28" strokeWidth="1.4">
-            <rect x="10" y="10" width="20" height="20" />
-            <rect x="10" y="10" width="20" height="20" transform="rotate(45 20 20)" />
-          </g>
-        </pattern>
-        <linearGradient id="tga-cover-fade" x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--primary)" />
-          <stop offset="1" stopColor="var(--primary)" stopOpacity="0.82" />
-        </linearGradient>
+        <radialGradient id="tga-cover-glow" cx="1" cy="0" r="1">
+          <stop offset="0" stopColor="white" stopOpacity="0.09" />
+          <stop offset="0.6" stopColor="white" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      <rect width="320" height="112" fill="url(#tga-cover-fade)" />
-      <rect width="320" height="112" fill="url(#tga-cover-star)" />
-      <circle cx="276" cy="30" r="12" fill="var(--live)" />
-      <circle cx="282" cy="26" r="11" fill="var(--primary)" />
+      <rect width="320" height="112" fill="var(--hero)" />
+      <rect width="320" height="112" fill="url(#tga-cover-glow)" />
+      <g fill="none" stroke="var(--hero-foreground)" strokeOpacity="0.14" strokeWidth="0.8">
+        <rect x="236" y="-4" width="72" height="72" />
+        <rect x="236" y="-4" width="72" height="72" transform="rotate(45 272 32)" />
+        <circle cx="272" cy="32" r="50" />
+      </g>
     </svg>
   );
 }
@@ -63,7 +60,7 @@ export function CourseCard({
             <span className="text-sm font-semibold tabular-nums">{percent}%</span>
           </ProgressRing>
           <div className="min-w-0">
-            <h3 className="text-lg leading-snug font-semibold">{title}</h3>
+            <h3 className="font-display text-xl leading-snug font-semibold tracking-[-0.01em]">{title}</h3>
             <p className="text-sm text-muted-foreground">
               {total ? `${done} of ${total} classes so far` : "Classes will appear here once scheduled"}
             </p>

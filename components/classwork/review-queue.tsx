@@ -43,7 +43,7 @@ export function ReviewQueue({ data, staff, filters, now, basePath = "/review", t
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
-        <h1 className="text-3xl leading-tight font-bold tracking-tight sm:text-4xl">Review</h1>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Review</h1>
         <p className="max-w-2xl text-lg text-muted-foreground">
           {staff ? "Work waiting across every class, oldest first." : "Work from your classes waiting for you, oldest first."}
         </p>

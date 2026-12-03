@@ -46,7 +46,7 @@ export function SponsorAdmin({ data, actions, initialSponsor = null, initialStud
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-3xl font-semibold text-balance">Sponsors</h1>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Sponsors</h1>
         <p className="text-base text-muted-foreground">Sponsors fund students and can follow their progress, read-only. A sponsor sees only the students linked to them here, and only feedback that has been returned to the student.</p>
       </div>
 

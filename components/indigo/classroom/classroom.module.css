@@ -828,7 +828,10 @@ a.mat:hover .go {
 /* ---------- Chronicle ---------- */
 .chronicleTabs {
   display: inline-flex;
-  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-wrap: nowrap;
   gap: 0.25rem;
   margin: 0 0 1.75rem;
   padding: 0.25rem;
@@ -838,6 +841,8 @@ a.mat:hover .go {
 }
 
 .chronicleTabs a {
+  flex: none;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   min-height: 2.5rem;

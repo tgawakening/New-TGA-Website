@@ -47,7 +47,7 @@ export function ModerationQueue({ data, actions, now, conversationBase }: { data
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-3xl font-semibold text-balance">Moderation</h1>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Moderation</h1>
         <p className="text-base text-muted-foreground">Reports from members about messages in the Majlis. Bans and mutes apply to the Majlis only, never to a person’s classes or account.</p>
       </div>
 

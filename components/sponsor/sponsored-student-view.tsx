@@ -41,7 +41,7 @@ export function SponsoredStudentView({ data, basePath, fileSource = SPONSOR_SOUR
           {initials(data.name)}
         </span>
         <div className="min-w-0 flex-1">
-          <h1 className="text-3xl font-semibold text-balance">{data.name}</h1>
+          <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">{data.name}</h1>
           <p className="text-base text-muted-foreground">
             {data.enrolled ? `Enrolled${data.cohort ? ` in ${data.cohort}` : ""}` : "Not currently enrolled"} · sponsored since {dateFmt.format(new Date(data.since))}
           </p>

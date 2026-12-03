@@ -40,7 +40,7 @@ export function MemberDirectory({ members, fields, interests, total, query, base
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-semibold text-balance">Members</h1>
+          <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Members</h1>
           <p className="text-base text-muted-foreground">
             {total} {total === 1 ? "member has" : "members have"} shared a profile. Find people in your field, or who share your interests.
           </p>

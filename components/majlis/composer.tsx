@@ -54,15 +54,20 @@ export function Composer({
 
   async function send() {
     if (sending || uploading || (!body.trim() && !ready.length)) return;
+    // Optimistic: the box clears at once (the message is already on screen);
+    // if the send fails, the text and files come back with the reason.
+    const draft = { body, files };
     setSending(true);
     setError(null);
-    const problem = await onSend(body, ready.map((f) => f.id));
+    setBody("");
+    setFiles([]);
+    input.current?.focus();
+    const problem = await onSend(draft.body, ready.map((f) => f.id));
     setSending(false);
-    if (problem) setError(problem);
-    else {
-      setBody("");
-      setFiles([]);
-      input.current?.focus();
+    if (problem) {
+      setError(problem);
+      setBody(draft.body);
+      setFiles(draft.files);
     }
   }
 

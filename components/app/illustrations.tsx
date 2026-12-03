@@ -5,12 +5,11 @@ import { cn } from "@/lib/utils";
 
 export type IllustrationName = "calendar" | "tasks" | "conversation" | "people" | "family" | "path" | "shield" | "search";
 
-const common = { fill: "none", stroke: "var(--primary)", strokeWidth: 2.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+const common = { fill: "none", stroke: "var(--primary)", strokeWidth: 1.5, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
 
 export function Illustration({ name, className }: { name: IllustrationName; className?: string }) {
   return (
-    <svg viewBox="0 0 120 96" aria-hidden="true" className={cn("h-24 w-30", className)}>
-      <ellipse cx="60" cy="86" rx="44" ry="6" fill="var(--muted)" />
+    <svg viewBox="0 0 120 96" aria-hidden="true" className={cn("h-20 w-24 opacity-90", className)}>
       {name === "calendar" && (
         <g {...common}>
           <rect x="28" y="20" width="64" height="56" rx="10" fill="var(--card)" />

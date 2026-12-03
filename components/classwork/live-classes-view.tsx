@@ -166,7 +166,7 @@ export function LiveClassesView({ data, segment, basePath = "/classes", track = 
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
-        <h1 className="text-3xl leading-tight font-bold tracking-tight sm:text-4xl">Live Classes</h1>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Live Classes</h1>
         <p className="text-lg text-muted-foreground">Times are shown in your time zone ({data.zone}).</p>
       </header>
 

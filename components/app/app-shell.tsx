@@ -135,7 +135,7 @@ export function AppShell({
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-border bg-background/85 px-3 backdrop-blur-xl backdrop-saturate-150 lg:hidden">
           <Link href={todayHref(view, viewer.defaultView, base)} className="inline-flex min-h-11 items-center gap-2.5 rounded-md px-1">
             <StarMark className="size-7" />
-            <span className="font-display text-[1.0625rem] font-semibold tracking-tight">The Global Awakening</span>
+            <span className={cn("font-display text-[1.0625rem] font-semibold tracking-tight", (canSwitch || staff) && "hidden sm:inline")}>The Global Awakening</span>
           </Link>
           <div className="flex items-center gap-1">
             {canSwitch && <RoleSwitcher views={viewer.views} compact />}

@@ -9,7 +9,7 @@ export function SponsorDashboard({ firstName, students, basePath }: { firstName:
   return (
     <div className="flex flex-col gap-6 text-lg">
       <div>
-        <h1 className="text-3xl font-semibold text-balance">Assalāmu ‘alaykum, {firstName}</h1>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">As-salāmu ʿalaykum, {firstName}</h1>
         <p className="text-base text-muted-foreground">
           {students.length
             ? `You sponsor ${students.length} ${students.length === 1 ? "student" : "students"}. Here is how they are getting on.`

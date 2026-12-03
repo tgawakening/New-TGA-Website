@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PlayCircleIcon, SparklesIcon, TrophyIcon } from "lucide-react";
+import { CircleCheckIcon, PlayCircleIcon } from "lucide-react";
 import type { StudentToday } from "@/lib/today/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,7 +35,7 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
     <div className="text-lg">
       <TodayHeader date={date} name={data.firstName} intro="Here is your day in the Sīrah classroom." />
 
-      <div className="grid gap-5 lg:grid-cols-3">
+      <div className="grid gap-5 lg:grid-cols-2 lg:gap-6" data-stagger>
         <section aria-label="Next live class" className="lg:col-span-2">
           {data.nextClass ? (
             <SessionCard session={data.nextClass} external={Boolean(data.nextClass.joinable)} />
@@ -57,10 +57,10 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
               <>
                 <ProgressRing value={tasks.submitted} max={tasks.total} size={132} stroke={11} celebrate label={`${tasks.submitted} of ${tasks.total} tasks handed in`}>
                   {allDone ? (
-                    <TrophyIcon className="size-9 text-gold" />
+                    <CircleCheckIcon className="size-9 text-success" />
                   ) : (
                     <>
-                      <span className="text-3xl font-semibold tabular-nums">{tasks.submitted}</span>
+                      <span className="font-display text-4xl font-medium tabular-nums">{tasks.submitted}</span>
                       <span className="text-sm text-muted-foreground">of {tasks.total}</span>
                     </>
                   )}
@@ -68,7 +68,7 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
                 <p className="text-lg font-semibold">
                   {allDone ? (
                     <>
-                      Every task handed in. Mā shāʾ Allāh!
+                      Every task handed in, mā shāʾ Allāh
                     </>
                   ) : left === 1 ? (
                     "One more to go"
@@ -77,7 +77,6 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
                   )}
                 </p>
                 <p className="flex items-center gap-1.5 text-base text-muted-foreground">
-                  <SparklesIcon className="size-4 text-gold" aria-hidden="true" />
                   {tasks.submitted} of {tasks.total} tasks handed in
                 </p>
               </>
@@ -103,7 +102,7 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
             </h2>
             {data.continueItem ? (
               <>
-                <p className="text-xl leading-snug font-semibold text-balance">{data.continueItem.title}</p>
+                <p className="font-display text-2xl leading-snug font-semibold tracking-[-0.01em] text-balance">{data.continueItem.title}</p>
                 <p className="text-base text-muted-foreground">{data.continueItem.detail}</p>
                 <Button asChild variant="secondary" className="mt-auto self-start">
                   <Link href={data.continueItem.href} {...(data.continueItem.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>

@@ -4,7 +4,6 @@ import type { ClassItem } from "@/lib/today/types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Countdown } from "./countdown";
 import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
 
@@ -78,36 +77,69 @@ export function SessionCard({
     );
   }
 
+  // The feature variant is the page's opening moment: the deep brand panel
+  // the classroom also opens with, the title in the display serif.
   return (
-    <Card className={cn("relative overflow-hidden", live && "border-live")}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-          <RadioIcon className="size-4 text-primary" aria-hidden="true" />
+    <section
+      className={cn(
+        "relative isolate overflow-hidden rounded-[20px] bg-hero p-7 text-hero-foreground shadow-lift sm:p-10 lg:p-12",
+        live && "ring-1 ring-live/60",
+      )}
+    >
+      <HeroField />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="flex items-center gap-2 text-[0.8125rem] font-semibold tracking-[0.1em] text-hero-muted uppercase">
+          <RadioIcon className="size-4" aria-hidden="true" />
           {eyebrow ?? "Your next live class"}
         </p>
         {live && <LiveBadge />}
       </div>
-      <h3 className="text-2xl leading-tight font-semibold text-balance">{session.title}</h3>
-      <p className="text-base text-muted-foreground">
-        <time dateTime={session.startsAt}>{session.when}</time> · {session.durationMin} minutes
-      </p>
-      {!live && (
-        <div className="flex items-end gap-3">
-          <Countdown startsAt={session.startsAt} notify className="text-4xl font-semibold tracking-tight text-foreground" />
-          <span className="pb-1.5 text-base text-muted-foreground" aria-hidden="true">
-            to go
-          </span>
+      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-end lg:gap-12">
+        <div className="flex min-w-0 flex-col gap-4">
+          <h2 className="font-display text-[2.125rem] leading-[1.06] font-semibold tracking-[-0.02em] text-balance sm:text-5xl">{session.title}</h2>
+          <p className="text-lg text-hero-muted">
+            <time dateTime={session.startsAt} className="text-hero-foreground">{session.when}</time> · {session.durationMin} minutes
+          </p>
         </div>
-      )}
-      <div className="flex flex-wrap items-center gap-3 pt-1">
-        <Button asChild size="lg" variant={live ? "live" : session.joinable ? "default" : "secondary"}>
-          <Link href={session.href} {...linkProps}>
-            {label}
-            {external && <ArrowUpRightIcon aria-hidden="true" />}
-          </Link>
-        </Button>
-        {!session.joinable && !live && <span className="text-sm text-muted-foreground">Joining opens {JOIN_OPENS_MINUTES_BEFORE} minutes before the start.</span>}
+        <div className="flex flex-col gap-5 lg:border-l lg:border-white/12 lg:pl-10">
+          {!live && (
+            <div className="flex items-baseline gap-3">
+              <Countdown startsAt={session.startsAt} notify className="font-display text-5xl font-medium tracking-[-0.02em] tabular-nums" />
+              <span className="text-base text-hero-muted" aria-hidden="true">
+                to go
+              </span>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <Button
+              asChild
+              size="lg"
+              variant={live || session.joinable ? "live" : "default"}
+              className={cn(!live && !session.joinable && "bg-hero-foreground text-hero shadow-none hover:bg-hero-foreground/90")}
+            >
+              <Link href={session.href} {...linkProps}>
+                {label}
+                {external && <ArrowUpRightIcon aria-hidden="true" />}
+              </Link>
+            </Button>
+            {!session.joinable && !live && <span className="text-sm text-hero-muted">Joining opens {JOIN_OPENS_MINUTES_BEFORE} minutes before the start.</span>}
+          </div>
+        </div>
       </div>
-    </Card>
+    </section>
+  );
+}
+
+/** One very quiet geometric field behind the hero: the brand's eight-point star. Decorative. */
+export function HeroField() {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden="true" className="pointer-events-none absolute -top-[30%] -right-[8%] -z-10 size-[28rem] opacity-[0.08]">
+      <g fill="none" stroke="currentColor" strokeWidth="0.5">
+        <rect x="20" y="20" width="60" height="60" />
+        <rect x="20" y="20" width="60" height="60" transform="rotate(45 50 50)" />
+        <circle cx="50" cy="50" r="42" />
+        <circle cx="50" cy="50" r="14" />
+      </g>
+    </svg>
   );
 }
