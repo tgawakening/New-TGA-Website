@@ -11,6 +11,7 @@ import { Dialog, DialogDescription, DialogTitle, SheetContent } from "@/componen
 import { EmptyState } from "@/components/app/empty-state";
 import { PreviewSourceProvider, type PreviewSource } from "@/components/files/preview-source";
 import { newClientId, type MajlisApi } from "./api";
+import { MAJLIS_READ_EVENT } from "./use-unread";
 import { Composer } from "./composer";
 import { MessageBubble, type BubbleActions } from "./message-bubble";
 import { ReportDialog } from "./report-dialog";
@@ -32,6 +33,11 @@ function dayLabel(iso: string, now: Date) {
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
   return dayFmt.format(d);
+}
+
+/** Tell the nav badge (useMajlisUnread) that the read marker moved. */
+function readDone() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(MAJLIS_READ_EVENT));
 }
 
 function upsert(list: MessageView[], m: MessageView) {
@@ -160,7 +166,7 @@ export function ConversationView({ initial, api, fileSource, backHref, memberHre
   React.useEffect(() => {
     if (!lastSeq || lastSeq <= lastRead.current || !nearBottom.current || (typeof document !== "undefined" && document.hidden)) return;
     lastRead.current = lastSeq;
-    void api.read(detail.id, lastSeq);
+    void api.read(detail.id, lastSeq).then(readDone);
   }, [api, detail.id, lastSeq, newBelow]);
 
   function onScroll() {
@@ -171,7 +177,7 @@ export function ConversationView({ initial, api, fileSource, backHref, memberHre
       setNewBelow(0);
       if (lastSeq > lastRead.current) {
         lastRead.current = lastSeq;
-        void api.read(detail.id, lastSeq);
+        void api.read(detail.id, lastSeq).then(readDone);
       }
     }
   }

@@ -76,7 +76,7 @@ export function PreviewReviewWorkspace({ data }: { data: WorkspaceData }) {
   }, []);
   return (
     <PreviewSourceProvider value={SAMPLE_SOURCE}>
-      <ReviewWorkspace data={data} actions={actions} onNavigate={(href) => router.push(href, { scroll: false })} />
+      <ReviewWorkspace data={data} actions={actions} onNavigate={(href) => router.push(href, { scroll: false })} resourceSource={SAMPLE_SOURCE} />
     </PreviewSourceProvider>
   );
 }

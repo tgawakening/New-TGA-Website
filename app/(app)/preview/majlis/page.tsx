@@ -86,7 +86,7 @@ export default async function MajlisPreview({ searchParams }: { searchParams: Pa
   }
 
   return (
-    <AppShell viewer={viewer} activeId={activeId} base="/preview/majlis" forcedView={view} layout={chat ? "chat" : "page"}>
+    <AppShell viewer={viewer} activeId={activeId} base="/preview/majlis" forcedView={view} layout={chat ? "chat" : "page"} majlisUnread={Number(p.unread) || 0}>
       <PreviewTheme theme={theme} />
       {!chat && (
         <p role="note" className="mb-5 inline-flex rounded-full border border-border bg-muted px-4 py-1.5 text-sm font-semibold text-muted-foreground">

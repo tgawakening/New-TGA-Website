@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
 /** Create a group by field, interest or class (staff). */
-export function NewGroupForm({ cohorts }: { cohorts: string[] }) {
+export function NewGroupForm({ cohorts, defaultCohort = "" }: { cohorts: string[]; defaultCohort?: string }) {
   const [state, action, pending] = React.useActionState(createGroupAction, {});
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-5">
@@ -23,7 +23,7 @@ export function NewGroupForm({ cohorts }: { cohorts: string[] }) {
         <form action={action} className="flex flex-col gap-4">
           <label className="flex flex-col gap-1.5 text-base font-semibold">
             Name
-            <input name="title" required minLength={3} maxLength={80} placeholder="e.g. Clinicians and carers" className="h-11 rounded-md border border-input bg-background px-3 font-normal" />
+            <input name="title" required minLength={3} maxLength={80} defaultValue={defaultCohort ? `${defaultCohort} class discussion` : undefined} placeholder="e.g. Clinicians and carers" className="h-11 rounded-md border border-input bg-background px-3 font-normal" />
           </label>
           <label className="flex flex-col gap-1.5 text-base font-semibold">
             <span>What it is for <span className="font-normal text-muted-foreground">(optional)</span></span>
@@ -31,7 +31,7 @@ export function NewGroupForm({ cohorts }: { cohorts: string[] }) {
           </label>
           <label className="flex flex-col gap-1.5 text-base font-semibold">
             Who can see it
-            <select name="cohortId" defaultValue="" className="h-11 rounded-md border border-input bg-background px-3 font-normal">
+            <select name="cohortId" defaultValue={defaultCohort} className="h-11 rounded-md border border-input bg-background px-3 font-normal">
               <option value="">Every member</option>
               {cohorts.map((c) => (
                 <option key={c} value={c}>

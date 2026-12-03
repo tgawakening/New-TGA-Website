@@ -152,6 +152,8 @@ export async function liveClasses(userId: string, clock: ClassroomClock, now = n
 
 export type SessionPageData = {
   summary: ClassSummary;
+  /** The student's cohort: its Majlis group is this class's discussion. */
+  cohortId: string | null;
   resources: StudentResource[];
   icsHref: string;
 };
@@ -167,6 +169,7 @@ export async function sessionPage(userId: string, sessionId: string, clock: Clas
   if (!summaryRow.recording && session.phase === "past") summaryRow.recording = recordingFor(ctx, session.id);
   return {
     summary: summaryRow,
+    cohortId: ctx.schedule.cohortId ?? null,
     resources: ctx.resources.filter((r) => r.sessionId === session.id),
     icsHref: `/api/classwork/sessions/${encodeURIComponent(session.id)}/ics`,
   };

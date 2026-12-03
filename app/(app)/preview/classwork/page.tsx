@@ -6,9 +6,11 @@ import { LiveClassesView, type LiveSegment } from "@/components/classwork/live-c
 import { SessionView, SESSION_TABS, type SessionTab } from "@/components/classwork/session-view";
 import { ReviewQueue } from "@/components/classwork/review-queue";
 import { LiveClassesSkeleton, ReviewQueueSkeleton, ReviewWorkspaceSkeleton, SessionSkeleton } from "@/components/classwork/skeletons";
-import { liveFixture, queueFixture, rosterFixture, sessionFixture, studentTaskFixture, submissionFixture } from "@/lib/classwork/fixtures";
+import { liveFixture, queueFixture, rosterFixture, sessionFixture, studentTaskFixture, submissionFixture, taskResourcesFixture } from "@/lib/classwork/fixtures";
 import { DEFAULT_COMMENT_BANK, DEFAULT_RUBRIC } from "@/lib/classwork/status";
 import { PreviewReviewWorkspace, PreviewTaskPanel, PreviewThemeSetter, SampleSource } from "./preview-clients";
+import { ClassDiscussionPanel } from "@/components/classwork/class-discussion";
+import { classDiscussionFixture } from "@/lib/majlis/fixtures";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Classwork (design preview) | The Global Awakening" };
@@ -17,7 +19,8 @@ export const metadata: Metadata = { title: "Classwork (design preview) | The Glo
  * in-memory actions. Served in development, and in production only to the
  * Super Admin. Reads no student data.
  *   ?screen=classes&view=upcoming|live|recordings[&live=1]
- *   ?screen=session&kind=upcoming|past&tab=overview|task|resources|recording|discussion[&task=...]
+ *   ?screen=session&kind=upcoming|past&tab=overview|task|resources|recording|discussion[&task=...][&group=none]
+ *   &unread=N (the Majlis nav badge)
  *   ?screen=task&state=not_started|submitted|revise|reviewed
  *   ?screen=review[&filter=unreviewed]      ?screen=queue[&role=teacher]
  *   &loading=1 (the skeleton)   &theme=light|dark */
@@ -45,7 +48,9 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
     const state = (["not_started", "submitted", "revise", "reviewed"].includes(p.task ?? "") ? p.task : "not_started") as "not_started";
     body = loading ? <SessionSkeleton /> : (
       <SampleSource>
-        <SessionView data={data} tab={tab} basePath="/preview/classwork" track={false} taskPanel={<PreviewTaskPanel data={studentTaskFixture(now, state)} />} />
+        <SessionView data={data} tab={tab} basePath="/preview/classwork" track={false} taskPanel={<PreviewTaskPanel data={studentTaskFixture(now, state)} />}
+          discussion={<ClassDiscussionPanel data={p.group === "none" ? { state: "none", canStart: p.staff === "1", startHref: "/majlis/new-group?cohort=x" } : classDiscussionFixture(now)} majlisBase="/preview/majlis" />}
+        />
       </SampleSource>
     );
   } else if (screen === "task") {
@@ -61,6 +66,7 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
           basePath: "/preview/classwork",
           queueHref: "/preview/classwork?screen=queue",
           task: { id: "t7", title: "Map the boycott years", body: studentTaskFixture(now, "not_started").task.body, type: "worksheet", dueAt: new Date(now.getTime() + 2 * 86_400_000).toISOString(), session: { id: "s7", title: "The boycott of Banū Hāshim", startsAt: now.toISOString() } },
+          resources: taskResourcesFixture(now),
           roster: shown,
           counts: { total: roster.length, unreviewed: 3, ready: 2 },
           filter,
@@ -76,7 +82,7 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
   }
 
   return (
-    <AppShell viewer={viewer} activeId={staff ? "review" : "live"} base="/preview/classwork" forcedView={staff ? "super_admin" : "student"}>
+    <AppShell viewer={viewer} activeId={staff ? "review" : "live"} base="/preview/classwork" forcedView={staff ? "super_admin" : "student"} majlisUnread={Number(p.unread) || 0}>
       <PreviewThemeSetter theme={theme} />
       <p role="note" className="mb-5 inline-flex rounded-full border border-border bg-muted px-4 py-1.5 text-sm font-semibold text-muted-foreground">
         Design preview · sample data

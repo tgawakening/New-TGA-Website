@@ -90,6 +90,9 @@ export const MESSAGE_SOURCE: PreviewSource = apiSource("/api/majlis/files", true
 /** A sponsored student's submitted files, read-only for their sponsor (Phase 5). */
 export const SPONSOR_SOURCE: PreviewSource = apiSource("/api/sponsor/files", false);
 
+/** Resource files (Resources & notices), for places inside another source. */
+export const RESOURCE_SOURCE: PreviewSource = API;
+
 const SourceContext = React.createContext<PreviewSource>(API);
 export const PreviewSourceProvider = SourceContext.Provider;
 export const usePreviewSource = () => React.useContext(SourceContext);

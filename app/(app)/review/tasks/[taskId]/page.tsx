@@ -8,6 +8,7 @@ import { classworkShell } from "@/lib/classwork/shell";
 import { canReviewTask, currentReviewer, type Reviewer } from "@/lib/classwork/policy";
 import { commentBank, loadSubmission, rubricFor, startReviewIfNew, taskRoster } from "@/lib/classwork/review";
 import { isUnreviewed } from "@/lib/classwork/status";
+import { reviewerTaskResources } from "@/lib/classwork/task-resources";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Review work | The Global Awakening" };
@@ -37,11 +38,13 @@ async function Content({ reviewer, taskId, chosenId, filter }: { reviewer: Revie
   const chosen = pool.find((e) => e.id === chosenId) ?? pool[0] ?? null;
   // Opening work moves it from SUBMITTED to IN_REVIEW.
   if (chosen) await startReviewIfNew(reviewer, chosen.id);
-  const [current, rubric, bank, roster] = await Promise.all([
+  const [current, rubric, bank, roster, resources] = await Promise.all([
     chosen ? loadSubmission(reviewer, chosen.id) : Promise.resolve(null),
     rubricFor(taskId),
     commentBank(reviewer),
     taskRoster(reviewer, taskId),
+    // canReviewTask already passed; each file is checked again with canViewFile.
+    reviewerTaskResources(taskId),
   ]);
   const all = roster?.entries ?? first.entries;
   return (
@@ -50,6 +53,7 @@ async function Content({ reviewer, taskId, chosenId, filter }: { reviewer: Revie
         basePath: `/review/tasks/${encodeURIComponent(taskId)}`,
         queueHref: "/review",
         task: first.task,
+        resources,
         // "Unreviewed only" keeps the open student in the list after a decision.
         roster: filter === "unreviewed" ? all.filter((e) => isUnreviewed(e.status) || e.id === chosen?.id) : all,
         counts: { total: all.length, unreviewed: all.filter((e) => isUnreviewed(e.status)).length, ready: all.filter((e) => e.status === "REVIEWED" || e.status === "RETURNED_FOR_REVISION").length },

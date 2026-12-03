@@ -38,7 +38,12 @@ export function BottomTabs({ items, activeId }: { items: NavItem[]; activeId: st
                   <NavIcon name={item.icon} className="size-5" />
                 </span>
                 <span className="max-w-full truncate">{item.short ?? item.label}</span>
-                {item.badge ? <span className="absolute top-1 right-[calc(50%-1.5rem)] size-2.5 rounded-full bg-primary" aria-label={`${item.badge} new`} /> : null}
+                {item.badge ? (
+                  <>
+                    <span aria-hidden="true" className="absolute top-1 right-[calc(50%-1.5rem)] size-2.5 rounded-full bg-primary ring-2 ring-background" />
+                    <span className="sr-only">, {item.badge} new</span>
+                  </>
+                ) : null}
               </Link>
             </li>
           );
