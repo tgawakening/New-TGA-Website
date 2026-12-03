@@ -4,8 +4,9 @@
  * stand-in (no database, no network).
  */
 import assert from "node:assert/strict";
-import test, { before, beforeEach } from "node:test";
+import test, { before, beforeEach, mock } from "node:test";
 import { randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { installFakePrisma, table, tables, defaults, type Row } from "./fixtures/fake-prisma";
 
 const base = "https://tga.example";
@@ -22,6 +23,40 @@ Object.assign(process.env, {
   ADMIN_API_TOKEN: SUPER_TOKEN,
 });
 installFakePrisma();
+
+/* A simulated page request for routes that read the signed-in user from
+ * next/headers (cookies()) rather than from the Request they are given, such
+ * as the agreement download via taskAdminRole(). Inside asPageRequest(),
+ * cookies() and headers() read that request; outside it they throw exactly as
+ * Next does when called outside a request scope, so every other call in this
+ * suite behaves as before. Test code only: no route or app code changes. */
+const pageRequest = new AsyncLocalStorage<Request>();
+function currentRequest() {
+  const request = pageRequest.getStore();
+  if (!request) throw new Error("`cookies` was called outside a request scope.");
+  return request;
+}
+function requestCookies() {
+  const pairs = (currentRequest().headers.get("cookie") ?? "").split(";").map((part) => part.trim()).filter(Boolean).map((part) => {
+    const at = part.indexOf("=");
+    return { name: part.slice(0, at), value: decodeURIComponent(part.slice(at + 1)) };
+  });
+  return {
+    get: (name: string) => pairs.find((c) => c.name === name),
+    getAll: (name?: string) => (name ? pairs.filter((c) => c.name === name) : pairs),
+    has: (name: string) => pairs.some((c) => c.name === name),
+    toString: () => pairs.map((c) => `${c.name}=${c.value}`).join("; "),
+  };
+}
+mock.module("next/headers", {
+  namedExports: {
+    cookies: async () => requestCookies(),
+    headers: async () => currentRequest().headers,
+    draftMode: async () => ({ isEnabled: false, enable() {}, disable() {} }),
+  },
+});
+/** Call a route handler as Next would for a page request: next/headers sees `request`. */
+const asPageRequest = (handler: Handler, request: Request) => pageRequest.run(request, () => handler(request));
 
 type Handler = (request: Request) => Promise<Response>;
 let createSession: typeof import("../lib/auth/session").createSession;
@@ -170,7 +205,9 @@ test("a Community Lead cannot read or export student records", async () => {
   assert.equal((await enrolmentsGet(req("/api/admin/sirah", lead))).status, 403);
   assert.equal((await enrolmentsGet(req("/api/admin/sirah?format=csv", lead))).status, 403);
   assert.equal((await ledgerGet(req(`/api/admin/sirah/ledger?id=${o.id}`, lead))).status, 403);
-  assert.equal((await agreementGet(req(`/api/admin/sirah/agreement?id=${o.id}`, lead))).status, 403);
+  const agreement = await asPageRequest(agreementGet, req(`/api/admin/sirah/agreement?id=${o.id}`, lead));
+  assert.equal(agreement.status, 403);
+  assert.equal((await agreement.json()).error, "Admin access is required.", "refused by the route's own role check, after the user lookup resolved");
 });
 
 test("only the Super Admin can retrieve totals, including the CSV", async () => {

@@ -29,7 +29,7 @@
     "test:sirah-scholarship": "node --conditions=react-server --import tsx --test scripts/test-sirah-scholarship.ts",
     "test:sirah-scholarship-card": "node --conditions=react-server --import tsx --test scripts/test-sirah-scholarship-card.ts",
     "test:sirah-custom-link": "node --conditions=react-server --import tsx --test scripts/test-sirah-admin-custom-link.ts",
-    "test:sirah-roles": "node --conditions=react-server --import tsx --test scripts/test-sirah-admin-roles.ts",
+    "test:sirah-roles": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-sirah-admin-roles.ts",
     "test:sirah-card-discounts": "node --conditions=react-server --import tsx --test scripts/test-sirah-card-discounts.ts",
     "test:sirah-records": "node --conditions=react-server --import tsx --test scripts/test-sirah-records.ts",
     "test:dashboard-admin-link": "node --import tsx --test scripts/test-dashboard-admin-link.ts",
