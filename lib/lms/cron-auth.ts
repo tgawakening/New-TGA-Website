@@ -18,3 +18,21 @@ export function checkCronAuth(request: Request, env: NodeJS.ProcessEnv = process
   const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
   return timingSafeEqual(digest(token), digest(secret)) ? { ok: true } : { ok: false, status: 401, error: "Unauthorized." };
 }
+
+/**
+ * The CRON_SECRET rule, or the existing ADMIN_API_TOKEN as the same bearer
+ * (for jobs that already hold that secret, such as the GitHub Actions
+ * schedules). Both compared in constant time; neither value is ever logged.
+ */
+export function checkCronOrAdminAuth(request: Request, env: NodeJS.ProcessEnv = process.env): CronAuth {
+  const cron = checkCronAuth(request, env);
+  if (cron.ok) return cron;
+  const admin = env.ADMIN_API_TOKEN?.trim();
+  const header = request.headers.get("authorization")?.trim() ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (admin && token) {
+    const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
+    if (timingSafeEqual(digest(token), digest(admin))) return { ok: true };
+  }
+  return cron.status === 503 && !admin ? cron : { ok: false, status: 401, error: "Unauthorized." };
+}

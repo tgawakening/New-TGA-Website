@@ -1,0 +1,54 @@
+name: File preview sweep
+
+# Triggers the file preview safety net every 10 minutes: queues files that
+# never had a preview and converts a small batch of pending ones (resources,
+# submitted classwork, files shared in the Majlis). Uploads already convert
+# straight away; this catches anything that was missed. The endpoint is
+# idempotent and safe to call repeatedly. Reuses the existing ADMIN_API_TOKEN
+# secret; no new secret is needed.
+
+on:
+  schedule:
+    # Every 10 minutes (cron is UTC). Scheduled runs only fire from the default
+    # branch once this workflow is on main.
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+# Never overlap two sweeps; let an in-flight run finish rather than cancel it.
+concurrency:
+  group: preview-sweep
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: POST previews/process
+        env:
+          ADMIN_API_TOKEN: ${{ secrets.ADMIN_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ADMIN_API_TOKEN:-}" ]; then
+            echo "::error::ADMIN_API_TOKEN secret is not set."
+            exit 1
+          fi
+          code=$(curl -sS \
+            --max-time 120 \
+            -o response.txt \
+            -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer ${ADMIN_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            https://tga-awakening.com/api/internal/lms/previews/process)
+          echo "HTTP ${code}"
+          echo "--- response body ---"
+          cat response.txt || true
+          echo
+          if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
+            echo "::error::previews/process returned non-2xx status ${code}"
+            exit 1
+          fi

@@ -1,5 +1,5 @@
 import { NextResponse, after } from "next/server";
-import { checkCronAuth } from "@/lib/lms/cron-auth";
+import { checkCronOrAdminAuth } from "@/lib/lms/cron-auth";
 import { sweepPreviews } from "@/lib/files/preview-pipeline";
 
 export const runtime = "nodejs";
@@ -7,8 +7,9 @@ export const dynamic = "force-dynamic";
 
 /**
  * POST /api/internal/lms/previews/process
- * For the scheduled job (same auth as the other internal LMS endpoints:
- * "Authorization: Bearer <CRON_SECRET>"). Queues files that never had a
+ * For the scheduled job: "Authorization: Bearer <CRON_SECRET>" (as the other
+ * internal LMS endpoints) or the existing ADMIN_API_TOKEN as the bearer (the
+ * GitHub Actions schedule, .github/workflows/preview-sweep.yml). Queues files that never had a
  * preview (the backfill for files uploaded before this feature) and processes
  * a small batch of PENDING ones whose lease is free or stale. Uploads already
  * convert straight away; this is the safety net. ?limit=1-20 (default 5),
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
-  const auth = checkCronAuth(request);
+  const auth = checkCronOrAdminAuth(request);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status, headers });
   const url = new URL(request.url);
   const limit = Number(url.searchParams.get("limit")) || 5;
