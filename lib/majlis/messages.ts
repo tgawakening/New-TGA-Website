@@ -281,10 +281,24 @@ export async function markRead(actor: MajlisActor, conversationId: string, seque
   await prisma.conversationParticipant.updateMany({ where: { conversationId: conversation.id, principalId: actor.principalId, lastReadSequence: { lt: target } }, data: { lastReadSequence: target, lastReadAt: now } });
 }
 
-/** Total unread across the actor's Majlis conversations (for the nav badge). */
-export async function unreadTotal(actor: MajlisActor) {
-  const rows = await prisma.conversationParticipant.findMany({ where: { principalId: actor.principalId, leftAt: null, conversation: { contextType: "MAJLIS", archivedAt: null } }, select: { conversationId: true, lastReadSequence: true } });
-  if (!rows.length) return 0;
-  const counts = await Promise.all(rows.map((r) => prisma.message.count({ where: { conversationId: r.conversationId, sequence: { gt: r.lastReadSequence }, parentMessageId: null, deletedAt: null, removedAt: null, senderPrincipalId: { not: actor.principalId } } })));
+/** Total unread across the actor's Majlis conversations, for the nav badge.
+ * Driven by each participant row's read marker (lastReadSequence): only
+ * conversations whose latest sequence is past the marker are counted, so a
+ * quiet Majlis costs one query. Muted conversations and messages from members
+ * the actor blocked, was blocked by, or muted are left out (as in the list). */
+export async function unreadTotal(actor: MajlisActor, now = new Date()) {
+  const rows = await prisma.conversationParticipant.findMany({
+    where: { principalId: actor.principalId, leftAt: null, OR: [{ mutedUntil: null }, { mutedUntil: { lte: now } }], conversation: { contextType: "MAJLIS", archivedAt: null } },
+    select: { conversationId: true, lastReadSequence: true, conversation: { select: { lastSequence: true } } },
+  });
+  const active = rows.filter((r) => BigInt(r.conversation.lastSequence) > BigInt(r.lastReadSequence));
+  if (!active.length) return 0;
+  const ctx = await context(actor);
+  const hidden = [...ctx.hiddenPrincipals];
+  const counts = await Promise.all(
+    active.map((r) =>
+      prisma.message.count({ where: { conversationId: r.conversationId, sequence: { gt: r.lastReadSequence }, parentMessageId: null, deletedAt: null, removedAt: null, senderPrincipalId: { notIn: [actor.principalId, ...hidden] } } }),
+    ),
+  );
   return counts.reduce((a, b) => a + b, 0);
 }

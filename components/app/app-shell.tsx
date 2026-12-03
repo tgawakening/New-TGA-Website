@@ -15,6 +15,7 @@ import { RoleSwitcher } from "./role-switcher";
 import { BottomTabs } from "./bottom-tabs";
 import { CommandMenu, openCommandMenu } from "./command-menu";
 import { ActiveView } from "./view-context";
+import { useMajlisUnread } from "@/components/majlis/use-unread";
 
 export type ShellViewer = {
   name: string;
@@ -39,6 +40,7 @@ export function AppShell({
   base = "/today",
   forcedView,
   layout = "page",
+  majlisUnread,
   children,
 }: {
   viewer: ShellViewer;
@@ -49,6 +51,8 @@ export function AppShell({
   forcedView?: AppView;
   /** "chat": no page padding, so a conversation can fill the screen. */
   layout?: "page" | "chat";
+  /** The design preview fixes the Majlis unread count instead of polling it. */
+  majlisUnread?: number;
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -70,7 +74,11 @@ export function AppShell({
     [base, router, setOptimisticView, view, viewer.defaultView],
   );
 
-  const nav = navFor(view, viewer.defaultView, { earnings: viewer.earnings }, base);
+  const baseNav = navFor(view, viewer.defaultView, { earnings: viewer.earnings }, base);
+  // The Majlis unread badge: polled for members, never in the design preview.
+  const polled = useMajlisUnread(majlisUnread === undefined && !base.startsWith("/preview") && baseNav.some((item) => item.id === "majlis"));
+  const unread = majlisUnread ?? polled;
+  const nav = unread ? baseNav.map((item) => (item.id === "majlis" ? { ...item, badge: unread } : item)) : baseNav;
   const staff = viewer.views.some((item) => item !== "student" && item !== "sponsor");
   const canSwitch = staff && viewer.views.length > 1;
   const context = React.useMemo(() => ({ view, switching, switchView }), [view, switching, switchView]);
@@ -189,8 +197,8 @@ function SidebarList({ items, activeId }: { items: NavItem[]; activeId: string }
                 <span className="truncate text-sm text-muted-foreground">{item.subtitle}</span>
               </span>
               {item.badge ? (
-                <span className="ml-auto rounded-full bg-primary px-2 text-sm font-semibold text-primary-foreground">
-                  {item.badge}
+                <span className="ml-auto shrink-0 rounded-full bg-primary px-2 text-sm font-semibold text-primary-foreground tabular-nums">
+                  {item.badge > 99 ? "99+" : item.badge}
                   <span className="sr-only"> new</span>
                 </span>
               ) : null}
