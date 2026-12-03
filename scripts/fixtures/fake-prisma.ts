@@ -31,7 +31,7 @@ const relationTable: Record<string, string> = {
 const toManyRelation: Record<string, [string, string]> = {
   audits: ["sirahAudit", "orderId"],
 };
-const OPS = ["in", "not", "lt", "lte", "gt", "gte", "contains", "equals"];
+const OPS = ["in", "notIn", "not", "lt", "lte", "gt", "gte", "contains", "equals"];
 function matchValue(actual: unknown, expected: unknown): boolean {
   if (expected === null) return actual === null || actual === undefined;
   if (expected instanceof Date) return actual instanceof Date && actual.getTime() === expected.getTime();
@@ -39,6 +39,7 @@ function matchValue(actual: unknown, expected: unknown): boolean {
     const e = expected as Record<string, unknown>;
     if ("equals" in e && !matchValue(actual, e.equals)) return false;
     if ("in" in e && !(e.in as unknown[]).includes(actual)) return false;
+    if ("notIn" in e && (e.notIn as unknown[]).includes(actual)) return false;
     if ("not" in e && matchValue(actual, e.not)) return false;
     if ("contains" in e && !String(actual ?? "").includes(String(e.contains))) return false;
     const n = (v: unknown) => (v instanceof Date ? v.getTime() : (v as number));
@@ -127,8 +128,13 @@ function delegate(name: string) {
       for (const r of rows().filter((x) => matches(x, args.where as Row))) {
         const by = args.by as string[];
         const key = JSON.stringify(by.map((k) => r[k]));
-        const group = groups.get(key) ?? { ...Object.fromEntries(by.map((k) => [k, r[k]])), _count: { _all: 0 } };
+        const group = groups.get(key) ?? { ...Object.fromEntries(by.map((k) => [k, r[k]])), _count: { _all: 0 }, _max: {} };
         (group._count as { _all: number })._all += 1;
+        for (const field of Object.keys((args._max as Row) ?? {})) {
+          const max = (group._max as Row)[field] as number | Date | undefined;
+          const value = r[field] as number | Date | undefined;
+          if (value !== undefined && value !== null && (max === undefined || value > max)) (group._max as Row)[field] = value;
+        }
         groups.set(key, group);
       }
       return [...groups.values()];
@@ -137,6 +143,10 @@ function delegate(name: string) {
     create: async (args: Row) => {
       const row: Row = { id: randomUUID(), createdAt: new Date(), updatedAt: new Date(), ...(defaults[name] || {}) };
       applyData(row, args.data as Row);
+      // Nested create of a conversation's participants (the Phase 1 / Majlis messaging tables).
+      const nestedParticipants = (args.data as Row).participants as Row | undefined;
+      if (name === "conversation" && nestedParticipants?.create)
+        for (const p of [nestedParticipants.create].flat() as Row[]) table("conversationParticipant").push({ id: randomUUID(), createdAt: new Date(), joinedAt: new Date(), lastReadSequence: 0, leftAt: null, mutedUntil: null, conversationId: row.id, ...p });
       const nestedProfile = (args.data as Row).studentProfile as Row | undefined;
       if (nestedProfile?.create) table("studentProfile").push({ id: randomUUID(), userId: row.id, ...(nestedProfile.create as Row) });
       rows().push(row);

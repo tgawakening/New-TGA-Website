@@ -8,11 +8,12 @@ import { derivedPdfKey, resourceFile, RESOURCE_FILE_SELECT, thumbnailKeyFor, typ
  * same for all of them (lib/files/preview-pipeline).
  *   resource   LmsResource (Resources & notices, Phase 2)
  *   task-file  LmsTaskAttachment (a student's submitted file, Phase 3)
+ *   message-file  MessageAttachment (a file shared in the Majlis, Phase 5)
  * Derived keys never collide across targets: resource keys are unchanged from
- * Phase 2, task files are prefixed. */
+ * Phase 2, task and message files are prefixed. */
 
-export type PreviewTarget = "resource" | "task-file";
-export const PREVIEW_TARGETS: readonly PreviewTarget[] = ["resource", "task-file"];
+export type PreviewTarget = "resource" | "task-file" | "message-file";
+export const PREVIEW_TARGETS: readonly PreviewTarget[] = ["resource", "task-file", "message-file"];
 
 export type PreviewState = {
   previewKey: string | null;
@@ -93,4 +94,34 @@ const taskFile: Adapter = {
   },
 };
 
-export const previewTargets: Record<PreviewTarget, Adapter> = { resource, "task-file": taskFile };
+/** Only Majlis files: Phase 1 staff-student attachments are left exactly as they were. */
+const MAJLIS_FILE = { state: "ATTACHED", message: { conversation: { contextType: "MAJLIS" } } } satisfies Prisma.MessageAttachmentWhereInput;
+
+const messageFile: Adapter = {
+  derivedKey: (id) => `derived/message-file-${id}.pdf`,
+  thumbnailKey: (id) => `thumbnails/message-file-${id}.png`,
+  async file(id) {
+    // Message files live in the classroom bucket (lib/sirah/spaces), once attached to a message.
+    const row = await prisma.messageAttachment.findUnique({ where: { id }, select: { ...TASK_FILE_SELECT, state: true } });
+    return row && row.state === "ATTACHED" ? { bucket: "stored", key: row.storageKey, contentType: row.contentType, filename: row.filename, size: Number(row.sizeBytes) } : null;
+  },
+  async update({ id, previewStatus, previewUpdatedAt, leaseFree }, data) {
+    const where: Prisma.MessageAttachmentWhereInput = {
+      ...(id ? { id } : {}),
+      ...(previewStatus !== undefined ? { previewStatus } : {}),
+      ...(previewUpdatedAt !== undefined ? { previewUpdatedAt } : {}),
+      ...MAJLIS_FILE,
+      ...leaseWhere(leaseFree),
+    };
+    return (await prisma.messageAttachment.updateMany({ where, data })).count;
+  },
+  async status(id) {
+    return (await prisma.messageAttachment.findUnique({ where: { id }, select: { previewStatus: true } }))?.previewStatus;
+  },
+  async due(now, limit) {
+    const rows = await prisma.messageAttachment.findMany({ where: { previewStatus: "PENDING", ...MAJLIS_FILE, ...leaseWhere(now) }, select: { id: true }, take: limit, orderBy: { createdAt: "asc" } });
+    return rows.map((row) => row.id);
+  },
+};
+
+export const previewTargets: Record<PreviewTarget, Adapter> = { resource, "task-file": taskFile, "message-file": messageFile };

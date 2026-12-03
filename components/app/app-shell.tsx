@@ -38,6 +38,7 @@ export function AppShell({
   activeId,
   base = "/today",
   forcedView,
+  layout = "page",
   children,
 }: {
   viewer: ShellViewer;
@@ -46,6 +47,8 @@ export function AppShell({
   base?: string;
   /** The design preview fixes the view instead of reading the URL. */
   forcedView?: AppView;
+  /** "chat": no page padding, so a conversation can fill the screen. */
+  layout?: "page" | "chat";
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -68,7 +71,7 @@ export function AppShell({
   );
 
   const nav = navFor(view, viewer.defaultView, { earnings: viewer.earnings }, base);
-  const staff = viewer.views.some((item) => item !== "student" && item !== "family");
+  const staff = viewer.views.some((item) => item !== "student" && item !== "sponsor");
   const canSwitch = staff && viewer.views.length > 1;
   const context = React.useMemo(() => ({ view, switching, switchView }), [view, switching, switchView]);
 
@@ -147,7 +150,10 @@ export function AppShell({
             id="main"
             tabIndex={-1}
             aria-busy={switching}
-            className="mx-auto w-full max-w-6xl px-4 pt-6 pb-32 outline-none sm:px-6 lg:px-10 lg:pt-10 lg:pb-16"
+            className={cn(
+              "outline-none",
+              layout === "chat" ? "w-full pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0" : "mx-auto w-full max-w-6xl px-4 pt-6 pb-32 sm:px-6 lg:px-10 lg:pt-10 lg:pb-16",
+            )}
           >
             {children}
           </main>
