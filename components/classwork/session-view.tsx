@@ -13,7 +13,8 @@ import { JoinButton, RecordingPlayer } from "./live-parts";
 
 /* The Session (class) page: the unit everything hangs off. Header (title,
  * date, teacher), then tabs Overview, Task, Resources, Recording, Discussion.
- * The Discussion tab is a stub until class threads exist (no messaging here). */
+ * The Discussion tab shows the class's Majlis group (lib/majlis/class-group),
+ * passed in already filtered by the Majlis policy. */
 
 export type SessionTab = "overview" | "task" | "resources" | "recording" | "discussion";
 export const SESSION_TABS: { id: SessionTab; label: string }[] = [
@@ -24,7 +25,7 @@ export const SESSION_TABS: { id: SessionTab; label: string }[] = [
   { id: "discussion", label: "Discussion" },
 ];
 
-export function SessionView({ data, tab, taskPanel, basePath, track = true }: { data: SessionPageData; tab: SessionTab; taskPanel: React.ReactNode; basePath: string; track?: boolean }) {
+export function SessionView({ data, tab, taskPanel, discussion = null, basePath, track = true }: { data: SessionPageData; tab: SessionTab; taskPanel: React.ReactNode; discussion?: React.ReactNode; basePath: string; track?: boolean }) {
   const s = data.summary;
   const upcoming = s.phase === "upcoming" || s.phase === "live";
   return (
@@ -172,17 +173,17 @@ export function SessionView({ data, tab, taskPanel, basePath, track = true }: { 
           </Card>
         ))}
 
-      {tab === "discussion" && (
+      {tab === "discussion" && discussion}
+      {tab === "discussion" && !discussion && (
         <Card>
           <div className="flex flex-col items-center gap-3 py-6 text-center">
             <span className="flex size-14 items-center justify-center rounded-full bg-brand-soft text-accent-foreground" aria-hidden="true">
               <MessagesSquareIcon className="size-6" />
             </span>
-            <Badge tone="gold">Coming soon</Badge>
             <h2 className="text-xl font-semibold">A place to talk about this class</h2>
-            <p className="max-w-md text-base text-muted-foreground">Class discussions are on their way. Until then, you can message your teacher privately in The Majlis.</p>
+            <p className="max-w-md text-base text-muted-foreground">Class conversations happen in The Majlis.</p>
             <Button asChild variant="secondary">
-              <Link href="/seerah/classroom/messages">Open The Majlis</Link>
+              <Link href="/majlis">Open The Majlis</Link>
             </Button>
           </div>
         </Card>

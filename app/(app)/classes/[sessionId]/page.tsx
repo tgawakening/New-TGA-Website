@@ -12,6 +12,9 @@ import { classworkShell } from "@/lib/classwork/shell";
 import { isId } from "@/lib/classwork/policy";
 import { sessionPage } from "@/lib/classwork/live-classes";
 import { studentTask } from "@/lib/classwork/student-task";
+import { ClassDiscussionPanel } from "@/components/classwork/class-discussion";
+import { majlisActor } from "@/lib/majlis/access";
+import { classDiscussion } from "@/lib/majlis/class-group";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Class | The Global Awakening" };
@@ -41,5 +44,7 @@ async function Content({ userId, name, sessionId, tab }: { userId: string; name:
   const data = await sessionPage(userId, sessionId, classroomClock(await viewerTimeZone()));
   if (!data) notFound();
   const first = tab === "task" && data.summary.tasks[0] ? await studentTask(userId, name, data.summary.tasks[0].id) : null;
-  return <SessionView data={data} tab={tab} basePath={`/classes/${encodeURIComponent(sessionId)}`} taskPanel={first ? <TaskPanelLive data={first} /> : null} />;
+  // The class's Majlis group, after the Majlis member gate (only on that tab).
+  const discussion = tab === "discussion" ? <ClassDiscussionPanel data={await classDiscussion(await majlisActor(), data.cohortId)} /> : null;
+  return <SessionView data={data} tab={tab} basePath={`/classes/${encodeURIComponent(sessionId)}`} taskPanel={first ? <TaskPanelLive data={first} /> : null} discussion={discussion} />;
 }
