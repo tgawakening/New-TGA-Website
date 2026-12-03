@@ -1379,9 +1379,18 @@ model Conversation {
   createdAt     DateTime @default(now()) @db.DateTime(3)
   updatedAt     DateTime @updatedAt @db.DateTime(3)
   archivedAt    DateTime? @db.DateTime(3)
+  /// Phase 5 (The Majlis). Null on Phase 1 staff-student conversations.
+  /// noticeboard | salam | barakah | group | dm
+  kind          String?   @db.VarChar(32)
+  description   String?   @db.VarChar(500)
+  /// Minimum seconds between one member's posts in a space; null = off.
+  slowModeSeconds Int?
+  /// MessagingPrincipal.id of the space's creator (scalar, no foreign key).
+  createdByPrincipalId String? @db.VarChar(191)
   participants  ConversationParticipant[]
   messages      Message[]
   @@index([contextType, contextId], map: "Conversation_context_idx")
+  @@index([kind, archivedAt])
 }
 
 model ConversationParticipant {
@@ -1393,6 +1402,8 @@ model ConversationParticipant {
   lastReadAt       DateTime? @db.DateTime(3)
   joinedAt         DateTime @default(now()) @db.DateTime(3)
   leftAt           DateTime? @db.DateTime(3)
+  /// Phase 5: notifications from this conversation are muted until then.
+  mutedUntil       DateTime? @db.DateTime(3)
   conversation     Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, map: "ConversationParticipant_conversation_fkey")
   principal        MessagingPrincipal @relation(fields: [principalId], references: [id], onDelete: Restrict, map: "ConversationParticipant_principal_fkey")
   @@unique([conversationId, principalId], map: "ConversationParticipant_conversation_principal_key")
@@ -1427,6 +1438,15 @@ model Message {
   updatedAt         DateTime @updatedAt @db.DateTime(3)
   editedAt          DateTime? @db.DateTime(3)
   deletedAt         DateTime? @db.DateTime(3)
+  /// Phase 5 (The Majlis). A reply in a thread: the top-level Message.id (scalar, no foreign key).
+  parentMessageId   String?   @db.VarChar(191)
+  pinnedAt          DateTime? @db.DateTime(3)
+  pinnedByPrincipalId String? @db.VarChar(191)
+  /// Removed by a moderator (the body is kept for moderators).
+  removedAt         DateTime? @db.DateTime(3)
+  removedByPrincipalId String? @db.VarChar(191)
+  /// The first version of an edited message, kept for moderators.
+  originalBody      String?   @db.LongText
   conversation      Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, map: "Message_conversation_fkey")
   sender            MessagingPrincipal @relation(fields: [senderPrincipalId], references: [id], onDelete: Restrict, map: "Message_sender_fkey")
   broadcast         MessageBroadcast? @relation(fields: [broadcastId], references: [id], onDelete: Restrict, map: "Message_broadcast_fkey")
@@ -1436,6 +1456,9 @@ model Message {
   @@unique([senderPrincipalId, clientMessageId], map: "Message_sender_client_key")
   @@unique([broadcastId, conversationId], map: "Message_broadcast_conversation_key")
   @@index([conversationId, createdAt], map: "Message_conversation_created_idx")
+  @@index([parentMessageId])
+  @@index([conversationId, pinnedAt])
+  @@index([conversationId, updatedAt])
 }
 
 model MessageAttachment {
@@ -1449,10 +1472,18 @@ model MessageAttachment {
   state               String @db.VarChar(32)
   expiresAt           DateTime? @db.DateTime(3)
   createdAt           DateTime @default(now()) @db.DateTime(3)
+  /// Phase 5: the shared preview pipeline (same columns as LmsTaskAttachment).
+  previewKey          String?   @db.VarChar(191)
+  previewStatus       String?   @db.VarChar(16)
+  thumbnailKey        String?   @db.VarChar(191)
+  pageCount           Int?
+  previewError        String?   @db.VarChar(64)
+  previewUpdatedAt    DateTime? @db.DateTime(3)
   message             Message? @relation(fields: [messageId], references: [id], onDelete: Restrict, map: "MessageAttachment_message_fkey")
   uploader            MessagingPrincipal @relation(fields: [uploaderPrincipalId], references: [id], onDelete: Restrict, map: "MessageAttachment_uploader_fkey")
   @@index([messageId], map: "MessageAttachment_message_idx")
   @@index([state, expiresAt], map: "MessageAttachment_cleanup_idx")
+  @@index([previewStatus, previewUpdatedAt])
 }
 
 model MessageDelivery {
@@ -1583,4 +1614,152 @@ model RecordingWatch {
 
   @@unique([studentUserId, recordingKey])
   @@index([recordingKey])
+}
+
+/* ---------- Phase 5: The Majlis and Sponsors ----------
+ * New tables reference other rows by plain scalar ids, each with an explicit
+ * index, and no @relation blocks: there are no foreign keys. Joins happen in
+ * app code (lib/majlis, lib/sponsor). Every status / kind is a String
+ * validated with zod. */
+
+/// A member's public face in the Majlis directory. visibility: members | private.
+model MemberProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique @db.VarChar(191)
+  displayName String?  @db.VarChar(120)
+  /// Profession or field, e.g. "Medicine".
+  field       String?  @db.VarChar(120)
+  /// JSON array of short interest tags.
+  interests   String?  @db.Text
+  bio         String?  @db.Text
+  visibility  String   @default("members") @db.VarChar(16)
+  website     String?  @db.VarChar(300)
+  linkedin    String?  @db.VarChar(300)
+  location    String?  @db.VarChar(120)
+  createdAt   DateTime @default(now()) @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @db.DateTime(3)
+
+  @@index([field])
+  @@index([visibility])
+}
+
+/// One emoji from the small reaction set, once per member per message.
+model MessageReaction {
+  id          String   @id @default(cuid())
+  messageId   String   @db.VarChar(191)
+  principalId String   @db.VarChar(191)
+  emoji       String   @db.VarChar(16)
+  createdAt   DateTime @default(now()) @db.DateTime(3)
+
+  @@unique([messageId, principalId, emoji])
+  @@index([messageId])
+  @@index([principalId])
+}
+
+/// Between two members. kind: BLOCK (no DMs either way, hidden from each
+/// other) | MUTE (the muter stops seeing the other's posts).
+model MemberRestriction {
+  id           String   @id @default(cuid())
+  userId       String   @db.VarChar(191)
+  targetUserId String   @db.VarChar(191)
+  kind         String   @db.VarChar(16)
+  createdAt    DateTime @default(now()) @db.DateTime(3)
+
+  @@unique([userId, targetUserId, kind])
+  @@index([targetUserId])
+}
+
+/// A member's report of a message. status: OPEN | DISMISSED | ACTIONED.
+model ContentReport {
+  id                  String    @id @default(cuid())
+  messageId           String    @db.VarChar(191)
+  conversationId      String    @db.VarChar(191)
+  reporterPrincipalId String    @db.VarChar(191)
+  /// The reported message's author (MessagingPrincipal.id).
+  subjectPrincipalId  String    @db.VarChar(191)
+  /// spam | harassment | inappropriate | misinformation | other
+  reason              String    @db.VarChar(32)
+  note                String?   @db.Text
+  status              String    @default("OPEN") @db.VarChar(16)
+  resolvedAt          DateTime? @db.DateTime(3)
+  resolvedByPrincipalId String? @db.VarChar(191)
+  createdAt           DateTime  @default(now()) @db.DateTime(3)
+
+  @@unique([messageId, reporterPrincipalId])
+  @@index([status, createdAt])
+  @@index([messageId])
+  @@index([conversationId])
+  @@index([reporterPrincipalId])
+  @@index([subjectPrincipalId])
+}
+
+/// A moderator's decision. action: DISMISS | REMOVE_MESSAGE | MUTE_USER |
+/// BAN_USER | LIFT. A MUTE_USER or BAN_USER is in force until expiresAt (if
+/// set) and while liftedAt is null. Bans and mutes apply to the Majlis only.
+model ModerationAction {
+  id                 String    @id @default(cuid())
+  action             String    @db.VarChar(32)
+  reportId           String?   @db.VarChar(191)
+  messageId          String?   @db.VarChar(191)
+  targetPrincipalId  String?   @db.VarChar(191)
+  actorPrincipalId   String    @db.VarChar(191)
+  reason             String?   @db.VarChar(500)
+  expiresAt          DateTime? @db.DateTime(3)
+  liftedAt           DateTime? @db.DateTime(3)
+  createdAt          DateTime  @default(now()) @db.DateTime(3)
+
+  @@index([targetPrincipalId, action])
+  @@index([reportId])
+  @@index([messageId])
+  @@index([actorPrincipalId])
+}
+
+/// Append-only record of every moderation and sponsor-access change. The app
+/// only ever inserts rows here; nothing updates or deletes them.
+model ModerationAuditLog {
+  id               String   @id @default(cuid())
+  actorPrincipalId String?  @db.VarChar(191)
+  actorLabel       String   @db.VarChar(191)
+  action           String   @db.VarChar(48)
+  subjectType      String   @db.VarChar(32)
+  subjectId        String   @db.VarChar(191)
+  /// Small JSON with the before/after facts of the change.
+  detail           String?  @db.Text
+  createdAt        DateTime @default(now()) @db.DateTime(3)
+
+  @@index([subjectType, subjectId])
+  @@index([actorPrincipalId])
+  @@index([createdAt])
+}
+
+/// An extra role held alongside User.role (which is a MySQL enum and is left
+/// untouched). role: SPONSOR. Active while revokedAt is null.
+model RoleGrant {
+  id              String    @id @default(cuid())
+  userId          String    @db.VarChar(191)
+  role            String    @db.VarChar(32)
+  grantedBy       String    @db.VarChar(191)
+  grantedAt       DateTime  @default(now()) @db.DateTime(3)
+  revokedAt       DateTime? @db.DateTime(3)
+  revokedBy       String?   @db.VarChar(191)
+
+  @@index([userId, role])
+  @@index([role, revokedAt])
+}
+
+/// A sponsor funds a student and may follow their progress. status: ACTIVE | ENDED.
+model SponsorLink {
+  id            String    @id @default(cuid())
+  sponsorUserId String    @db.VarChar(191)
+  studentUserId String    @db.VarChar(191)
+  status        String    @default("ACTIVE") @db.VarChar(16)
+  startedAt     DateTime  @default(now()) @db.DateTime(3)
+  endedAt       DateTime? @db.DateTime(3)
+  note          String?   @db.VarChar(500)
+  createdBy     String    @db.VarChar(191)
+  endedBy       String?   @db.VarChar(191)
+
+  @@index([sponsorUserId])
+  @@index([studentUserId])
+  @@index([status])
 }
