@@ -47,7 +47,7 @@ export function liveFixture(now: Date, withLive = false): LiveClassesData {
       ] },
       { week: 5, label: "Week 5", classes: [cls("s5", "The first revelation", new Date(now.getTime() - 20 * D), 5, { recording: rec("external:r5", true), resourceCount: 1 })] },
     ],
-    extras: [{ id: "x1", title: "Welcome to Beyond Chronology", added: "Mon 1 Sept", recording: rec("external:x1", true), tasks: [] }],
+    extras: [{ id: "x1", title: "Welcome to Beyond Chronology", added: "Mon 1 Sept", addedAt: new Date(now.getTime() - 30 * D).toISOString(), recording: rec("external:x1", true), tasks: [] }],
   };
 }
 

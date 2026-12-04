@@ -161,20 +161,20 @@
   box-shadow: inset 0 3px 0 var(--gold-line), inset 0 0 0 1px var(--hero-rule), var(--elevation-lift);
 }
 
-/* A single, very quiet geometric field: the brand's eight-point star. */
+/* A soft, quiet texture: one flowing vine line (organic curves only). */
 .dispatch::before {
   content: "";
   position: absolute;
-  inset: -20% -10% auto auto;
+  inset: auto -6% -18% auto;
   z-index: -1;
-  width: 26rem;
-  aspect-ratio: 1;
-  opacity: 0.08;
+  width: 34rem;
+  aspect-ratio: 5 / 3;
+  opacity: 0.1;
   pointer-events: none;
   /* Drawn in the panel's own ink, so it reads on the ivory and the charcoal hero. */
   background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23000' stroke-width='.6'%3E%3Crect x='20' y='20' width='60' height='60'/%3E%3Crect x='20' y='20' width='60' height='60' transform='rotate(45 50 50)'/%3E%3Ccircle cx='50' cy='50' r='42'/%3E%3Ccircle cx='50' cy='50' r='14'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23000' stroke-width='.6'%3E%3Crect x='20' y='20' width='60' height='60'/%3E%3Crect x='20' y='20' width='60' height='60' transform='rotate(45 50 50)'/%3E%3Ccircle cx='50' cy='50' r='42'/%3E%3Ccircle cx='50' cy='50' r='14'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20200%20120'%20fill='none'%20stroke='%23000'%20stroke-width='1.1'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M-6%2096%20C%2030%2070%2052%20104%2086%2078%20S%20140%2030%20176%2046%20S%20214%2030%20214%2018'/%3E%3Cpath%20d='M40%2086%20c%20-4%20-14%208%20-24%2018%20-18%20c%207%204%204%2013%20-3%2012%20M108%2058%20c%202%20-16%2018%20-20%2025%20-10%20c%204%207%20-2%2013%20-8%209%20M150%2038%20c%20-8%20-12%200%20-24%2012%20-21%20c%208%202%208%2011%201%2012%20M70%2090%20c%206%2012%2020%2012%2023%202'/%3E%3Cpath%20d='M22%2082%20q%204%20-16%2020%20-18%20q%20-4%2016%20-20%2018%20z%20M94%2072%20q%2012%20-10%2026%20-2%20q%20-12%2010%20-26%202%20z%20M128%2044%20q%202%20-16%2018%20-20%20q%20-2%2016%20-18%2020%20z%20M186%2030%20q%208%20-12%2022%20-8%20q%20-8%2012%20-22%208%20z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20200%20120'%20fill='none'%20stroke='%23000'%20stroke-width='1.1'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M-6%2096%20C%2030%2070%2052%20104%2086%2078%20S%20140%2030%20176%2046%20S%20214%2030%20214%2018'/%3E%3Cpath%20d='M40%2086%20c%20-4%20-14%208%20-24%2018%20-18%20c%207%204%204%2013%20-3%2012%20M108%2058%20c%202%20-16%2018%20-20%2025%20-10%20c%204%207%20-2%2013%20-8%209%20M150%2038%20c%20-8%20-12%200%20-24%2012%20-21%20c%208%202%208%2011%201%2012%20M70%2090%20c%206%2012%2020%2012%2023%202'/%3E%3Cpath%20d='M22%2082%20q%204%20-16%2020%20-18%20q%20-4%2016%20-20%2018%20z%20M94%2072%20q%2012%20-10%2026%20-2%20q%20-12%2010%20-26%202%20z%20M128%2044%20q%202%20-16%2018%20-20%20q%20-2%2016%20-18%2020%20z%20M186%2030%20q%208%20-12%2022%20-8%20q%20-8%2012%20-22%208%20z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .dispatch::after {

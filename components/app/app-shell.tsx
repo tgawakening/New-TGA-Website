@@ -10,7 +10,7 @@ import { applyLaunchGates, featureOpen } from "@/lib/app/launch-flags";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 import { NavIcon } from "./nav-icon";
-import { BrandLockup, StarMark } from "./brand-mark";
+import { AppLogo, BrandLockup } from "./brand-mark";
 import { AccountMenu } from "./account-menu";
 import { RoleSwitcher } from "./role-switcher";
 import { BottomTabs } from "./bottom-tabs";
@@ -154,8 +154,7 @@ export function AppShell({
         {/* Mobile top bar */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-border bg-background/85 px-3 backdrop-blur-xl backdrop-saturate-150 lg:hidden">
           <Link href={todayHref(view, viewer.defaultView, base)} className="inline-flex min-h-11 items-center gap-2.5 rounded-md px-1">
-            <StarMark className="size-7" />
-            <span className={cn("font-display text-[1.0625rem] font-semibold tracking-tight", (canSwitch || staff) && "hidden sm:inline")}>The Global Awakening</span>
+            <AppLogo className={cn("w-28", (canSwitch || staff) && "max-sm:w-24")} sizes="112px" />
           </Link>
           <div className="flex items-center gap-1">
             {canSwitch && <RoleSwitcher views={viewer.views} compact />}

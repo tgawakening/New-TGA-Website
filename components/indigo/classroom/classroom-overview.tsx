@@ -200,7 +200,7 @@ export function ClassroomOverview({
           <SectionHead id="chronicle">The chronicle</SectionHead>
           <p className={s.sectionLede}>
             Every session, week by week. Open one for its notes, materials and recording. Times are your time ({clock.zoneName}).{" "}
-            <Link href={`${base}/schedule`}>Full schedule and recordings</Link>
+            <Link href="/classes">Full schedule and recordings</Link>
           </p>
           <Chronicle base={base} tab={chronicleTab} sessions={liveSessions} lessons={lessons} completedIds={completedIds}
             nextSessionId={live?.next?.id} nextLessonId={next?.id} now={now} clock={clock}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
 import { LiveStatusRefresh } from "@/components/sirah/live-status-refresh";
 import { ClassroomCountdown } from "@/components/sirah/classroom-countdown";
-import { Rosette } from "@/components/indigo/ornaments";
+import { VineOrnament } from "@/components/app/brand-mark";
 import { RenewalCycle } from "@/components/sirah/renewal-cycle";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -21,6 +21,9 @@ import {
 } from "@/components/sirah/dashboard-registration";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { paymentPlanTypeLabels } from "@/lib/course-payment";
+import { paymentLineLabel } from "@/lib/money-display";
+import { cycleDateLabel } from "@/lib/sirah/billing-cycle";
+import { initialPhone, dialCodeFor } from "./phone-split";
 import s from "./student-dashboard.module.css";
 
 /** The student's next live class (read-only, from the dashboard page). */
@@ -41,6 +44,10 @@ type DashboardProps = {
   /** The student's own cohort recordings, newest first (empty: none yet or no classroom access). */
   recentRecordings?: DashboardRecording[];
   resourceCount?: number | null;
+  /** Published notices (null: no classroom access). */
+  noticeCount?: number | null;
+  /** The newest few resources and notices, newest first. */
+  resourcePreview?: ResourcePreview[];
   serverNow: string;
   /** The classroom inbox (null: not enrolled in a cohort). Its unread count shows on the Updates link. */
   inbox?: { href: string; unread: number } | null;
@@ -76,6 +83,8 @@ type DashboardProps = {
     }>;
     registrations: Array<{
       id: string;
+      /** Amounts stored in minor units (Sīrah rows) rather than the older convention. */
+      storedInMinor?: boolean;
       selectedCurrency: string;
       finalAmount: number;
       paymentPlanType: "SUBSCRIPTION" | "FULL_COURSE";
@@ -103,30 +112,33 @@ type DashboardProps = {
 };
 
 type DashboardRecording = { title: string; href: string; external: boolean };
+export type ResourcePreview = { id: string; title: string; kind: "file" | "link" | "notice" };
 
-function formatMoney(amount: number, currency: string) {
-  const normalizedCurrency = currency.toUpperCase();
-  const formattedAmount = normalizedCurrency === "GBP" ? amount / 100 : amount;
+type RegistrationRow = DashboardProps["user"]["registrations"][number];
 
-  try {
-    return new Intl.NumberFormat("en-GB", {
-      style: "currency",
-      currency: normalizedCurrency,
-      maximumFractionDigits: 2,
-    }).format(formattedAmount);
-  } catch {
-    return `${normalizedCurrency} ${formattedAmount}`;
-  }
+/** A registration's amount in its own stored currency (never a default),
+ * per month on a monthly plan. */
+function registrationAmount(registration: RegistrationRow) {
+  return paymentLineLabel({
+    amount: registration.payment?.amount ?? registration.finalAmount,
+    currency: registration.payment?.currency ?? registration.selectedCurrency,
+    storedInMinor: Boolean(registration.storedInMinor),
+    monthly: registration.paymentPlanType === "SUBSCRIPTION",
+    method: registration.paymentMethod,
+  });
 }
 
-export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, serverNow, inbox = null, sponsors = [], community = true }: DashboardProps) {
+export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, noticeCount = null, resourcePreview = [], serverNow, inbox = null, sponsors = [], community = true }: DashboardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [fullName, setFullName] = useState(user.fullName);
-  const [phoneCountryCode, setPhoneCountryCode] = useState(user.phoneCountryCode);
-  const [phoneNumber, setPhoneNumber] = useState(user.phoneNumber);
   const [countryCode, setCountryCode] = useState(user.studentProfile?.countryCode ?? "GB");
+  // The saved code and number, re-split so the code is only the country's
+  // dial code (e.g. "+9230" + "0123456" -> "+92" + "300123456").
+  const [phone] = useState(() => initialPhone(user.phoneCountryCode, user.phoneNumber, user.studentProfile?.countryCode ?? "GB"));
+  const [phoneCountryCode, setPhoneCountryCode] = useState(phone.code);
+  const [phoneNumber, setPhoneNumber] = useState(phone.number);
   const [countryName, setCountryName] = useState(user.studentProfile?.countryName ?? "United Kingdom");
   const [timezone, setTimezone] = useState(user.studentProfile?.timezone ?? "");
   const [saving, setSaving] = useState(false);
@@ -508,14 +520,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
         <Fact label="Registration status">{latestRegistration?.status ?? "N/A"}</Fact>
         <Fact label="Payment status">{latestRegistration?.payment?.status ?? "N/A"}</Fact>
         <Fact label="Reference">{latestRegistration?.paymentReference ?? "N/A"}</Fact>
-        <Fact label="Latest amount">
-          {latestRegistration
-            ? formatMoney(
-                latestRegistration.payment?.amount ?? latestRegistration.finalAmount,
-                latestRegistration.payment?.currency ?? latestRegistration.selectedCurrency,
-              )
-            : "N/A"}
-        </Fact>
+        <Fact label="Latest amount">{latestRegistration ? registrationAmount(latestRegistration) : "N/A"}</Fact>
         <Fact label="Paid at">
           {latestRegistration?.payment?.paidAt ? new Date(latestRegistration.payment.paidAt).toLocaleString() : "Pending or awaiting review"}
         </Fact>
@@ -614,11 +619,18 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
         <div className={s.formRow}>
           <label className={s.field}>
             Phone Country Code
-            <input value={phoneCountryCode} onChange={(event) => setPhoneCountryCode(event.target.value)} required />
+            <input value={phoneCountryCode} readOnly aria-describedby="phone-code-hint" className={s.readOnly} />
+            <span id="phone-code-hint" className={s.fieldHint}>Set by your country</span>
           </label>
           <label className={s.field}>
             Phone Number
-            <input value={phoneNumber} onChange={(event) => setPhoneNumber(event.target.value)} required />
+            <input
+              value={phoneNumber}
+              onChange={(event) => setPhoneNumber(event.target.value.replace(/\D/g, ""))}
+              inputMode="tel"
+              autoComplete="tel-national"
+              required
+            />
           </label>
         </div>
         <label className={s.field}>
@@ -630,9 +642,8 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
               const match = countryEntries.find((entry) => entry.code === nextCode);
               setCountryCode(nextCode);
               setCountryName(match?.name ?? nextCode);
-              if (match?.phone) {
-                setPhoneCountryCode(`+${match.phone}`);
-              }
+              const dial = dialCodeFor(nextCode);
+              if (dial) setPhoneCountryCode(dial);
             }}
           >
             {countryEntries.map((entry) => (
@@ -670,9 +681,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
                     {paymentPlanTypeLabels[registration.paymentPlanType]} - {registration.paymentMethod} - {registration.status}
                   </p>
                 </div>
-                <span className={s.itemValue}>
-                  {formatMoney(registration.payment?.amount ?? registration.finalAmount, registration.payment?.currency ?? registration.selectedCurrency)}
-                </span>
+                <span className={s.itemValue}>{registrationAmount(registration)}</span>
               </li>
             ))
           : null}
@@ -722,7 +731,8 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
   const showNextClass = !!nextLiveClass && (nextLiveClass.live || new Date(nextLiveClass.startsAt).getTime() - clockNow <= 24 * 60 * 60 * 1000);
   const nextClassCard = (
     <section className={`${s.nextCard} ${showNextClass && nextLiveClass?.live ? s.nextLive : ""}`} aria-labelledby="next-class-title">
-      <Rosette className={s.heroRosette} />
+      <span className={s.heroWash} aria-hidden="true" />
+      <VineOrnament className={s.heroVine} />
       <div className={s.nextBody}>
         <p className={s.cardTitle}>{showNextClass ? (nextLiveClass?.live ? "Happening now" : "Your next live class") : latestRecording ? "Continue with your latest recording" : "Your learning journey"}</p>
         {showNextClass && nextLiveClass ? (
@@ -749,7 +759,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
         ) : latestRecording ? (
           <a href={latestRecording.href} className={s.btn} {...(latestRecording.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>Watch recording <span aria-hidden="true">→</span></a>
         ) : null}
-        {classroomOpen ? <Link href="/seerah/classroom/schedule" className={showNextClass && nextLiveClass?.joinable || latestRecording && !showNextClass ? s.btnGhost : s.btn}>View live classes</Link> : null}
+        {classroomOpen ? <Link href="/classes" className={showNextClass && nextLiveClass?.joinable || latestRecording && !showNextClass ? s.btnGhost : s.btn}>View live classes</Link> : null}
       </div>
     </section>
   );
@@ -794,18 +804,36 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
     </section>
   );
 
+  // The order the Payments tile describes: the enrolled monthly one if there
+  // is one (its next due date), otherwise the newest.
+  const billingOrder = sirahOrders.find((order) => order.plan === "MONTHLY" && order.enrolmentState === "ACTIVE" && !order.cancelled && order.nextBillingAt) ?? latestSirahOrder;
+  const resourcesMeta =
+    resourceCount === null
+      ? undefined
+      : [`${resourceCount} ${resourceCount === 1 ? "resource" : "resources"}`, noticeCount ? `${noticeCount} ${noticeCount === 1 ? "notice" : "notices"}` : null].filter(Boolean).join(" · ");
+  const resourcesPreview = resourcePreview.length ? (
+    <ul className={s.tilePreview}>
+      {resourcePreview.map((item) => (
+        <li key={`${item.kind}-${item.id}`}>
+          <span className={s.tilePreviewIcon}>{PREVIEW_ICONS[item.kind]}</span>
+          <span className={s.tilePreviewTitle}>{item.title}</span>
+        </li>
+      ))}
+    </ul>
+  ) : null;
+
   const tiles = (
     <nav className={s.tiles} aria-label="Quick actions">
-      <Tile href="/seerah/classroom/schedule" icon={ICONS.live} locked={!classroomOpen} hint={lockedHint} meta={nextLiveClass ? <LocalTime iso={nextLiveClass.startsAt} fallback={nextLiveClass.when} fallbackZone={nextLiveClass.zone} /> : "No class scheduled"}>
+      <Tile href="/classes" icon={ICONS.live} locked={!classroomOpen} hint={lockedHint} meta={nextLiveClass ? <LocalTime iso={nextLiveClass.startsAt} fallback={nextLiveClass.when} fallbackZone={nextLiveClass.zone} /> : "No class scheduled"}>
         Live classes
       </Tile>
-      <Tile href="/seerah/classroom#resources" icon={ICONS.resources} locked={!classroomOpen} hint={lockedHint} meta={resourceCount === null ? undefined : `${resourceCount} ${resourceCount === 1 ? "resource" : "resources"} available`}>
+      <Tile href="/seerah/classroom#resources" icon={ICONS.resources} locked={!classroomOpen} hint={lockedHint} meta={resourcesMeta} preview={classroomOpen ? resourcesPreview : undefined}>
         Resources &amp; notices
       </Tile>
-      <Tile href="#payments" icon={ICONS.payments} onClick={go("payments")} meta={latestSirahOrder ? <>{sirahPlanLabel(latestSirahOrder)}{latestSirahOrder.plan === "MONTHLY" && latestSirahOrder.nextBillingAt ? <> · Next due <LocalTime iso={latestSirahOrder.nextBillingAt} fallback={new Date(latestSirahOrder.nextBillingAt).toLocaleDateString("en-GB")} fallbackZone="" /></> : ` · ${sirahOrderStatus(latestSirahOrder).label}`}</> : latestRegistration ? `${latestPaymentPlanLabel} · ${latestRegistration.status}` : undefined}>
+      <Tile href="#payments" icon={ICONS.payments} onClick={go("payments")} meta={billingOrder ? <>{sirahPlanLabel(billingOrder)}{billingOrder.plan === "MONTHLY" && billingOrder.nextBillingAt ? ` · Next due ${cycleDateLabel(new Date(billingOrder.nextBillingAt))}` : ` · ${sirahOrderStatus(billingOrder).label}`}</> : latestRegistration ? `${latestPaymentPlanLabel} · ${latestRegistration.status}` : undefined}>
         Payments &amp; subscription
       </Tile>
-      <Tile href="/seerah/register" icon={ICONS.seat} meta="Invite someone to learn alongside our community.">
+      <Tile href="/seerah/register" icon={ICONS.seat} locked soon hint="Coming soon" meta="Invite someone to learn alongside our community.">
         Gift or register another seat
       </Tile>
     </nav>
@@ -907,7 +935,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
                       <Link href="/seerah/classroom" className={s.btn}>
                         Open the classroom
                       </Link>
-                      <Link href="/seerah/classroom/schedule" className={s.btnGhost}>
+                      <Link href="/classes" className={s.btnGhost}>
                         Live classes
                       </Link>
                     </div>
@@ -970,21 +998,32 @@ const ICONS = {
   resources: navIcon("M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"),
   seat: navIcon("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M19 8v6M22 11h-6"),
 };
+const PREVIEW_ICONS: Record<ResourcePreview["kind"], React.ReactNode> = {
+  file: navIcon("M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6"),
+  link: navIcon("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"),
+  notice: navIcon("M4 10v4h3l5 4V6L7 10zM16 9a4 4 0 0 1 0 6"),
+};
 
 /** A quick-action tile. Shown but inactive when the page would not admit the student. */
 function Tile({
   href,
   icon,
   locked = false,
+  soon = false,
   hint,
   onClick,
   meta,
+  preview,
   children,
 }: {
   href: string;
   icon: React.ReactNode;
   meta?: React.ReactNode;
+  /** A short list under the label (e.g. the newest resources). */
+  preview?: React.ReactNode;
   locked?: boolean;
+  /** Not available yet: shown disabled with a "Coming soon" badge. */
+  soon?: boolean;
   hint?: string;
   onClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   children: React.ReactNode;
@@ -992,15 +1031,21 @@ function Tile({
   const body = (
     <>
       <span className={s.tileIcon}>{icon}</span>
-      <span className={s.tileText}><span className={s.tileLabel}>{children}</span>{meta && <span className={s.tileMeta}>{meta}</span>}</span>
-      {!locked ? (
+      <span className={s.tileText}>
+        <span className={s.tileLabel}>{children}</span>
+        {meta && <span className={s.tileMeta}>{meta}</span>}
+        {preview}
+      </span>
+      {soon ? (
+        <span className={s.tileSoon}>Coming soon</span>
+      ) : !locked ? (
         <span className={s.tileGo} aria-hidden="true">
           →
         </span>
       ) : null}
     </>
   );
-  if (locked)
+  if (locked || soon)
     return (
       <span className={`${s.tile} ${s.tileLocked}`} aria-disabled="true" title={hint}>
         {body}

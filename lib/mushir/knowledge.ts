@@ -118,9 +118,18 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     id: "student-messages",
     title: "Messaging your teachers",
     audiences: ["student"],
+    requiresFeature: "messages",
     keywords: "message teacher ask question write to teacher contact teacher inbox chat",
     body: "Open Messages to write to your teachers. Questions about the course content are best asked there, or in class.",
     links: [{ label: "Open Messages", href: "/seerah/classroom/messages" }],
+  },
+  {
+    id: "student-messages-soon",
+    title: "Messages (coming soon)",
+    audiences: ["student"],
+    unlessFeature: "messages",
+    keywords: "message teacher ask question write to teacher contact teacher inbox chat messages",
+    body: "Messages, for private conversations with your teachers, is coming soon. It's listed under \"Coming soon\" in the menu. Until then, please ask your questions in class.",
   },
   {
     id: "student-updates",
@@ -170,8 +179,7 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     audiences: ["student"],
     unlessFeature: "majlis",
     keywords: "majlis community discussion circle group chat cohort talk members directory",
-    body: "The Majlis, a space to talk with your cohort and teachers, and the Members directory are coming soon. They're listed under \"Coming soon\" in the menu. Until then, please write to your teachers from Messages.",
-    links: [{ label: "Open Messages", href: "/seerah/classroom/messages" }],
+    body: "The Majlis, a space to talk with your cohort and teachers, and the Members directory are coming soon. They're listed under \"Coming soon\" in the menu. Until then, please ask your questions in class.",
   },
 
   /* ── Sponsors ───────────────────────────────────────────── */

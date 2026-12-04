@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { formatSirahMoney, SIRAH_TITLE } from "@/lib/sirah/catalog";
+import { SIRAH_TITLE } from "@/lib/sirah/catalog";
+import { formatMinorMoney } from "@/lib/money-display";
 import s from "@/components/dashboard/student-dashboard.module.css";
 
 /** Read-only summary of a Sīrah order, loaded by the dashboard server page. */
@@ -58,8 +59,9 @@ export function sirahMethodLabel(order: SirahDashboardOrder) {
   return order.method ? methodLabels[order.method] ?? order.method : "Not chosen yet";
 }
 
+/** Sīrah orders store minor units: "PKR 3,500 / month" for a monthly plan. */
 export function sirahAmountLabel(order: SirahDashboardOrder) {
-  const amount = formatSirahMoney(order.amountMinor, order.currency);
+  const amount = formatMinorMoney(order.amountMinor, order.currency);
   return order.plan === "MONTHLY" ? `${amount} / month` : amount;
 }
 

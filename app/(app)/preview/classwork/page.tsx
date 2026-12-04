@@ -49,7 +49,7 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
   let body: React.ReactNode;
   if (screen === "classes") {
     const segment = (["upcoming", "live", "recordings"].includes(p.view ?? "") ? p.view : p.live ? "live" : "upcoming") as LiveSegment;
-    body = loading ? <LiveClassesSkeleton /> : <LiveClassesView data={liveFixture(now, p.live === "1")} segment={segment} basePath="/preview/classwork" track={false} />;
+    body = loading ? <LiveClassesSkeleton /> : <LiveClassesView data={liveFixture(now, p.live === "1")} segment={segment} layout={p.layout === "list" ? "list" : "grid"} basePath="/preview/classwork" track={false} />;
   } else if (screen === "session") {
     const tab = (SESSION_TABS.find((t) => t.id === p.tab)?.id ?? "overview") as SessionTab;
     const data = sessionFixture(now, p.kind === "past" ? "past" : "upcoming");

@@ -46,8 +46,11 @@ export type LiveClassesData = {
   next: ClassSummary | null;
   upcoming: ClassSummary[];
   past: { week: number; label: string; classes: ClassSummary[] }[];
-  extras: { id: string; title: string; added: string; recording: RecordingInfo; tasks: TaskLink[] }[];
+  /** Recordings not tied to one class (each has its own page under /classes/recordings). */
+  extras: RecordingExtra[];
 };
+
+export type RecordingExtra = { id: string; title: string; added: string; addedAt: string; recording: RecordingInfo; tasks: TaskLink[] };
 
 async function teacherNames(emails: string[]) {
   const unique = [...new Set(emails.map((e) => e.trim().toLowerCase()))];
@@ -140,12 +143,34 @@ export async function liveClasses(userId: string, clock: ClassroomClock, now = n
     upcoming: coming.slice(1),
     past: [...weeks.entries()].sort((a, b) => b[0] - a[0]).map(([week, classes]) => ({ week, label: `Week ${week}`, classes })),
     extras: ctx.standalone.flatMap((r) => {
-      const key = `external:${r.id}`;
-      const watched = Boolean(ctx.watched.get(key)?.watchedAt);
-      const recording: RecordingInfo | null = r.bunnyVideoId ? { kind: "bunny", key, embed: bunnyEmbedPath(r.id), thumbnail: bunnyThumbnailUrl(r.bunnyVideoId), watched } : r.url ? { kind: "link", key, href: r.url, watched } : null;
-      return recording ? [{ id: r.id, title: r.title, added: clock.shortDate.format(r.createdAt), recording, tasks: taskLinks(ctx, (t) => t.externalRecordingId === r.id) }] : [];
+      const extra = standaloneExtra(ctx, r, clock);
+      return extra ? [extra] : [];
     }),
   };
+}
+
+function standaloneExtra(ctx: NonNullable<Context>, r: NonNullable<Context>["standalone"][number], clock: ClassroomClock): RecordingExtra | null {
+  const key = `external:${r.id}`;
+  const watched = Boolean(ctx.watched.get(key)?.watchedAt);
+  const recording: RecordingInfo | null = r.bunnyVideoId ? { kind: "bunny", key, embed: bunnyEmbedPath(r.id), thumbnail: bunnyThumbnailUrl(r.bunnyVideoId), watched } : r.url ? { kind: "link", key, href: r.url, watched } : null;
+  if (!recording) return null;
+  return { id: r.id, title: r.title, added: clock.shortDate.format(r.createdAt), addedAt: r.createdAt.toISOString(), recording, tasks: taskLinks(ctx, (t) => t.externalRecordingId === r.id) };
+}
+
+/* ---------- A recording's own page (one not tied to a class) ---------- */
+
+export type RecordingPageData = RecordingExtra & { description: string | null; resources: StudentResource[] };
+
+/** Only a published recording this student's paid + active cohort can see
+ * (studentStandaloneRecordings applies that rule); anything else is null. */
+export async function recordingPage(userId: string, recordingId: string, clock: ClassroomClock, now = new Date()): Promise<RecordingPageData | null> {
+  const ctx = await loadContext(userId, now);
+  if (!ctx) return null;
+  const row = ctx.standalone.find((r) => r.id === recordingId);
+  if (!row) return null;
+  const extra = standaloneExtra(ctx, row, clock);
+  if (!extra) return null;
+  return { ...extra, description: row.originalFilename ?? null, resources: ctx.resources.filter((r) => r.parentRecordingId === row.id) };
 }
 
 /* ---------- The Session (class) page ---------- */

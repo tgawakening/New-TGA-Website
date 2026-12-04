@@ -1,5 +1,5 @@
 import { sirahSchemaAvailable } from "@/lib/sirah/readiness";
-import { orderCycle } from "@/lib/sirah/billing-cycle";
+import { CYCLE_PAYMENTS, dueAfterPayments, orderCycle } from "@/lib/sirah/billing-cycle";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_PRICING_VERSION, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { redirect } from "next/navigation";
@@ -70,11 +70,18 @@ export default async function DashboardPage() {
           cycleBillingDay: true,
           cycleGraceDay: true,
           cycleFirstDueAt: true,
+          registrationId: true,
         },
         orderBy: { createdAt: "desc" },
       })
     : [];
   const hasCurrent = sirahOrders.length > 0;
+  // Registration rows written by the Sīrah confirmation store amounts in minor
+  // units, like their order (lib/money-display.ts). Display only.
+  const sirahRegistrationIds = new Set(sirahOrders.flatMap((order) => (order.registrationId ? [order.registrationId] : [])));
+  const storedInMinor = (item: { id: string; pricingSnapshot: unknown }) =>
+    sirahRegistrationIds.has(item.id) ||
+    String((item.pricingSnapshot as { pricingVersion?: unknown } | null)?.pricingVersion ?? "").startsWith("sirah-");
   // Tied to the signed-in account; the admin cookie alone is browser-wide.
   const showAdminLink = canSeeDashboardAdminLink(
     refreshedUser,
@@ -105,6 +112,16 @@ export default async function DashboardPage() {
     : null;
   const contentAvailable = !!schedule?.allowed && (await lmsContentAvailable());
   const content = contentAvailable ? await studentContent(refreshedUser.id, now) : null;
+  // The newest few resources and notices, for the Resources & notices tile.
+  const resourcePreview = content?.allowed
+    ? [
+        ...content.resources.map((item) => ({ id: item.id, title: item.title, kind: item.kind === "FILE" || item.fileHref ? ("file" as const) : ("link" as const), at: item.publishedAt?.getTime() ?? 0 })),
+        ...content.announcements.map((item) => ({ id: item.id, title: item.title, kind: "notice" as const, at: item.publishedAt?.getTime() ?? 0 })),
+      ]
+        .sort((a, b) => b.at - a.at)
+        .slice(0, 3)
+        .map(({ id, title, kind }) => ({ id, title, kind }))
+    : [];
   const recordings = schedule?.allowed && (await recordingsAvailable()) ? await studentRecordings(refreshedUser.id, now) : [];
   const external = contentAvailable ? await studentExternalRecordings(refreshedUser.id, now) : [];
   // The student's own cohort recordings, newest first (past is sorted newest first).
@@ -112,7 +129,7 @@ export default async function DashboardPage() {
     const recording = recordings.find((item) => item.sessionId === session.id);
     if (recording) return [{ title: recording.title, href: watchPath(recording.recordingId), external: false }];
     const link = external.find((item) => item.sessionId === session.id && (item.url || item.bunnyVideoId));
-    if (link?.bunnyVideoId) return [{ title: link.title, href: "/seerah/classroom/schedule#recordings", external: false }];
+    if (link?.bunnyVideoId) return [{ title: link.title, href: `/classes/${encodeURIComponent(session.id)}`, external: false }];
     return link?.url ? [{ title: link.title, href: link.url, external: true }] : [];
   }) : [];
   const latestRecording = cohortRecordings[0] ?? null;
@@ -130,6 +147,8 @@ export default async function DashboardPage() {
       latestRecording={latestRecording}
       recentRecordings={recentRecordings}
       resourceCount={content?.allowed ? content.resources.length : null}
+      noticeCount={content?.allowed ? content.announcements.length : null}
+      resourcePreview={resourcePreview}
       serverNow={now.toISOString()}
       inbox={inbox}
       sponsors={await sponsorsOf(refreshedUser.id)}
@@ -143,16 +162,21 @@ export default async function DashboardPage() {
         showAdminLink,
         showTeachingLink,
         sirahOrders: sirahOrders.map(
-          ({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt, cancelledAt, nextBillingAt, accessEndsAt, ...order }) => ({
+          ({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt, cancelledAt, nextBillingAt, accessEndsAt, ...row }) => {
+            // Server-only: which registration row the order wrote (not sent to the page).
+            const { registrationId, ...order } = row;
+            void registrationId;
+            return {
             ...order,
             createdAt: order.createdAt.toISOString(),
             cancelled: !!cancelledAt,
-            nextBillingAt: nextBillingAt?.toISOString() ?? null,
+            nextBillingAt: nextDue({ plan: order.plan, paidCount: order.paidCount, cancelled: !!cancelledAt, nextBillingAt, cycle: { cycleBillingDay, cycleGraceDay, cycleFirstDueAt } })?.toISOString() ?? null,
             accessEndsAt: accessEndsAt?.toISOString() ?? null,
             renewalCycle: orderCycle({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt })
               ? { billingDay: cycleBillingDay!, graceDay: cycleGraceDay! }
               : null,
-          }),
+            };
+          },
         ),
         fullName: refreshedUser.fullName,
         email: refreshedUser.email,
@@ -185,6 +209,7 @@ export default async function DashboardPage() {
           })),
         registrations: legacyRegistrations.map((item) => ({
           id: item.id,
+          storedInMinor: storedInMinor(item),
           selectedCurrency: item.selectedCurrency,
           finalAmount: item.finalAmount,
           paymentPlanType: getPaymentPlanTypeFromSnapshot(item.pricingSnapshot),
@@ -218,4 +243,18 @@ export default async function DashboardPage() {
     />
     </ShellPage>
   );
+}
+
+/** The next monthly payment date shown to the student (display only).
+ * On the cohort cycle the order's own anchor decides it: the billing day
+ * after its verified payments (lib/sirah/billing-cycle.ts, the same rule the
+ * confirmation uses when it stores nextBillingAt). A stored date written later
+ * by a provider sync can drift from that anchor, so it is not used for cycle
+ * orders. Orders on the legacy anniversary schedule (no cycle) keep their
+ * stored provider date. */
+function nextDue(order: { plan: string; paidCount: number; cancelled: boolean; nextBillingAt: Date | null; cycle: Parameters<typeof orderCycle>[0] }) {
+  if (order.plan !== "MONTHLY" || order.cancelled) return order.nextBillingAt;
+  if (!orderCycle(order.cycle)) return order.nextBillingAt;
+  if (order.paidCount < 1 || order.paidCount >= CYCLE_PAYMENTS) return order.paidCount < 1 ? order.nextBillingAt : null;
+  return dueAfterPayments(order.cycle, order.paidCount);
 }

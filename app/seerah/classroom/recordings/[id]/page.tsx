@@ -33,7 +33,7 @@ export default async function RecordingPage({ params }: { params: Promise<{ id: 
     ? await Promise.all([studentTaskList(user.id), prisma.recording.findUnique({ where: { id }, select: { sessionId: true } })])
     : [[], null];
   const recordingTasks = tasks.filter((task) => task.recordingId === id || (parent && task.sessionId === parent.sessionId)).map((task) => ({ id: task.id, title: task.title, submitted: task.submissions.length > 0 }));
-  const back = { href: "/seerah/classroom/schedule", label: "Live classes" };
+  const back = { href: "/classes?view=recordings", label: "Past Classes" };
 
   return (
     <ShellPage activeId="live" shell={await loadShell(STUDENT_FIRST)}>

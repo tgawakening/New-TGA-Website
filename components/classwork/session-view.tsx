@@ -15,7 +15,8 @@ import {
   UserRoundIcon,
   VideoIcon,
 } from "lucide-react";
-import type { ClassSummary, SessionPageData, TaskLink } from "@/lib/classwork/live-classes";
+import type { ClassSummary, RecordingPageData, SessionPageData, TaskLink } from "@/lib/classwork/live-classes";
+import type { StudentResource } from "@/lib/lms/content";
 import { TASK_TYPE_LABEL } from "@/lib/classwork/status";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -131,13 +132,7 @@ export function SessionView({
               <LiveRow summary={s} />
               <RecordingRow summary={s} />
               {data.resources.map((r) => (
-                <li key={r.id}>
-                  {r.kind === "FILE" || r.fileHref ? (
-                    <FileTile variant="row" id={r.id} title={r.title} filename={r.fileName} contentType={r.contentType} sizeBytes={r.sizeBytes} />
-                  ) : (
-                    <Row icon={<LinkIcon className="size-5" />} title={r.title} meta="Link" href={r.href} external state={<span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">Open <ExternalLinkIcon className="size-3.5" aria-hidden="true" /></span>} />
-                  )}
-                </li>
+                <ResourceRow key={r.id} resource={r} />
               ))}
               {s.tasks.length ? (
                 s.tasks.map((t) => <TaskRow key={t.id} task={t} />)
@@ -172,6 +167,68 @@ export function SessionView({
       </div>
     </div>
   );
+}
+
+/** A recording that is not tied to one class (e.g. a welcome talk): its own
+ * page, laid out like a class page. The player, then its resources and tasks. */
+export function RecordingView({ data, track = true }: { data: RecordingPageData; track?: boolean }) {
+  return (
+    <div className="flex flex-col gap-8">
+      <header className="flex flex-col gap-3">
+        <Link href="/classes?view=recordings" className="inline-flex min-h-9 items-center gap-1.5 self-start rounded-sm text-sm font-semibold text-primary hover:underline">
+          <ArrowLeftIcon className="size-4" aria-hidden="true" /> Past Classes
+        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="brand">Recording</Badge>
+          {data.recording.watched && (
+            <Badge tone="success">
+              <CheckCircle2Icon aria-hidden="true" /> Watched
+            </Badge>
+          )}
+        </div>
+        <h1 className="max-w-4xl text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">{data.title}</h1>
+        <p className="text-lg text-muted-foreground">
+          Added <time dateTime={data.addedAt}>{data.added}</time>
+          {data.description ? ` · ${data.description}` : ""}
+        </p>
+      </header>
+
+      <div className="flex min-w-0 max-w-4xl flex-col gap-8">
+        <section id="recording" aria-label="Recording" className="scroll-mt-24">
+          <RecordingPlayer recording={data.recording} title={data.title} track={track} />
+        </section>
+
+        <section aria-labelledby="recording-content-title" className="flex flex-col gap-3">
+          <h2 id="recording-content-title" className="text-2xl font-semibold">
+            With this recording
+          </h2>
+          {data.resources.length || data.tasks.length ? (
+            <ol className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-card">
+              {data.resources.map((r) => (
+                <ResourceRow key={r.id} resource={r} />
+              ))}
+              {data.tasks.map((t) => (
+                <TaskRow key={t.id} task={t} />
+              ))}
+            </ol>
+          ) : (
+            <p className="rounded-lg bg-muted px-4 py-3 text-base text-muted-foreground">No resources or tasks have been shared with this recording.</p>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function ResourceRow({ resource: r }: { resource: StudentResource }) {
+  if (r.kind === "FILE" || r.fileHref)
+    return (
+      <li>
+        <FileTile variant="row" id={r.id} title={r.title} filename={r.fileName} contentType={r.contentType} sizeBytes={r.sizeBytes} />
+      </li>
+    );
+  // Row renders its own list item.
+  return <Row icon={<LinkIcon className="size-5" />} title={r.title} meta="Link" href={r.href} external state={<span className="inline-flex items-center gap-1 text-sm font-semibold text-primary">Open <ExternalLinkIcon className="size-3.5" aria-hidden="true" /></span>} />;
 }
 
 /** The live session, before and during the class: join and add to calendar. */

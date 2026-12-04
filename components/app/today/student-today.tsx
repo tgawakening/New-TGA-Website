@@ -41,7 +41,7 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
             <SessionCard session={data.nextClass} external={Boolean(data.nextClass.joinable)} />
           ) : (
             <Card className="h-full justify-center">
-              <EmptyState illustration="calendar" title="No live class is scheduled yet. We will let you know as soon as one is." action={{ label: "See the schedule", href: "/seerah/classroom/schedule" }} />
+              <EmptyState illustration="calendar" title="No live class is scheduled yet. We will let you know as soon as one is." action={{ label: "See the schedule", href: "/classes" }} />
             </Card>
           )}
         </section>

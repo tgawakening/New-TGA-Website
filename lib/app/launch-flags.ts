@@ -4,7 +4,8 @@ import type { AppView, NavItem } from "@/lib/app/nav";
  *
  * For the launch, students get a focused product: their classes, recordings,
  * tasks and live sessions. The Majlis, Members and the sponsor area show a
- * "Coming soon" state instead. Staff and teachers always get the real thing.
+ * "Coming soon" state instead, as do Messages. Staff and teachers always get
+ * the real thing.
  *
  * This is presentation only. It hides doors in the nav and puts a Coming-soon
  * page in front of these routes; it changes no permission, API route or server
@@ -12,9 +13,9 @@ import type { AppView, NavItem } from "@/lib/app/nav";
  *
  * To open a feature to students, list it in NEXT_PUBLIC_TGA_OPEN_FEATURES,
  * comma-separated (read at build time, so redeploy after changing it):
- *   NEXT_PUBLIC_TGA_OPEN_FEATURES=majlis,members,sponsor   (or "all") */
+ *   NEXT_PUBLIC_TGA_OPEN_FEATURES=majlis,members,sponsor,messages   (or "all") */
 
-export type GatedFeature = "majlis" | "members" | "sponsor";
+export type GatedFeature = "majlis" | "members" | "sponsor" | "messages";
 
 export const GATED_FEATURES: Record<GatedFeature, { title: string; summary: string }> = {
   majlis: {
@@ -24,6 +25,10 @@ export const GATED_FEATURES: Record<GatedFeature, { title: string; summary: stri
   members: {
     title: "Members",
     summary: "A directory of fellow students and teachers, so you can find people who share your field and interests.",
+  },
+  messages: {
+    title: "Messages",
+    summary: "Private conversations with your teachers, for questions that belong between you and them.",
   },
   sponsor: {
     title: "Sponsorship",
@@ -49,7 +54,7 @@ export function featureOpen(feature: GatedFeature, views: readonly AppView[]) {
   return !isLearnerOnly(views);
 }
 
-const GATE_BY_NAV_ID: Partial<Record<string, GatedFeature>> = { majlis: "majlis", members: "members", sponsor: "sponsor" };
+const GATE_BY_NAV_ID: Partial<Record<string, GatedFeature>> = { majlis: "majlis", members: "members", sponsor: "sponsor", messages: "messages" };
 
 /** Marks nav items this viewer cannot use yet as `soon` (no badge, never a
  * primary tab) and moves them to the end, where the shell lists them apart. */

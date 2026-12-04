@@ -17,10 +17,10 @@ export default async function StudentTask({ params }: { params: Promise<{ id: st
   const task = await studentTaskDetail(user.id, id);
   if (!task) notFound();
   const submission = task.submissions[0];
-  return <ShellPage activeId="live" shell={await loadShell(STUDENT_FIRST)}><div className={s.page} data-stagger><PageOpening back={{ href: "/seerah/classroom/schedule#recordings", label: "Classes" }} />
+  return <ShellPage activeId="live" shell={await loadShell(STUDENT_FIRST)}><div className={s.page} data-stagger><PageOpening back={{ href: "/classes?view=recordings", label: "Classes" }} />
     <section className={t.taskPage}><div className={t.taskCard}><p className={s.eyebrow}>Class task</p><h1>{task.title}</h1>
       <h2>Instructions</h2><TaskBody body={task.body} /></div>
       <TaskAnswerForm taskId={task.id} initialAnswer={submission?.answer || ""} initialLink={submission?.link || ""} initialSubmittedAt={submission?.submittedAt.toISOString() || null} attachments={submission?.attachments || []} />
-      <p className={t.backLink}><Link href="/seerah/classroom/schedule#recordings">Back to classes and recordings</Link></p>
+      <p className={t.backLink}><Link href="/classes?view=recordings">Back to classes and recordings</Link></p>
     </section></div></ShellPage>;
 }

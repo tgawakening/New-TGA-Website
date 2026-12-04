@@ -3,7 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { AlertCircleIcon, ArrowUpIcon, BookOpenTextIcon, Clock3Icon, ExternalLinkIcon, HourglassIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowUpIcon, BookOpenTextIcon, Clock3Icon, ExternalLinkIcon, HourglassIcon, MessageCircleQuestionIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MUSHIR_LIMITS, type MushirConfigResponse, type MushirLink, type MushirMode, type MushirReply, type MushirSource, type MushirTopic, type MushirTurn } from "@/lib/mushir/types";
 
@@ -417,15 +417,11 @@ export function Mushir({
 
 /* ── Parts ─────────────────────────────────────────────── */
 
-/** The eight-point star of the brand, quietly enclosed: Mushir's avatar. */
+/** Mushir's avatar: a quiet question-in-a-bubble mark. */
 function MushirMark({ className, onPrimary = false }: { className?: string; onPrimary?: boolean }) {
   return (
     <span aria-hidden="true" className={cn("flex shrink-0 items-center justify-center rounded-full", onPrimary ? "bg-primary-foreground/12" : "bg-brand-soft", className)}>
-      <svg viewBox="0 0 32 32" className="size-[62%]">
-        <rect x="8" y="8" width="16" height="16" rx="2" fill="none" stroke={onPrimary ? "currentColor" : "var(--primary)"} strokeWidth="2.2" />
-        <rect x="8" y="8" width="16" height="16" rx="2" fill="none" stroke={onPrimary ? "currentColor" : "var(--primary)"} strokeWidth="2.2" transform="rotate(45 16 16)" />
-        <circle cx="16" cy="16" r="3" fill="var(--live)" />
-      </svg>
+      <MessageCircleQuestionIcon className={cn("size-[58%]", onPrimary ? "text-current" : "text-primary")} strokeWidth={2.2} />
     </span>
   );
 }

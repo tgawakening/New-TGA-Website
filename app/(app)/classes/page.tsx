@@ -15,24 +15,24 @@ export const metadata: Metadata = { title: "Classes | The Global Awakening" };
 
 /* Live Classes (student). The paid + active rule (studentSchedule) decides
  * everything: without it the page shows the enrolment state and reads nothing. */
-export default async function LiveClassesPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+export default async function LiveClassesPage({ searchParams }: { searchParams: Promise<{ view?: string; layout?: string }> }) {
   const shell = await classworkShell("student");
   if (!shell?.userId) redirect("/login?next=/classes");
-  const view = (await searchParams).view;
+  const { view, layout } = await searchParams;
   return (
     <AppShell viewer={shell.viewer} activeId="live" forcedView="student">
       <ViewerTimeZoneSync />
       <div className="text-lg">
         <Suspense fallback={<LiveClassesSkeleton />}>
-          <Content userId={shell.userId} view={view} />
+          <Content userId={shell.userId} view={view} layout={layout === "list" ? "list" : "grid"} />
         </Suspense>
       </div>
     </AppShell>
   );
 }
 
-async function Content({ userId, view }: { userId: string; view?: string }) {
+async function Content({ userId, view, layout }: { userId: string; view?: string; layout: "grid" | "list" }) {
   const data = await liveClasses(userId, classroomClock(await viewerTimeZone()));
   const segment: LiveSegment = view === "recordings" || view === "upcoming" || view === "live" ? view : data.live.length ? "live" : "upcoming";
-  return <LiveClassesView data={data} segment={segment} />;
+  return <LiveClassesView data={data} segment={segment} layout={layout} />;
 }

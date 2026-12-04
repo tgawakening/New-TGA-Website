@@ -25,9 +25,9 @@ export type MushirDoc = {
   body: string;
   links?: MushirLink[];
   /** Only for viewers who have this launch-gated feature open (lib/app/launch-flags). */
-  requiresFeature?: "majlis" | "members" | "sponsor";
+  requiresFeature?: "majlis" | "members" | "sponsor" | "messages";
   /** Only for viewers who do NOT have this feature open (the Coming-soon version). */
-  unlessFeature?: "majlis" | "members" | "sponsor";
+  unlessFeature?: "majlis" | "members" | "sponsor" | "messages";
 };
 
 export type MushirSource = { id: string; title: string; href?: string };

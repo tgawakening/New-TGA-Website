@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Countdown } from "./countdown";
 import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
+import { VineOrnament } from "./brand-mark";
 
 export function LiveBadge() {
   return (
@@ -131,16 +132,12 @@ export function SessionCard({
   );
 }
 
-/** One very quiet geometric field behind the hero: the brand's eight-point star. Decorative. */
+/** One very quiet texture behind the hero: a soft wash and a single vine line. Decorative. */
 export function HeroField() {
   return (
-    <svg viewBox="0 0 100 100" aria-hidden="true" className="pointer-events-none absolute -top-[30%] -right-[8%] -z-10 size-[28rem] opacity-[0.08]">
-      <g fill="none" stroke="currentColor" strokeWidth="0.5">
-        <rect x="20" y="20" width="60" height="60" />
-        <rect x="20" y="20" width="60" height="60" transform="rotate(45 50 50)" />
-        <circle cx="50" cy="50" r="42" />
-        <circle cx="50" cy="50" r="14" />
-      </g>
-    </svg>
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
+      <span className="absolute inset-0 bg-[radial-gradient(70%_90%_at_100%_0%,color-mix(in_oklab,var(--primary)_35%,transparent),transparent_70%)]" />
+      <VineOrnament className="absolute -right-[6%] -bottom-[10%] h-auto w-[30rem] max-w-[90%] opacity-[0.1]" />
+    </span>
   );
 }

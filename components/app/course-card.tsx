@@ -3,26 +3,17 @@ import { ArrowRightIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { ProgressRing } from "./progress-ring";
+import { VineOrnament } from "./brand-mark";
 
-/** Generated cover art: the deep brand ground with one quiet eight-point star. */
+/** Generated cover art: the deep brand ground, a soft gradient wash and a faint vine line. */
 export function CoverArt({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 320 112" preserveAspectRatio="xMidYMid slice" aria-hidden="true" className={className}>
-      <defs>
-        <radialGradient id="tga-cover-glow" cx="1" cy="0" r="1">
-          <stop offset="0" stopColor="white" stopOpacity="0.09" />
-          <stop offset="0.6" stopColor="white" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <rect width="320" height="112" fill="var(--hero)" />
-      <rect width="320" height="112" fill="url(#tga-cover-glow)" />
-      <g fill="none" stroke="var(--hero-foreground)" strokeOpacity="0.14" strokeWidth="0.8">
-        <rect x="236" y="-4" width="72" height="72" />
-        <rect x="236" y="-4" width="72" height="72" transform="rotate(45 272 32)" />
-        <circle cx="272" cy="32" r="50" />
-      </g>
-    </svg>
+    <span aria-hidden="true" className={cn("relative block overflow-hidden bg-hero text-hero-foreground", className)}>
+      <span className="absolute inset-0 bg-[radial-gradient(90%_120%_at_100%_0%,color-mix(in_oklab,var(--primary)_50%,transparent),transparent_65%),radial-gradient(70%_100%_at_0%_100%,color-mix(in_oklab,var(--gold)_18%,transparent),transparent_70%)]" />
+      <VineOrnament className="absolute inset-0 h-full w-full opacity-[0.14]" />
+    </span>
   );
 }
 

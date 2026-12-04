@@ -99,7 +99,9 @@ let AdminPage: typeof import("../app/admin/sirah/(workspace)/classroom/live/page
 let SchedulePage: typeof import("../app/seerah/classroom/schedule/page").default;
 let ClassroomPage: typeof import("../app/seerah/classroom/page").default;
 let TeachingPage: typeof import("../app/seerah/classroom/teaching/page").default;
-let RecordingLibrary: typeof import("../components/indigo/classroom/recording-library").RecordingLibrary;
+let liveClassesLib: typeof import("../lib/classwork/live-classes");
+let LiveClassesView: typeof import("../components/classwork/live-classes-view").LiveClassesView;
+let classroomClock: typeof import("../components/indigo/classroom/clock").classroomClock;
 let taskActions: typeof import("../app/admin/sirah/(workspace)/classroom/tasks/actions");
 let TaskBody: typeof import("../components/sirah/tasks/task-body").TaskBody;
 let SIRAH_BATCH: string;
@@ -120,7 +122,9 @@ before(async () => {
   SchedulePage = (await import("../app/seerah/classroom/schedule/page")).default;
   ClassroomPage = (await import("../app/seerah/classroom/page")).default;
   TeachingPage = (await import("../app/seerah/classroom/teaching/page")).default;
-  ({ RecordingLibrary } = await import("../components/indigo/classroom/recording-library"));
+  liveClassesLib = await import("../lib/classwork/live-classes");
+  ({ LiveClassesView } = await import("../components/classwork/live-classes-view"));
+  ({ classroomClock } = await import("../components/indigo/classroom/clock"));
   taskActions = await import("../app/admin/sirah/(workspace)/classroom/tasks/actions");
   ({ TaskBody } = await import("../components/sirah/tasks/task-body"));
   ({ SIRAH_BATCH, SIRAH_SLUG } = await import("../lib/sirah/catalog"));
@@ -628,62 +632,70 @@ describe("student schedule", () => {
     await outcome(() => taskActions.publishTask(publish));
     assert.equal(task.publishedAt, null);
   });
-  test("recording thumbnails use YouTube images and branded title cards for other sources", async () => {
-    const html = await render(React.createElement(RecordingLibrary, { items: [
-      { id: "youtube", title: "YouTube class", href: "https://youtu.be/abcdefghijk", external: true },
-      { id: "drive", title: "Drive class", href: "https://drive.google.com/file/d/file123/view", external: true },
-      { id: "zoom", title: "Recorded class", href: "/seerah/classroom/recordings/1", external: false },
-    ] }));
-    assert.match(html, /https:\/\/i\.ytimg\.com\/vi\/abcdefghijk\/hqdefault\.jpg/);
-    assert.equal((html.match(/class="fallbackTitle"/g) || []).length, 2);
-    assert.match(html, /class="fallbackTitle">Drive class/);
-    assert.match(html, /class="fallbackTitle">Recorded class/);
+  /* The student's schedule is the Classes page (/classes): the old
+   * /seerah/classroom/schedule address only redirects there. These render the
+   * Classes view from the same data the page reads, for the signed-in student. */
+  const classesData = async () => liveClassesLib.liveClasses(identity!.id, classroomClock("Europe/London"));
+  const classesHtml = async () => {
+    const data = await classesData();
+    const segments = ["live", "upcoming", "recordings"] as const;
+    const pages = await Promise.all(segments.map((segment) => render(React.createElement(LiveClassesView, { data, segment, track: false }))));
+    return pages.join("\n");
+  };
+
+  test("the old schedule address redirects to Classes", async () => {
+    assert.equal((await outcome(async () => SchedulePage())).redirect, "/classes");
   });
-  test("next class has a live countdown and a dormant Join before the window; no Zoom link anywhere", async () => {
+
+  test("next class shows a dormant Join before the window; past classes are listed; no Zoom link anywhere", async () => {
     const student = signIn(seedUser("student@example.test"));
     seedPaidOrder(student.id);
     const next = seedSession(new Date(Date.now() + 3 * 60 * MIN), { title: "Week 2: Abyssinia" });
-    seedSession(new Date(Date.now() - 2 * 86_400_000), { title: "Week 1: Makkah" });
+    const past = seedSession(new Date(Date.now() - 2 * 86_400_000), { title: "Week 1: Makkah" });
     seedSession(new Date(Date.now() + 3 * 86_400_000), { title: "Other cohort", cohortId: "other-cohort" });
-    const html = await render(SchedulePage());
+    const html = await classesHtml();
     assert.match(html, /Week 2: Abyssinia/);
     assert.match(html, /Week 1: Makkah/);
     assert.ok(!html.includes("Other cohort"), "only the student's cohort");
-    assert.match(html, /role="timer"/);
-    assert.match(html, /Begins in/);
+    assert.match(html, /Next live class/);
     assert.match(html, /Join opens 10 min before/);
-    assert.match(html, /aria-disabled="true"/);
     assert.ok(!html.includes(`/api/sirah/lms/sessions/${next.id}/join`), "no join link before the window");
-    assert.match(html, /recording coming later/);
+    assert.ok(html.includes(`href="/classes/${past.id}"`), "a past class opens its class page");
+    assert.match(html, /No recording yet/);
+    // One upcoming class: the next-class card alone, no separate list.
+    assert.doesNotMatch(html, /Upcoming classes/);
     assertNoZoomSecrets(html);
   });
 
-  test("inside the window the Join control links to the gated join route only", async () => {
+  test("two or more upcoming classes add the Upcoming classes list", async () => {
     const student = signIn(seedUser("student@example.test"));
     seedPaidOrder(student.id);
-    const soon = seedSession(new Date(Date.now() + 10 * MIN));
-    const html = await render(SchedulePage());
-    assert.ok(html.includes(`href="/api/sirah/lms/sessions/${soon.id}/join"`));
-    assert.match(html, /Join the class/);
-    assertNoZoomSecrets(html);
-
-    const live = seedSession(new Date(Date.now() - 20 * MIN), { title: "Running" });
-    const liveHtml = await render(SchedulePage());
-    assert.ok(liveHtml.includes(`/api/sirah/lms/sessions/${live.id}/join`));
-    assert.match(liveHtml, /Live now/);
+    seedSession(new Date(Date.now() + 3 * 60 * MIN), { title: "First" });
+    seedSession(new Date(Date.now() + 3 * 86_400_000), { title: "Second" });
+    const html = await classesHtml();
+    assert.match(html, /Upcoming classes/);
+    assert.match(html, /Second/);
   });
 
-  test("cancelled classes show as cancelled and never get a Join link", async () => {
+  test("a running class links to the gated join route only", async () => {
+    const student = signIn(seedUser("student@example.test"));
+    seedPaidOrder(student.id);
+    const live = seedSession(new Date(Date.now() - 20 * MIN), { title: "Running" });
+    const html = await classesHtml();
+    assert.ok(html.includes(`/api/sirah/lms/sessions/${live.id}/join`));
+    assert.match(html, /Live now/);
+    assertNoZoomSecrets(html);
+  });
+
+  test("cancelled classes never get a Join link", async () => {
     const student = signIn(seedUser("student@example.test"));
     seedPaidOrder(student.id);
     const cancelled = seedSession(new Date(Date.now() + 5 * MIN), { status: "CANCELLED", title: "Called off" });
-    const html = await render(SchedulePage());
-    assert.match(html, /Called off/);
-    assert.match(html, /Cancelled/);
+    const html = await classesHtml();
     assert.ok(!html.includes(`/api/sirah/lms/sessions/${cancelled.id}/join`));
   });
 
-  test("past classes show only published external recordings for the enrolled cohort", async () => {
+  test("past classes carry only published external recordings for the enrolled cohort", async () => {
     const student = signIn(seedUser("student@example.test"));
     seedPaidOrder(student.id);
     const past = seedSession(new Date(Date.now() - 2 * 86_400_000));
@@ -694,15 +706,18 @@ describe("student schedule", () => {
       { ...base, id: "hidden", sessionId: past.id, title: "Hidden recording", url: "https://youtu.be/hidden", visibility: "HIDDEN" },
       { ...base, id: "other", sessionId: other.id, title: "Other recording", url: "https://youtu.be/other", visibility: "PUBLISHED" },
     );
-    const html = await render(SchedulePage());
-    assert.match(html, /Visible recording/);
-    assert.match(html, /https:\/\/youtu\.be\/visible/);
-    assert.ok(!html.includes("Hidden recording") && !html.includes("Other recording"));
+    const data = await classesData();
+    const classes = data.past.flatMap((group) => group.classes);
+    assert.deepEqual(classes.map((item) => item.id), [past.id]);
+    assert.deepEqual(classes[0].recording && { kind: classes[0].recording.kind, href: classes[0].recording.kind === "link" ? classes[0].recording.href : null }, { kind: "link", href: "https://youtu.be/visible" });
+    const html = await classesHtml();
+    assert.match(html, /Recording ready/);
+    assert.ok(!html.includes("youtu.be/hidden") && !html.includes("youtu.be/other"));
     signIn(seedUser("unpaid@example.test"));
-    assert.ok(!(await render(SchedulePage())).includes("https://youtu.be/visible"));
+    assert.equal((await classesData()).allowed, false);
   });
 
-  test("standalone recordings are visible to enrolled students in any cohort only when published", async () => {
+  test("standalone recordings are listed for enrolled students in any cohort only when published, each with its own page", async () => {
     access = { role: "MANAGER" };
     const input = new FormData();
     for (const [key, value] of Object.entries({ title: "Orientation", url: "https://youtu.be/orientation", description: "Welcome", publish: "on" })) input.set(key, value);
@@ -711,16 +726,19 @@ describe("student schedule", () => {
     for (const cohort of [SIRAH_BATCH, "other-cohort"]) {
       const student = signIn(seedUser(`${cohort}@example.test`));
       seedPaidOrder(student.id, cohort);
-      const html = await render(SchedulePage());
+      const html = await classesHtml();
       assert.match(html, /Orientation/);
-      assert.match(html, /Welcome/);
-      assert.match(html, /https:\/\/youtu\.be\/orientation/);
+      assert.ok(html.includes(`href="/classes/recordings/${item.id}"`), "the card opens the recording's page");
+      const page = await liveClassesLib.recordingPage(student.id, String(item.id), classroomClock("Europe/London"));
+      assert.equal(page?.description, "Welcome");
+      assert.equal(page?.recording.kind === "link" ? page.recording.href : null, "https://youtu.be/orientation");
     }
     item.visibility = "HIDDEN";
-    assert.ok(!(await render(SchedulePage())).includes("https://youtu.be/orientation"));
+    assert.ok(!(await classesHtml()).includes("Orientation"));
+    assert.equal(await liveClassesLib.recordingPage(identity!.id, String(item.id), classroomClock("Europe/London")), null);
     signIn(seedUser("unpaid@example.test"));
     item.visibility = "PUBLISHED";
-    assert.ok(!(await render(SchedulePage())).includes("https://youtu.be/orientation"));
+    assert.ok(!(await classesHtml()).includes("Orientation"));
   });
 
   test("a Bunny recording is listed for enrolled students without any signed URL or key in the page", async () => {
@@ -731,13 +749,13 @@ describe("student schedule", () => {
     await outcome(() => actions.saveStandaloneRecordingAction(input));
     const student = signIn(seedUser("bunny@example.test"));
     seedPaidOrder(student.id, SIRAH_BATCH);
-    const html = await render(SchedulePage());
+    const html = await classesHtml();
     assert.match(html, /Protected class/);
-    assert.match(html, /href="#recordings"/);
+    assert.ok(html.includes(`href="/classes/recordings/${table("lmsResource")[0].id}"`));
     for (const secret of ["test-only-token-key", "token=", "iframe.mediadelivery.net"]) assert.ok(!html.includes(secret), `page must not contain ${secret}`);
   });
 
-  test("a session-linked Bunny recording plays in the lightbox for its cohort only, with no key or signed URL in the page", async () => {
+  test("a session-linked Bunny recording shows on its class for that cohort only, with no key or signed URL in the page", async () => {
     const past = seedSession(new Date(Date.now() - 2 * 86_400_000), { title: "Class with Bunny" });
     const base = { kind: "LINK", contentType: "video/x-external-recording", createdAt: new Date(), publishedAt: new Date(), cohortId: null, parentRecordingId: null, url: null };
     table("lmsResource").push(
@@ -746,32 +764,33 @@ describe("student schedule", () => {
     );
     const student = signIn(seedUser("linked-bunny@example.test"));
     seedPaidOrder(student.id);
-    const html = await render(SchedulePage());
-    assert.match(html, /Protected session recording/);
-    assert.match(html, /<a class="st stNext" href="#recordings">Watch →<\/a>/);
+    const data = await classesData();
+    const recording = data.past.flatMap((group) => group.classes).find((item) => item.id === past.id)?.recording;
+    assert.equal(recording?.kind, "bunny");
+    assert.equal(recording?.key, "external:bunny-visible");
+    const html = await classesHtml();
+    assert.match(html, /Class with Bunny/);
+    assert.ok(html.includes(`href="/classes/${past.id}"`));
     assert.ok(!html.includes("Hidden protected recording"));
     for (const secret of ["test-only-token-key", "test-only-api-key", "token=", "iframe.mediadelivery.net"]) assert.ok(!html.includes(secret), `page must not contain ${secret}`);
     const other = signIn(seedUser("other-bunny@example.test"));
     seedPaidOrder(other.id, "other-cohort");
-    assert.ok(!(await render(SchedulePage())).includes("Protected session recording"));
+    assert.ok(!(await classesHtml()).includes("Class with Bunny"));
   });
 
   test("students without an active, paid enrolment see the gated state and no sessions", async () => {
     seedSession(new Date(Date.now() + 10 * MIN), { title: "Secret class" });
     signIn(seedUser("unpaid@example.test"));
-    const html = await render(SchedulePage());
-    assert.match(html, /Live classes are for enrolled students/);
+    const html = await classesHtml();
+    assert.match(html, /Live classes open as soon as your enrolment is confirmed/);
     assert.match(html, /href="\/dashboard"/);
     assert.ok(!html.includes("Secret class"));
     assert.ok(!html.includes("/join"));
 
     const other = signIn(seedUser("other@example.test"));
     seedPaidOrder(other.id, "other-cohort");
-    const otherHtml = await render(SchedulePage());
+    const otherHtml = await classesHtml();
     assert.ok(!otherHtml.includes("Secret class"), "a paid student of another cohort sees only their cohort");
-
-    identity = null;
-    assert.equal((await outcome(() => SchedulePage())).redirect, "/login");
   });
 
   test("the classroom overview shows the real next class and chronicle", async () => {
@@ -785,7 +804,7 @@ describe("student schedule", () => {
     assert.match(html, /Week 5/);
     assert.doesNotMatch(html, /No upcoming live session is scheduled/);
     assert.ok(html.includes(`/api/sirah/lms/sessions/${soon.id}/join`));
-    assert.ok(html.includes('href="/seerah/classroom/schedule"'));
+    assert.ok(html.includes('href="/classes"'));
     assertNoZoomSecrets(html);
   });
 
