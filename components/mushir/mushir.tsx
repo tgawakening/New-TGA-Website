@@ -3,8 +3,9 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { AlertCircleIcon, ArrowUpIcon, BookOpenTextIcon, Clock3Icon, ExternalLinkIcon, HourglassIcon, MessageCircleQuestionIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { AlertCircleIcon, ArrowUpIcon, BookOpenTextIcon, Clock3Icon, ExternalLinkIcon, HourglassIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { MushirLanternIcon } from "@/components/mushir/lantern-icon";
 import { MUSHIR_LIMITS, type MushirConfigResponse, type MushirLink, type MushirMode, type MushirReply, type MushirSource, type MushirTopic, type MushirTurn } from "@/lib/mushir/types";
 
 /* Mushir (مشير): the in-app help guide. A floating button opens a calm chat
@@ -417,11 +418,11 @@ export function Mushir({
 
 /* ── Parts ─────────────────────────────────────────────── */
 
-/** Mushir's avatar: a quiet question-in-a-bubble mark. */
+/** Mushir's avatar: its lantern mark in a soft chip. */
 function MushirMark({ className, onPrimary = false }: { className?: string; onPrimary?: boolean }) {
   return (
     <span aria-hidden="true" className={cn("flex shrink-0 items-center justify-center rounded-full", onPrimary ? "bg-primary-foreground/12" : "bg-brand-soft", className)}>
-      <MessageCircleQuestionIcon className={cn("size-[58%]", onPrimary ? "text-current" : "text-primary")} strokeWidth={2.2} />
+      <MushirLanternIcon className={cn("size-[58%]", onPrimary ? "text-current" : "text-primary")} />
     </span>
   );
 }

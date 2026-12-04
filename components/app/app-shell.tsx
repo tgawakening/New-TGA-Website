@@ -4,7 +4,8 @@ import * as React from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { CommandIcon, MessageCircleQuestionIcon } from "lucide-react";
+import { CommandIcon } from "lucide-react";
+import { MushirLanternIcon } from "@/components/mushir/lantern-icon";
 import { navFor, todayHref, VIEW_LABELS, type AppView, type NavItem } from "@/lib/app/nav";
 import { applyLaunchGates, featureOpen } from "@/lib/app/launch-flags";
 import { cn } from "@/lib/utils";
@@ -144,7 +145,7 @@ export function AppShell({
                 onClick={openMushir}
                 className="flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
               >
-                <MessageCircleQuestionIcon className="size-4" aria-hidden="true" /> Ask Mushir
+                <MushirLanternIcon className="size-4" /> Ask Mushir
               </button>
             )}
             <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} />
@@ -174,7 +175,7 @@ export function AppShell({
                 onClick={openMushir}
                 className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
               >
-                <MessageCircleQuestionIcon className="size-5" aria-hidden="true" />
+                <MushirLanternIcon className="size-5" />
                 <span className="sr-only">Ask Mushir, the help guide</span>
               </button>
             )}
