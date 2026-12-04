@@ -12,7 +12,7 @@ import type { MushirDoc } from "./types";
  *  - Tag the narrowest audience that needs it (see lib/mushir/audience.ts).
  *  - No religious content: Mushir helps with the platform, not the deen. */
 
-const TEAM_EMAIL = "admin@tgaawakening.com";
+const TEAM_EMAIL = "globalawakeningchannel@gmail.com";
 
 export const KNOWLEDGE: readonly MushirDoc[] = [
   /* ── Everyone ───────────────────────────────────────────── */
@@ -91,11 +91,11 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
   },
   {
     id: "student-notes",
-    title: "Uploading your notes",
+    title: "Your notes for each class",
     audiences: ["student"],
     chip: "Upload my notes",
-    keywords: "notes upload my notes lesson notes class notes personal notes write notes save notes",
-    body: "There isn't a separate place to upload personal notes for each class yet. When your teacher sets a task for a class, you can hand in your notes there: type them, or attach a photo, PDF or document of your notes, under \"Hand in your work\" on the task page.",
+    keywords: "notes upload my notes lesson notes class notes personal notes write notes save notes edit notes notebook photo",
+    body: "Every class has its own \"Your notes\" section on its class page. Open Classes, then open the class. There you can type your notes, attach files (a photo of your notebook, a PDF or a document, up to 10 per class), or both, then press \"Save notes\". You can come back and edit them, add files or remove files any time.\n\nYour notes are yours: other students can't see them. Your teachers and the TGA team can read them, so they can see how you're getting on.",
     links: [{ label: "Open Classes", href: "/classes" }],
   },
   {
@@ -210,6 +210,14 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     keywords: "review mark marking grade feedback submissions return release annotate rubric voice note comment check work",
     body: "Open Review to see handed-in work. In a task's review workspace the student's file opens in the viewer, where you can add pins, highlight boxes and pen marks. Alongside it you can set the status, choose a rubric level, write comments (private or shared, with a comment bank) and record voice notes of up to 60 seconds. Use ← and → to move between students, and \"Unreviewed only\" to narrow the list.\n\nNothing reaches students until you choose \"Return to students\". That returns every decided piece at once and notifies each student once.",
     links: [{ label: "Open Review", href: "/review" }],
+  },
+  {
+    id: "teacher-student-notes",
+    title: "Reading students' class notes",
+    audiences: ["teacher", "staff-manager"],
+    keywords: "student notes class notes lesson notes read notes students notes notebook uploads",
+    body: "Students keep their own notes for each class on the class page: typed text and/or files. To read them, open Review and choose \"Student notes\". You can browse by class or by student, and files open in the viewer. Notes are read-only for you: only the student can change their own notes. Teachers see the notes for classes they teach; the team sees every class.",
+    links: [{ label: "Open Student notes", href: "/review/notes" }],
   },
   {
     id: "teacher-rubrics",

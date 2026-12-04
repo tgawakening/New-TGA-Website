@@ -80,7 +80,7 @@ export function Footer({
 
         <div className={styles.contact}>
           <a href="tel:+447886398150">+44 7886 398150</a>
-          <a href="mailto:admin@tgaawakening.com">admin@tgaawakening.com</a>
+          <a href="mailto:globalawakeningchannel@gmail.com">globalawakeningchannel@gmail.com</a>
         </div>
 
         <div className={styles.bottom}>

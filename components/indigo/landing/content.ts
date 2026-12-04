@@ -91,7 +91,7 @@ const toneFor: Record<string, Tone> = { "ENROLLING NOW": "teal", FREE: "gold", "
 const sentence = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 const contactHref = (title: string) =>
-  `mailto:admin@tgaawakening.com?subject=${encodeURIComponent(`Course enquiry: ${title}`)}`;
+  `mailto:globalawakeningchannel@gmail.com?subject=${encodeURIComponent(`Course enquiry: ${title}`)}`;
 
 export const courseCards: CourseCard[] = [
   {

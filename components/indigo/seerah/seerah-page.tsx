@@ -259,7 +259,7 @@ export function SeerahPage({
                   {copy.faqs.titleA} <em>{copy.faqs.titleB}</em>
                 </h2>
                 <p className={s.body}>
-                  Have another question? <a href="mailto:admin@tgaawakening.com">Contact the team ↗</a>
+                  Have another question? <a href="mailto:globalawakeningchannel@gmail.com">Contact the team ↗</a>
                 </p>
               </div>
               <div className={s.faqs} data-reveal="">

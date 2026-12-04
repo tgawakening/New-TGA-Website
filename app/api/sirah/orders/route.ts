@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     // tab. Paying an existing order uses the /orders/[id] routes, unaffected.
     if (isRegistrationClosed())
       throw new SirahError(
-        "Registration is currently closed. Please email admin@tgaawakening.com to ask about the next intake.",
+        "Registration is currently closed. Please email globalawakeningchannel@gmail.com to ask about the next intake.",
         403,
       );
     // GENTLE: registration must tolerate many students from one shared IP
@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     if (registerLimited) return registerLimited;
     if (!(await sirahSchemaAvailable()))
       throw new SirahError(
-        "Registration setup is being completed. Please email admin@tgaawakening.com while registration is unavailable.",
+        "Registration setup is being completed. Please email globalawakeningchannel@gmail.com while registration is unavailable.",
         503,
       );
     const multipart = request.headers

@@ -70,7 +70,7 @@ export function Footer({ legalName = "Global Awakening Ltd" }: { legalName?: str
           <p>Copyright © {new Date().getFullYear()} {legalName}. All rights reserved.</p>
           <div className="footer-contact">
             <Link href="tel:+447886398150">+44 7886 398150</Link>
-            <Link href="mailto:admin@tgaawakening.com">admin@tgaawakening.com</Link>
+            <Link href="mailto:globalawakeningchannel@gmail.com">globalawakeningchannel@gmail.com</Link>
           </div>
           <div className="footer-socials" aria-label="Global Awakening social accounts">
             {socialLinks.map((link) => (

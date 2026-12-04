@@ -100,20 +100,20 @@ FROM MushirUsage GROUP BY day ORDER BY day DESC LIMIT 14;
 
 ## The knowledge base
 
-`lib/mushir/knowledge.ts` holds 38 short help notes, each tagged with its audience. Every statement was checked against the code on `main`. Notably:
+`lib/mushir/knowledge.ts` holds 39 short help notes, each tagged with its audience. Every statement was checked against the code on `main`. Notably:
 
-- **"Upload my notes"** says honestly that there is no separate per-class notes upload yet (it was reverted in `66d82b5`), and that notes can be handed in through a task. If the notes feature returns, update `student-notes`.
+- **"Upload my notes"** describes the shipped class notes (`9d99d5a`): each class page has "Your notes", where a student types notes and/or attaches files (up to 10), and can edit them later. `teacher-student-notes` tells teachers and managers they can read them, read-only, under Review > Student notes.
 - **Payments** name the methods the registration offers (card via Stripe, PayPal, bank transfer, JazzCash). They don't quote prices or dates.
-- **Contact** uses `admin@tgaawakening.com`, the address the site's footer already uses. Please confirm this is the right inbox for Mushir to send people to.
+- **Contact** uses `globalawakeningchannel@gmail.com`, the same address as the site footer and the rest of the site.
 
 | Audience | Topics (chips in **bold**) |
 |---|---|
 | Everyone | **What can you help with?**, **Contact the TGA team**, signing in and resetting a password, light/dark mode and signing out |
 | Students | **Join a live class**, **Watch a recording**, **Hand in a task**, **Upload my notes**, **Find course resources**, **Payments and fees**, Today, feedback and marked copies, messaging teachers, Updates, updating a card or subscription, why the classroom may be locked, The Majlis (open or coming soon, matching the launch gate) |
 | Sponsors | following sponsored students |
-| Teachers | **Start my live class**, **Review students' work**, adding session resources, rubrics, student progress, students' messages, earnings |
+| Teachers | **Start my live class**, **Review students' work**, reading students' class notes, adding session resources, rubrics, student progress, students' messages, earnings |
 | All staff | **Schedule a live class**, **Post a notice or resource**, switching views and Ctrl K, Overview, creating tasks, Majlis moderation, what a Community Lead can see |
-| Super Admin and Managers | **Review payments**, **Review students' work**, rubrics, student records, progress across classes, sponsors |
+| Super Admin and Managers | **Review payments**, **Review students' work**, reading students' class notes, rubrics, student records, progress across classes, sponsors |
 | Super Admin | Access and roles |
 
 **To add or change help:** edit `knowledge.ts`. Describe only what exists now, use the app's own page names, keep it short, and tag the narrowest audience. Add a `chip` only for common questions. Then add the question to the retrieval test in `scripts/test-mushir.ts`.

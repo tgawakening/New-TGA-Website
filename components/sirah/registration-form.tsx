@@ -1769,7 +1769,7 @@ export function SirahRegistrationForm({
             Registration setup is being completed. You can enquire with the team
             while registration is unavailable.
           </p>
-          <a className={styles.primary} href="mailto:admin@tgaawakening.com">
+          <a className={styles.primary} href="mailto:globalawakeningchannel@gmail.com">
             Email the team
           </a>
         </div>

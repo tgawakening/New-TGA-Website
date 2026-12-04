@@ -111,7 +111,7 @@ function Plan({
       )}
       {annual && plan ? <p className={s.planCurrency}>Charge currency: {plan.currency}</p> : null}
       {available === false ? (
-        <p className={s.notice}>Payment is currently unavailable for this plan. Email admin@tgaawakening.com for assistance.</p>
+        <p className={s.notice}>Payment is currently unavailable for this plan. Email globalawakeningchannel@gmail.com for assistance.</p>
       ) : null}
       <div className={s.planActions}>
         <RegisterButton placement={placement} country={country} plan={annual ? "ANNUAL" : "MONTHLY"} block />
@@ -214,7 +214,7 @@ export function Fees({
             <p>Speak with the Sīrah team about the course and your regional payment options.</p>
           </div>
           <div>
-            <Button href="mailto:admin@tgaawakening.com" variant="ghost">
+            <Button href="mailto:globalawakeningchannel@gmail.com" variant="ghost">
               Email the Sīrah team
             </Button>
           </div>

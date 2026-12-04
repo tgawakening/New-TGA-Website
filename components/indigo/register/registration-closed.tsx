@@ -8,7 +8,7 @@ import { RegisterPage } from "./register-page";
 import s from "./register.module.css";
 import c from "./registration-closed.module.css";
 
-const CONTACT = "admin@tgaawakening.com";
+const CONTACT = "globalawakeningchannel@gmail.com";
 
 /** /seerah/register while REGISTRATION_CLOSED is set. New signups see the
  * closed notice; an emailed payment link (#payment=…, which only the browser
