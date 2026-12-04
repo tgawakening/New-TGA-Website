@@ -19,6 +19,9 @@ import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { sponsorsOf } from "@/lib/sponsor/policy";
 import { featureOpen } from "@/lib/app/launch-flags";
 import { classroomClock } from "@/components/indigo/classroom/clock";
+import { currentCycle, type CurrentCycle } from "@/lib/sirah/current-cycle";
+import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
+import { planSnapshot } from "@/services/sirah-payment-plan.service";
 import {
   processDueManualSubscriptions,
   reconcileMissingStripeSubscriptions,
@@ -71,11 +74,46 @@ export default async function DashboardPage() {
           cycleGraceDay: true,
           cycleFirstDueAt: true,
           registrationId: true,
+          providerSubscriptionId: true,
+          paymentPlan: { select: { id: true } },
         },
         orderBy: { createdAt: "desc" },
       })
     : [];
   const hasCurrent = sirahOrders.length > 0;
+  // "Pay this month": the cycle each enrolled monthly order owes now, decided
+  // here on the server from stored state (lib/sirah/current-cycle.ts). The
+  // payment endpoints keep their own checks; this only picks the screen.
+  const cycleNow = new Date();
+  const payThisMonth: CurrentCycle[] = [];
+  for (const order of sirahOrders) {
+    const cancelled = !!order.cancelledAt;
+    const onLedger = !!order.paymentPlan && isPaidManualMonthly(order);
+    const ledger = onLedger ? (await planSnapshot(prisma, order.id, cycleNow).catch(() => null))?.periods ?? null : null;
+    // A ledger plan that cannot be read shows nothing rather than a wrong "Paid".
+    if (onLedger && !ledger) continue;
+    const cycle = { cycleBillingDay: order.cycleBillingDay, cycleGraceDay: order.cycleGraceDay, cycleFirstDueAt: order.cycleFirstDueAt };
+    const result = currentCycle(
+      {
+        id: order.id,
+        plan: order.plan,
+        method: order.method,
+        paymentState: order.paymentState,
+        enrolmentState: order.enrolmentState,
+        paidCount: order.paidCount,
+        cancelled,
+        hasBillingProfile: !!order.providerSubscriptionId,
+        amountMinor: order.amountMinor,
+        currency: order.currency,
+        nextDueAt: nextDue({ plan: order.plan, paidCount: order.paidCount, cancelled, nextBillingAt: order.nextBillingAt, cycle }),
+        accessEndsAt: order.accessEndsAt,
+        cycle,
+        ledger,
+      },
+      cycleNow,
+    );
+    if (result) payThisMonth.push(result);
+  }
   // Registration rows written by the Sīrah confirmation store amounts in minor
   // units, like their order (lib/money-display.ts). Display only.
   const sirahRegistrationIds = new Set(sirahOrders.flatMap((order) => (order.registrationId ? [order.registrationId] : [])));
@@ -152,6 +190,7 @@ export default async function DashboardPage() {
       serverNow={now.toISOString()}
       inbox={inbox}
       sponsors={await sponsorsOf(refreshedUser.id)}
+      payThisMonth={payThisMonth}
       user={{
         id: refreshedUser.id,
         currentSirahOnly:
@@ -163,9 +202,12 @@ export default async function DashboardPage() {
         showTeachingLink,
         sirahOrders: sirahOrders.map(
           ({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt, cancelledAt, nextBillingAt, accessEndsAt, ...row }) => {
-            // Server-only: which registration row the order wrote (not sent to the page).
-            const { registrationId, ...order } = row;
+            // Server-only: which registration row the order wrote and its
+            // provider and plan links (not sent to the page).
+            const { registrationId, providerSubscriptionId, paymentPlan, ...order } = row;
             void registrationId;
+            void providerSubscriptionId;
+            void paymentPlan;
             return {
             ...order,
             createdAt: order.createdAt.toISOString(),

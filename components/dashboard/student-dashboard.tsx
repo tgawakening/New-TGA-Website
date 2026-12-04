@@ -6,6 +6,8 @@ import { LiveStatusRefresh } from "@/components/sirah/live-status-refresh";
 import { ClassroomCountdown } from "@/components/sirah/classroom-countdown";
 import { VineOrnament } from "@/components/app/brand-mark";
 import { RenewalCycle } from "@/components/sirah/renewal-cycle";
+import { PayThisMonth } from "./pay-this-month";
+import type { CurrentCycle } from "@/lib/sirah/current-cycle";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { countries } from "countries-list";
@@ -55,6 +57,8 @@ type DashboardProps = {
   sponsors?: string[];
   /** Majlis profile and Members links (off while they are Coming soon for this viewer). */
   community?: boolean;
+  /** Each enrolled order's current monthly cycle, decided on the server. */
+  payThisMonth?: CurrentCycle[];
   user: {
     id: string;
     currentSirahOnly?: boolean;
@@ -128,7 +132,7 @@ function registrationAmount(registration: RegistrationRow) {
   });
 }
 
-export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, noticeCount = null, resourcePreview = [], serverNow, inbox = null, sponsors = [], community = true }: DashboardProps) {
+export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, noticeCount = null, resourcePreview = [], serverNow, inbox = null, sponsors = [], community = true, payThisMonth = [] }: DashboardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -957,6 +961,11 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
           {section === "payments" ? (
             <>
               {pendingCard ? <div className={s.section}>{pendingCard}</div> : null}
+              {payThisMonth.length ? (
+                <div className={s.section}>
+                  <PayThisMonth cycles={payThisMonth} />
+                </div>
+              ) : null}
               <section className={s.grid} aria-label="Payment status and history">
                 {paymentCard}
                 {historyCard}
