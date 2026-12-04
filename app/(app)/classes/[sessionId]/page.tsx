@@ -16,6 +16,8 @@ import { studentTask } from "@/lib/classwork/student-task";
 import { ClassDiscussionPanel } from "@/components/classwork/class-discussion";
 import { majlisActor } from "@/lib/majlis/access";
 import { classDiscussion } from "@/lib/majlis/class-group";
+import { ClassNotesLive } from "@/components/classwork/class-notes-live";
+import { studentNote } from "@/lib/notes/notes";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Class | The Global Awakening" };
@@ -42,11 +44,25 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
 }
 
 async function Content({ userId, name, sessionId, tab, community }: { userId: string; name: string; sessionId: string; tab: SessionTab; community: boolean }) {
-  const data = await sessionPage(userId, sessionId, classroomClock(await viewerTimeZone()));
+  const timeZone = await viewerTimeZone();
+  const data = await sessionPage(userId, sessionId, classroomClock(timeZone));
   if (!data) notFound();
+  // The student's own notes for this class: lib/notes/policy re-checks the class is theirs.
+  const note = await studentNote(userId, sessionId);
   const first = tab === "task" && data.summary.tasks[0] ? await studentTask(userId, name, data.summary.tasks[0].id) : null;
   // The class's Majlis group, after the Majlis member gate (only on that tab,
   // and only while the Majlis is open to this viewer: lib/app/launch-flags).
   const discussion = tab === "discussion" && community ? <ClassDiscussionPanel data={await classDiscussion(await majlisActor(), data.cohortId)} /> : null;
-  return <SessionView data={data} tab={tab} basePath={`/classes/${encodeURIComponent(sessionId)}`} taskPanel={first ? <TaskPanelLive data={first} /> : null} discussion={discussion} community={community} />;
+  return (
+    <SessionView
+      data={data}
+      tab={tab}
+      basePath={`/classes/${encodeURIComponent(sessionId)}`}
+      taskPanel={first ? <TaskPanelLive data={first} /> : null}
+      discussion={discussion}
+      community={community}
+      notes={note === undefined ? null : <ClassNotesLive sessionId={sessionId} note={note} timeZone={timeZone ?? undefined} />}
+      notesState={note === undefined ? null : { saved: Boolean(note) }}
+    />
+  );
 }

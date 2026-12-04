@@ -89,6 +89,8 @@ function apiSource(base: string, retry: boolean): PreviewSource {
 export const MESSAGE_SOURCE: PreviewSource = apiSource("/api/majlis/files", true);
 /** A sponsored student's submitted files, read-only for their sponsor (Phase 5). */
 export const SPONSOR_SOURCE: PreviewSource = apiSource("/api/sponsor/files", false);
+/** Files in a student's own class notes (the student, and staff / the class's teacher). */
+export const NOTE_SOURCE: PreviewSource = apiSource("/api/classwork/notes/files", true);
 
 /** Resource files (Resources & notices), for places inside another source. */
 export const RESOURCE_SOURCE: PreviewSource = API;

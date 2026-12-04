@@ -10,6 +10,7 @@ import {
   LinkIcon,
   MessagesSquareIcon,
   NotebookPenIcon,
+  NotebookTextIcon,
   PlayCircleIcon,
   UserRoundIcon,
   VideoIcon,
@@ -56,6 +57,8 @@ export function SessionView({
   basePath,
   track = true,
   community = true,
+  notes = null,
+  notesState = null,
 }: {
   data: SessionPageData;
   tab: SessionTab;
@@ -65,10 +68,14 @@ export function SessionView({
   track?: boolean;
   /** The class discussion (The Majlis) is open to this viewer. */
   community?: boolean;
+  /** "Your notes" (components/classwork/class-notes), the student's own notes for this class. */
+  notes?: React.ReactNode;
+  /** For the class content row: has the student saved notes for this class? */
+  notesState?: { saved: boolean } | null;
 }) {
   const s = data.summary;
   const upcoming = s.phase === "upcoming" || s.phase === "live";
-  const itemCount = 2 + data.resources.length + s.tasks.length;
+  const itemCount = 2 + data.resources.length + s.tasks.length + (notes ? 1 : 0);
 
   return (
     <div className="flex flex-col gap-8">
@@ -137,11 +144,22 @@ export function SessionView({
               ) : (
                 <Row icon={<NotebookPenIcon className="size-5" />} title="Class task" meta="Your teacher will add this class's task here." muted />
               )}
+              {notes && (
+                <Row
+                  icon={<NotebookTextIcon className="size-5" />}
+                  title="Your notes"
+                  meta={notesState?.saved ? "Saved. Only you and your teachers can see them" : "Write or upload your own notes for this class"}
+                  href="#your-notes"
+                  state={notesState?.saved ? <Badge tone="success"><CheckCircle2Icon aria-hidden="true" /> Saved</Badge> : <span className="text-sm font-semibold text-primary">Add notes</span>}
+                />
+              )}
               {community && (
                 <Row icon={<MessagesSquareIcon className="size-5" />} title="Class discussion" meta="Talk about this class with your cohort in The Majlis" href={`${basePath}${basePath.includes("?") ? "&" : "?"}tab=discussion#discussion`} state={<ChevronRightIcon className="size-5 text-muted-foreground" aria-hidden="true" />} />
               )}
             </ol>
           </section>
+
+          {notes}
 
           {tab === "discussion" && community && discussion && (
             <section id="discussion" aria-label="Class discussion" className="scroll-mt-24">

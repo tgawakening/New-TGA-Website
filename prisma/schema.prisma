@@ -1763,3 +1763,46 @@ model SponsorLink {
   @@index([studentUserId])
   @@index([status])
 }
+
+/// A student's own notes for one class (LmsSession): a typed body and/or
+/// uploaded files. One row per student per session (upsert). Scalar ids only:
+/// no @relation and no foreign key. Access is enforced in app code
+/// (lib/notes/policy) on every read, write and signed URL.
+model ClassNote {
+  id            String   @id @default(cuid())
+  /// LmsSession.id
+  sessionId     String   @db.VarChar(191)
+  /// User.id of the student who wrote it (the only student who may read it).
+  studentUserId String   @db.VarChar(191)
+  body          String?  @db.Text
+  createdAt     DateTime @default(now()) @db.DateTime(3)
+  updatedAt     DateTime @updatedAt @db.DateTime(3)
+
+  @@unique([sessionId, studentUserId])
+  @@index([studentUserId, updatedAt])
+  @@index([sessionId, updatedAt])
+}
+
+/// A file attached to a ClassNote. Stored in the direct-upload bucket, like a
+/// task submission's files, and previewed in the shared viewer through the
+/// "note-file" preview target (same preview columns as LmsTaskAttachment).
+model ClassNoteFile {
+  id               String    @id @default(cuid())
+  /// ClassNote.id
+  noteId           String    @db.VarChar(191)
+  fileKey          String    @unique @db.VarChar(191)
+  fileName         String    @db.VarChar(191)
+  contentType      String    @db.VarChar(191)
+  sizeBytes        Int
+  createdAt        DateTime  @default(now()) @db.DateTime(3)
+  previewKey       String?   @db.VarChar(191)
+  /// PENDING | READY | FAILED, validated in app code (lib/files/preview-status).
+  previewStatus    String?   @db.VarChar(16)
+  thumbnailKey     String?   @db.VarChar(191)
+  pageCount        Int?
+  previewError     String?   @db.VarChar(64)
+  previewUpdatedAt DateTime? @db.DateTime(3)
+
+  @@index([noteId])
+  @@index([previewStatus, previewUpdatedAt])
+}

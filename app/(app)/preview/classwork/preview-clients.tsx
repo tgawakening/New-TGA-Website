@@ -12,6 +12,10 @@ import { ReviewWorkspace, type ReviewActions, type WorkspaceData } from "@/compo
 import { RubricLibrary } from "@/components/classwork/rubric-library";
 import type { RubricSummary } from "@/lib/classwork/rubrics";
 import { BUILT_IN_RUBRIC_ID, levelsFromInput } from "@/lib/classwork/status";
+import type { SessionNotesData, StudentNote } from "@/lib/notes/notes";
+import { ClassNotes } from "@/components/classwork/class-notes";
+import { NotesIndex, SessionNotes } from "@/components/classwork/notes-review";
+import type { NotesIndexData } from "@/lib/notes/notes";
 
 /* DESIGN PREVIEW ONLY: the real components with in-memory actions and the
  * generated sample files from /preview/files/sample. */
@@ -114,4 +118,21 @@ export function PreviewRubricLibrary({ rubrics, initialEdit }: { rubrics: Rubric
     [],
   );
   return <RubricLibrary rubrics={rubrics} actions={actions} backHref="/preview/classwork?screen=queue" initialEdit={initialEdit} />;
+}
+
+export function PreviewClassNotes({ note, editing }: { note: StudentNote | null; editing?: boolean }) {
+  const save = React.useCallback(async () => ({ savedAt: new Date().toISOString(), note }), [note]);
+  return <ClassNotes sessionId="s7" note={note} save={save} fileSource={SAMPLE_SOURCE} uploadEnabled={false} defaultEditing={editing} />;
+}
+
+const notesPreview = (screen: string, role: string, student: string | null) => `/preview/classwork?screen=${screen}${role}${student ? `&student=${student}` : ""}`;
+
+export function PreviewNotesIndex({ data, staff, student }: { data: NotesIndexData; staff: boolean; student: string | null }) {
+  const role = staff ? "" : "&role=teacher";
+  return <NotesIndex data={data} staff={staff} filters={{ cohort: null, student }} basePath="/preview/classwork" reviewHref={`/preview/classwork?screen=queue${role}`} sessionHref={(_id, s) => notesPreview("notes-session", role, s)} />;
+}
+
+export function PreviewSessionNotes(props: { data: SessionNotesData; staff: boolean; studentId: string | null }) {
+  const role = props.staff ? "" : "&role=teacher";
+  return <SessionNotes {...props} fileSource={SAMPLE_SOURCE} backHref={notesPreview("notes", role, null)} studentHref={(s) => notesPreview("notes-session", role, s)} />;
 }

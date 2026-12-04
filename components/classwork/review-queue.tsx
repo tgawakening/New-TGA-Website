@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRightIcon, ClockIcon, InboxIcon, ListChecksIcon, SendIcon, UserRoundIcon } from "lucide-react";
+import { ArrowRightIcon, ClockIcon, InboxIcon, ListChecksIcon, NotebookTextIcon, SendIcon, UserRoundIcon } from "lucide-react";
 import type { QueueData } from "@/lib/classwork/queue";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -23,13 +23,15 @@ export function waitingFor(iso: string | null, now: Date) {
 
 const urgent = (iso: string | null, now: Date) => Boolean(iso && now.getTime() - new Date(iso).getTime() > 3 * 24 * 3_600_000);
 
-export function ReviewQueue({ data, staff, filters, now, basePath = "/review", rubricsHref = "/review/rubrics", taskHref = (id: string) => `/review/tasks/${encodeURIComponent(id)}?filter=unreviewed` }: {
+export function ReviewQueue({ data, staff, filters, now, basePath = "/review", rubricsHref = "/review/rubrics", notesHref = "/review/notes", taskHref = (id: string) => `/review/tasks/${encodeURIComponent(id)}?filter=unreviewed` }: {
   data: QueueData;
   staff: boolean;
   filters: { cohort: string | null; teacher: string | null };
   now: Date;
   basePath?: string;
   rubricsHref?: string;
+  /** Students' own class notes, read-only (lib/notes). */
+  notesHref?: string;
   taskHref?: (taskId: string) => string;
 }) {
   const filterHref = (patch: Partial<typeof filters>) => {
@@ -50,11 +52,18 @@ export function ReviewQueue({ data, staff, filters, now, basePath = "/review", r
             {staff ? "Work waiting across every class, oldest first." : "Work from your classes waiting for you, oldest first."}
           </p>
         </div>
-        <Button asChild variant="secondary">
-          <Link href={rubricsHref}>
-            <ListChecksIcon aria-hidden="true" /> Rubrics
-          </Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="secondary">
+            <Link href={notesHref}>
+              <NotebookTextIcon aria-hidden="true" /> Student notes
+            </Link>
+          </Button>
+          <Button asChild variant="secondary">
+            <Link href={rubricsHref}>
+              <ListChecksIcon aria-hidden="true" /> Rubrics
+            </Link>
+          </Button>
+        </div>
       </header>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">

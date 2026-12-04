@@ -3,8 +3,8 @@ export const UPLOAD_TYPES: Record<string, string> = {
   ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
-export type UploadPurpose = "registration" | "evidence" | "task" | "agreement" | "admin-registration" | "legacy-evidence" | "admin-evidence" | "resource";
-export const UPLOAD_MAX_BYTES: Record<UploadPurpose, number> = { registration: 4 * 1024 * 1024, evidence: 4 * 1024 * 1024, task: 25 * 1024 * 1024, agreement: 5 * 1024 * 1024, "admin-registration": 4 * 1024 * 1024, "legacy-evidence": 4 * 1024 * 1024, "admin-evidence": 5 * 1024 * 1024, resource: 50 * 1024 * 1024 };
+export type UploadPurpose = "registration" | "evidence" | "task" | "agreement" | "admin-registration" | "legacy-evidence" | "admin-evidence" | "resource" | "note";
+export const UPLOAD_MAX_BYTES: Record<UploadPurpose, number> = { registration: 4 * 1024 * 1024, evidence: 4 * 1024 * 1024, task: 25 * 1024 * 1024, agreement: 5 * 1024 * 1024, "admin-registration": 4 * 1024 * 1024, "legacy-evidence": 4 * 1024 * 1024, "admin-evidence": 5 * 1024 * 1024, resource: 50 * 1024 * 1024, note: 25 * 1024 * 1024 };
 /** Staff-attached receipts (received by WhatsApp or email): images or PDF only. */
 export const ADMIN_EVIDENCE_TYPES = ["image/jpeg", "image/png", "application/pdf"];
 /** Audit action marking a receipt that staff attached on the student's behalf. */

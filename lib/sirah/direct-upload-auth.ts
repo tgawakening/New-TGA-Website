@@ -7,6 +7,7 @@ import { studentTaskDetail } from "@/lib/lms/tasks";
 import { sirahExclusionActor, sirahUser } from "@/lib/sirah/http";
 import { ownedSirahOrder, SirahError } from "@/services/sirah-registration.service";
 import { prisma } from "@/lib/prisma";
+import { studentNoteSession } from "@/lib/notes/policy";
 import type { UploadPurpose } from "./direct-upload-policy";
 export async function resourceUploadOwner(request?: Request) {
   const access = await getSirahWorkspaceAccess(request);
@@ -36,6 +37,10 @@ export async function directUploadOwner(request: Request, purpose: UploadPurpose
       owner = user.id;
     } else if (purpose === "task") {
       const user = await getSessionIdentity(request); if (!user || !await studentTaskDetail(user.id, scope)) throw new SirahError("This task is not available.", 403); owner = user.id;
+    } else if (purpose === "note") {
+      // A student's own class notes: scope is the session id, which must be a
+      // class of their paid + active cohort.
+      const user = await getSessionIdentity(request); if (!user || !await studentNoteSession(user.id, scope)) throw new SirahError("This class is not available.", 403); owner = user.id;
     } else if (purpose === "admin-registration") {
       if (!/^[0-9a-f-]{36}$/i.test(scope) || !await taskAdminRole()) throw new SirahError("Admin access is required.", 403);
       owner = await sirahExclusionActor(request);

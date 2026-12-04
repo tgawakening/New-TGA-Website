@@ -9,11 +9,12 @@ import { derivedPdfKey, resourceFile, RESOURCE_FILE_SELECT, thumbnailKeyFor, typ
  *   resource   LmsResource (Resources & notices, Phase 2)
  *   task-file  LmsTaskAttachment (a student's submitted file, Phase 3)
  *   message-file  MessageAttachment (a file shared in the Majlis, Phase 5)
+ *   note-file  ClassNoteFile (a file in a student's own class notes)
  * Derived keys never collide across targets: resource keys are unchanged from
  * Phase 2, task and message files are prefixed. */
 
-export type PreviewTarget = "resource" | "task-file" | "message-file";
-export const PREVIEW_TARGETS: readonly PreviewTarget[] = ["resource", "task-file", "message-file"];
+export type PreviewTarget = "resource" | "task-file" | "message-file" | "note-file";
+export const PREVIEW_TARGETS: readonly PreviewTarget[] = ["resource", "task-file", "message-file", "note-file"];
 
 export type PreviewState = {
   previewKey: string | null;
@@ -124,4 +125,30 @@ const messageFile: Adapter = {
   },
 };
 
-export const previewTargets: Record<PreviewTarget, Adapter> = { resource, "task-file": taskFile, "message-file": messageFile };
+const noteFile: Adapter = {
+  derivedKey: (id) => `derived/note-file-${id}.pdf`,
+  thumbnailKey: (id) => `thumbnails/note-file-${id}.png`,
+  async file(id) {
+    const row = await prisma.classNoteFile.findUnique({ where: { id }, select: { fileKey: true, fileName: true, contentType: true, sizeBytes: true } });
+    // Note uploads live in the direct-upload bucket, like task files.
+    return row ? { bucket: "attachment", key: row.fileKey, contentType: row.contentType, filename: row.fileName, size: row.sizeBytes } : null;
+  },
+  async update({ id, previewStatus, previewUpdatedAt, leaseFree }, data) {
+    const where: Prisma.ClassNoteFileWhereInput = {
+      ...(id ? { id } : {}),
+      ...(previewStatus !== undefined ? { previewStatus } : {}),
+      ...(previewUpdatedAt !== undefined ? { previewUpdatedAt } : {}),
+      ...leaseWhere(leaseFree),
+    };
+    return (await prisma.classNoteFile.updateMany({ where, data })).count;
+  },
+  async status(id) {
+    return (await prisma.classNoteFile.findUnique({ where: { id }, select: { previewStatus: true } }))?.previewStatus;
+  },
+  async due(now, limit) {
+    const rows = await prisma.classNoteFile.findMany({ where: { previewStatus: "PENDING", ...leaseWhere(now) }, select: { id: true }, take: limit, orderBy: { createdAt: "asc" } });
+    return rows.map((row) => row.id);
+  },
+};
+
+export const previewTargets: Record<PreviewTarget, Adapter> = { resource, "task-file": taskFile, "message-file": messageFile, "note-file": noteFile };

@@ -53,6 +53,7 @@
     "lms:test-student": "node --conditions=react-server --import tsx scripts/lms-seed-test-student.ts",
     "test:file-preview": "node --conditions=react-server --import tsx --test scripts/test-file-preview.ts scripts/test-pdf-worker.ts",
     "test:classwork": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-classwork-policy.ts scripts/test-classwork-review.ts",
+    "test:class-notes": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-class-notes.ts",
     "test:teaching-tools": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-teaching-tools.ts",
     "test:majlis": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-majlis-policy.ts scripts/test-majlis.ts scripts/test-sponsor.ts scripts/test-task-resources.ts",
     "pdf-worker:copy": "node scripts/copy-pdf-worker.mjs",

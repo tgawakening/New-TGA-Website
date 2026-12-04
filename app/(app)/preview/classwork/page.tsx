@@ -10,7 +10,8 @@ import { ReviewQueue } from "@/components/classwork/review-queue";
 import { LiveClassesSkeleton, ReviewQueueSkeleton, ReviewWorkspaceSkeleton, SessionSkeleton } from "@/components/classwork/skeletons";
 import { liveFixture, queueFixture, rosterFixture, rubricLibraryFixture, sessionFixture, studentTaskFixture, submissionFixture, taskResourcesFixture } from "@/lib/classwork/fixtures";
 import { BUILT_IN_RUBRIC_ID, DEFAULT_COMMENT_BANK } from "@/lib/classwork/status";
-import { PreviewReviewWorkspace, PreviewRubricLibrary, PreviewTaskPanel, PreviewThemeSetter, SampleSource } from "./preview-clients";
+import { PreviewClassNotes, PreviewNotesIndex, PreviewReviewWorkspace, PreviewRubricLibrary, PreviewSessionNotes, PreviewTaskPanel, PreviewThemeSetter, SampleSource } from "./preview-clients";
+import { notesIndexFixture, sessionNotesFixture, studentNoteFixture } from "@/lib/notes/fixtures";
 import { ClassDiscussionPanel } from "@/components/classwork/class-discussion";
 import { classDiscussionFixture } from "@/lib/majlis/fixtures";
 
@@ -23,6 +24,8 @@ export const metadata: Metadata = { title: "Classwork (design preview) | The Glo
  *   ?screen=classes&view=upcoming|live|recordings[&live=1]
  *   ?screen=session&kind=upcoming|past&tab=overview|task|discussion[&task=...][&group=none]
  *     [&community=1]  (the class discussion row, as staff see it; students see it once the Majlis opens)
+ *     [&notes=saved|edit|empty]  ("Your notes": saved, editing a saved note, or none yet)
+ *   ?screen=notes[&role=teacher][&student=st1]   ?screen=notes-session[&role=teacher][&student=st1]  (student notes in Review)
  *   &unread=N (the Majlis nav badge)
  *   ?screen=task&state=not_started|submitted|revise|reviewed
  *   ?screen=soon&feature=majlis|members|sponsor   (the students' Coming-soon state)
@@ -37,7 +40,7 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
   const p = await searchParams;
   const now = new Date();
   const screen = p.screen ?? "classes";
-  const staff = screen === "review" || screen === "queue" || screen === "rubrics";
+  const staff = screen === "review" || screen === "queue" || screen === "rubrics" || screen === "notes" || screen === "notes-session";
   const theme = p.theme === "light" || p.theme === "dark" ? p.theme : null;
   const loading = p.loading === "1";
   const views = staff ? (["super_admin", "teacher", "student"] as const) : (["student"] as const);
@@ -54,10 +57,19 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
     body = loading ? <SessionSkeleton /> : (
       <SampleSource>
         <SessionView data={data} tab={tab} basePath={`/preview/classwork?screen=session&kind=${p.kind === "past" ? "past" : "upcoming"}`} track={false} community={p.community === "1"} taskPanel={<PreviewTaskPanel data={studentTaskFixture(now, state)} />}
+          notes={<PreviewClassNotes note={p.notes === "empty" ? null : studentNoteFixture(now)} editing={p.notes === "edit"} />}
+          notesState={{ saved: p.notes !== "empty" }}
           discussion={<ClassDiscussionPanel data={p.group === "none" ? { state: "none", canStart: p.staff === "1", startHref: "/majlis/new-group?cohort=x" } : classDiscussionFixture(now)} majlisBase="/preview/majlis" />}
         />
       </SampleSource>
     );
+  } else if (screen === "notes") {
+    const teacher = p.role === "teacher";
+    const data = notesIndexFixture(now, !teacher);
+    body = loading ? <ReviewQueueSkeleton /> : <PreviewNotesIndex data={data} staff={!teacher} student={p.student ?? null} />;
+  } else if (screen === "notes-session") {
+    const teacher = p.role === "teacher";
+    body = loading ? <ReviewQueueSkeleton /> : <PreviewSessionNotes data={sessionNotesFixture(now, p.student ?? null)} staff={!teacher} studentId={p.student ?? null} />;
   } else if (screen === "soon") {
     const feature = (["majlis", "members", "sponsor"].includes(p.feature ?? "") ? p.feature : "majlis") as GatedFeature;
     body = <ComingSoon feature={feature} />;
