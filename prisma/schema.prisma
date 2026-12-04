@@ -1806,3 +1806,22 @@ model ClassNoteFile {
   @@index([noteId])
   @@index([previewStatus, previewUpdatedAt])
 }
+
+/// Mushir (help assistant) daily usage, for its rate limits and cost visibility.
+/// One row per principal per UTC day. principalKey is a User.id, or "env-admin"
+/// for the environment Super Admin. Counts model answers only (guided help is
+/// free and not counted). Token columns are sums; no message content is stored.
+model MushirUsage {
+  id               String   @id @default(cuid())
+  principalKey     String   @db.VarChar(191)
+  /// UTC date, YYYY-MM-DD.
+  day              String   @db.VarChar(10)
+  count            Int      @default(0)
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  createdAt        DateTime @default(now()) @db.DateTime(3)
+  updatedAt        DateTime @updatedAt @db.DateTime(3)
+
+  @@unique([principalKey, day])
+  @@index([day])
+}

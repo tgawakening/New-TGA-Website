@@ -4,7 +4,7 @@ import * as React from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { CommandIcon } from "lucide-react";
+import { CommandIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { navFor, todayHref, VIEW_LABELS, type AppView, type NavItem } from "@/lib/app/nav";
 import { applyLaunchGates, featureOpen } from "@/lib/app/launch-flags";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,7 @@ import { BottomTabs } from "./bottom-tabs";
 import { CommandMenu, openCommandMenu } from "./command-menu";
 import { ActiveView } from "./view-context";
 import { useMajlisUnread } from "@/components/majlis/use-unread";
+import { Mushir, openMushir } from "@/components/mushir/mushir";
 
 export type ShellViewer = {
   name: string;
@@ -45,6 +46,7 @@ export function AppShell({
   layout = "page",
   majlisUnread,
   badges,
+  mushir,
   children,
 }: {
   viewer: ShellViewer;
@@ -59,6 +61,8 @@ export function AppShell({
   majlisUnread?: number;
   /** Counts the server already read for other nav items (e.g. unread updates), by nav id. */
   badges?: Record<string, number>;
+  /** Mushir, the help guide. Off in the design previews unless one passes its own props. */
+  mushir?: false | React.ComponentProps<typeof Mushir>;
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -90,6 +94,10 @@ export function AppShell({
   const staff = viewer.views.some((item) => item !== "student" && item !== "sponsor");
   const majlisOpen = featureOpen("majlis", viewer.views);
   const canSwitch = staff && viewer.views.length > 1;
+  // Mushir: every signed-in viewer. On full-height chat pages the floating
+  // button would cover the composer, so it opens from a Help button instead.
+  const showMushir = mushir !== false && (mushir !== undefined || !base.startsWith("/preview"));
+  const mushirFloating = layout !== "chat";
   const context = React.useMemo(() => ({ view, switching, switchView }), [view, switching, switchView]);
 
   return (
@@ -130,6 +138,15 @@ export function AppShell({
                 <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-ui text-xs">Ctrl K</kbd>
               </button>
             )}
+            {showMushir && !mushirFloating && (
+              <button
+                type="button"
+                onClick={openMushir}
+                className="flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
+              >
+                <MessageCircleQuestionIcon className="size-4" aria-hidden="true" /> Ask Mushir
+              </button>
+            )}
             <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} />
           </div>
         </aside>
@@ -150,6 +167,16 @@ export function AppShell({
               >
                 <CommandIcon className="size-5" aria-hidden="true" />
                 <span className="sr-only">Jump to a page</span>
+              </button>
+            )}
+            {showMushir && !mushirFloating && (
+              <button
+                type="button"
+                onClick={openMushir}
+                className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
+              >
+                <MessageCircleQuestionIcon className="size-5" aria-hidden="true" />
+                <span className="sr-only">Ask Mushir, the help guide</span>
               </button>
             )}
             <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} compact />
@@ -175,6 +202,7 @@ export function AppShell({
         <BottomTabs items={nav} activeId={activeId} />
         <Toaster />
         {staff && <CommandMenu nav={nav} views={canSwitch ? viewer.views : []} />}
+        {showMushir && <Mushir floating={mushirFloating} {...(mushir || {})} />}
       </div>
     </ActiveView.Provider>
   );

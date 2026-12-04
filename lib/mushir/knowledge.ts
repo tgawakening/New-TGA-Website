@@ -1,0 +1,346 @@
+import "server-only";
+import type { MushirDoc } from "./types";
+
+/* Mushir's knowledge base: short, role-tagged help documents about the TGA
+ * platform as it is today. Mushir answers ONLY from these. It is server-only,
+ * so a student's browser never receives staff or teacher help.
+ *
+ * Writing rules for anyone adding a doc:
+ *  - Describe what exists on main now. Never describe a planned feature.
+ *  - Name pages the way the app names them (nav labels in lib/app/nav.ts).
+ *  - Short plain sentences. One topic per doc. Put the page link in `links`.
+ *  - Tag the narrowest audience that needs it (see lib/mushir/audience.ts).
+ *  - No religious content: Mushir helps with the platform, not the deen. */
+
+const TEAM_EMAIL = "admin@tgaawakening.com";
+
+export const KNOWLEDGE: readonly MushirDoc[] = [
+  /* ── Everyone ───────────────────────────────────────────── */
+  {
+    id: "about-mushir",
+    title: "What Mushir can help with",
+    audiences: ["everyone"],
+    chip: "What can you help with?",
+    keywords: "help assistant mushir bot what can you do who are you",
+    body:
+      "I'm Mushir, TGA's help guide. I can explain how to use the platform: joining classes, watching recordings, handing in tasks, finding resources, messages and payments, and for teachers and the team, the teaching and admin pages.\n\nI only answer from TGA's own help notes, so if something isn't covered I'll say so and point you to the right person. I don't answer questions of deen (rulings, fiqh, ʿaqīdah or tafsīr). Please take those to your teachers and the TGA scholars.",
+  },
+  {
+    id: "human-help",
+    title: "Talking to a person at TGA",
+    audiences: ["everyone"],
+    chip: "Contact the TGA team",
+    keywords: "contact human person support team email problem issue complaint speak someone admin help desk change email address name account details update details",
+    body: `For questions about your course, you can write to your teachers from Messages. For anything about your account, registration or payments, email the TGA team at ${TEAM_EMAIL}. Include the email you registered with and, for payments, your registration reference from My account.`,
+    links: [{ label: "Email the TGA team", href: `mailto:${TEAM_EMAIL}` }],
+  },
+  {
+    id: "sign-in",
+    title: "Signing in and resetting your password",
+    audiences: ["everyone"],
+    keywords: "login log in log on cannot log in sign in signin password forgot reset locked out cannot access account email link",
+    body: "Sign in at the login page with the email you registered with. If you've forgotten your password, choose \"Forgot password\" and we'll email you a link to set a new one. If the email doesn't arrive, check your spam folder, then contact the TGA team.",
+    links: [
+      { label: "Sign in", href: "/login" },
+      { label: "Forgot password", href: "/forgot-password" },
+    ],
+  },
+  {
+    id: "theme-account-menu",
+    title: "Light and dark mode, and signing out",
+    audiences: ["everyone"],
+    keywords: "dark mode light mode theme appearance colour sign out log out logout account menu",
+    body: "Open the account menu (your name at the foot of the sidebar on a computer, or the round button at the top right on a phone). From there you can switch between Light, Dark and System appearance, and sign out.",
+  },
+
+  /* ── Students ───────────────────────────────────────────── */
+  {
+    id: "student-today",
+    title: "Your Today page",
+    audiences: ["student"],
+    keywords: "today home start page dashboard what's next next class due",
+    body: "Today is your home page. It shows what matters right now: your next live class with its Join button, any task due today, where to continue, and your progress through the course.",
+    links: [{ label: "Open Today", href: "/today" }],
+  },
+  {
+    id: "student-join-class",
+    title: "Joining a live class",
+    audiences: ["student"],
+    chip: "Join a live class",
+    keywords: "join live class zoom session link meeting start time attend lecture enter class join button",
+    body: "Open Classes and choose the upcoming class. The Join button opens 10 minutes before the start time, or as soon as your teacher starts the class. It takes you into the class on Zoom, so it helps to have Zoom installed. You can also use \"Add to calendar\" on the class page so you don't miss it.\n\nIf you can't see your class, your enrolment may still be waiting for payment confirmation. Check My account.",
+    links: [{ label: "Open Classes", href: "/classes" }],
+  },
+  {
+    id: "student-recordings",
+    title: "Watching class recordings",
+    audiences: ["student"],
+    chip: "Watch a recording",
+    keywords: "recording recordings video watch missed class replay past lecture catch up playback",
+    body: "Open Classes. Each past class has its own card; open it to watch the recording at the top of the class page. Once you've watched it, the class page shows it as Watched. Recordings appear after the class once they are ready, so a very recent class may take a little while.",
+    links: [{ label: "Open Classes", href: "/classes" }],
+  },
+  {
+    id: "student-hand-in",
+    title: "Handing in a task",
+    audiences: ["student"],
+    chip: "Hand in a task",
+    keywords: "task homework assignment upload submit hand in submission photo pdf document file work classwork",
+    body: "Open the task from its class page (under Class content) or from Today. Under \"Hand in your work\" you can type your notes, attach a photo of your page, a PDF or a document, or both. Then press Hand in. You'll see \"Handed in\" when it has gone through.\n\nYou can change your work and press \"Hand in again\" until your teacher starts looking at it. If they send it back for changes, you can update it there.",
+    links: [{ label: "Open Classes", href: "/classes" }],
+  },
+  {
+    id: "student-notes",
+    title: "Uploading your notes",
+    audiences: ["student"],
+    chip: "Upload my notes",
+    keywords: "notes upload my notes lesson notes class notes personal notes write notes save notes",
+    body: "There isn't a separate place to upload personal notes for each class yet. When your teacher sets a task for a class, you can hand in your notes there: type them, or attach a photo, PDF or document of your notes, under \"Hand in your work\" on the task page.",
+    links: [{ label: "Open Classes", href: "/classes" }],
+  },
+  {
+    id: "student-feedback",
+    title: "Seeing your teacher's feedback",
+    audiences: ["student"],
+    keywords: "feedback marks marked grade result comment voice note teacher reply returned reviewed marked copy download",
+    body: "When your teacher returns your work, you'll get an update and the task page will show their feedback. That can include comments, a voice note, a rubric level and marks on your file. If your file has marks on it, you can choose \"Download marked copy\". You can reply to your teacher's comments on the same page.",
+  },
+  {
+    id: "student-resources",
+    title: "Course resources and notices",
+    audiences: ["student"],
+    chip: "Find course resources",
+    keywords: "resources files handouts slides pdf reading material notices announcements classroom documents download",
+    body: "Open Classroom for your course resources and notices from the team. Resources for a particular class are also listed on that class's page under Class content. Files open in the app's viewer, so you don't need to download them.",
+    links: [{ label: "Open Classroom", href: "/seerah/classroom" }],
+  },
+  {
+    id: "student-messages",
+    title: "Messaging your teachers",
+    audiences: ["student"],
+    keywords: "message teacher ask question write to teacher contact teacher inbox chat",
+    body: "Open Messages to write to your teachers. Questions about the course content are best asked there, or in class.",
+    links: [{ label: "Open Messages", href: "/seerah/classroom/messages" }],
+  },
+  {
+    id: "student-updates",
+    title: "Updates and notifications",
+    audiences: ["student"],
+    keywords: "updates notifications news alerts bell unread announcements",
+    body: "Updates collects news from your teachers and the team, for example returned work and new notices. The number beside Updates shows how many you haven't read.",
+    links: [{ label: "Open Updates", href: "/seerah/classroom/notifications" }],
+  },
+  {
+    id: "student-payments",
+    title: "Payments and your registration",
+    audiences: ["student"],
+    chip: "Payments and fees",
+    keywords: "payment pay fee fees invoice registration status pending paid receipt bank transfer jazzcash stripe paypal card instalment monthly",
+    body: "Open My account to see your registration status, your plan, your payment status and your payment history. If a registration is waiting for payment, choose \"Complete your payment\".\n\nDepending on your plan, you can pay by card (Stripe, with Google Pay or Apple Pay on eligible devices), PayPal, bank transfer or JazzCash. Bank transfer and JazzCash payments are confirmed once the team has checked your receipt. If a receipt couldn't be verified, My account will say so and you can try again.",
+    links: [{ label: "Open My account", href: "/dashboard" }],
+  },
+  {
+    id: "student-card",
+    title: "Updating your card or subscription",
+    audiences: ["student"],
+    keywords: "update card change card expired card subscription manage billing cancel renew renewal stripe portal",
+    body: "If you pay monthly by card, open My account and choose \"Manage Billing / Update Card\". This opens Stripe's secure billing page, where you can update your card. For other changes to your plan, email the TGA team.",
+    links: [{ label: "Open My account", href: "/dashboard" }],
+  },
+  {
+    id: "student-locked",
+    title: "Why the classroom may be locked",
+    audiences: ["student"],
+    keywords: "locked cannot see class no access classroom empty not showing missing didn didnt appear doesn don see pending approval enrolment enrollment",
+    body: "Classes, recordings and tasks open once your enrolment is confirmed and your payment is approved. My account shows your registration status. If it says payment is pending or awaiting review, the team is still checking it. If it has been more than a few days, email the TGA team with your registration reference.",
+    links: [{ label: "Open My account", href: "/dashboard" }],
+  },
+  {
+    id: "student-majlis-open",
+    title: "The Majlis",
+    audiences: ["student"],
+    requiresFeature: "majlis",
+    keywords: "majlis community discussion circle group chat cohort talk",
+    body: "The Majlis is a calm place to talk with your cohort and teachers between classes: class circles, questions and reflections. Open The Majlis from the menu to see your circles and conversations.",
+    links: [{ label: "Open The Majlis", href: "/majlis" }],
+  },
+  {
+    id: "student-majlis-soon",
+    title: "The Majlis (coming soon)",
+    audiences: ["student"],
+    unlessFeature: "majlis",
+    keywords: "majlis community discussion circle group chat cohort talk members directory",
+    body: "The Majlis, a space to talk with your cohort and teachers, and the Members directory are coming soon. They're listed under \"Coming soon\" in the menu. Until then, please write to your teachers from Messages.",
+    links: [{ label: "Open Messages", href: "/seerah/classroom/messages" }],
+  },
+
+  /* ── Sponsors ───────────────────────────────────────────── */
+  {
+    id: "sponsor-overview",
+    title: "Following the students you sponsor",
+    audiences: ["sponsor"],
+    keywords: "sponsor sponsored student progress feedback support",
+    body: "Your students shows the students you support, their progress, and the feedback their teachers have returned. If the page shows \"Coming soon\", it hasn't opened yet. The TGA team can tell you when it will.",
+    links: [{ label: "Open Your students", href: "/sponsor" }],
+  },
+
+  /* ── Teachers ───────────────────────────────────────────── */
+  {
+    id: "teacher-start-class",
+    title: "Starting and scheduling your live class",
+    audiences: ["teacher"],
+    chip: "Start my live class",
+    keywords: "start class host zoom live session begin schedule new session my sessions teaching",
+    body: "Open Live Classes (\"My sessions\"). Your upcoming sessions are listed there, and Start opens the class on Zoom as the host. Students can join from 10 minutes before the start, or as soon as you start. You can also schedule a new session for a cohort you teach on the same page. If you have no cohort yet, ask the course administrator to assign one.",
+    links: [{ label: "Open Live Classes", href: "/seerah/classroom/teaching" }],
+  },
+  {
+    id: "teacher-session-resources",
+    title: "Adding resources to a session",
+    audiences: ["teacher"],
+    keywords: "upload resource slides handout file session material attach share with students",
+    body: "From Live Classes, open a session's resources to add files for that class. Students see them on that class's page under Class content, in the in-app viewer.",
+    links: [{ label: "Open Live Classes", href: "/seerah/classroom/teaching" }],
+  },
+  {
+    id: "teacher-review",
+    title: "Reviewing and returning students' work",
+    audiences: ["teacher", "staff-manager"],
+    chip: "Review students' work",
+    keywords: "review mark marking grade feedback submissions return release annotate rubric voice note comment check work",
+    body: "Open Review to see handed-in work. In a task's review workspace the student's file opens in the viewer, where you can add pins, highlight boxes and pen marks. Alongside it you can set the status, choose a rubric level, write comments (private or shared, with a comment bank) and record voice notes of up to 60 seconds. Use ← and → to move between students, and \"Unreviewed only\" to narrow the list.\n\nNothing reaches students until you choose \"Return to students\". That returns every decided piece at once and notifies each student once.",
+    links: [{ label: "Open Review", href: "/review" }],
+  },
+  {
+    id: "teacher-rubrics",
+    title: "Rubrics",
+    audiences: ["teacher", "staff-manager"],
+    keywords: "rubric rubrics levels criteria scoring template library custom rubric",
+    body: "Open the rubric library from Review to create or edit rubrics. A rubric can have up to 5 levels, each with a label and a short descriptor. In a task's review workspace you can choose which rubric the task uses, where that's allowed.",
+    links: [{ label: "Open rubrics", href: "/review/rubrics" }],
+  },
+  {
+    id: "teacher-progress",
+    title: "Student progress",
+    audiences: ["teacher"],
+    keywords: "progress students tracking submissions who handed in missing work attendance overview",
+    body: "Student progress shows tasks and submissions for your students, so you can see who has handed in and who hasn't.",
+    links: [{ label: "Open Student progress", href: "/seerah/classroom/teaching/progress" }],
+  },
+  {
+    id: "teacher-messages",
+    title: "Answering students' messages",
+    audiences: ["teacher"],
+    keywords: "messages student questions reply inbox answer",
+    body: "Messages collects your students' questions to you. Open a conversation to reply.",
+    links: [{ label: "Open Messages", href: "/seerah/classroom/teaching/messages" }],
+  },
+  {
+    id: "teacher-earnings",
+    title: "Earnings",
+    audiences: ["teacher"],
+    keywords: "earnings earn earned pay revenue share advance payout salary money how much",
+    body: "If you are a revenue partner, Earnings in the menu shows your share and any advances. If you don't see Earnings, it doesn't apply to your account. For questions about it, email the TGA team.",
+  },
+
+  /* ── Staff (Super Admin, Manager, Community Lead) ───────── */
+  {
+    id: "staff-switch-view",
+    title: "Switching views and jumping to pages",
+    audiences: ["staff"],
+    keywords: "switch view role switcher view as student teacher command menu ctrl k jump navigate",
+    body: "If you hold more than one role, use the view switcher at the top of the sidebar to see the app as, for example, a student or teacher. Your access doesn't change, only the view. Press Ctrl K (or \"Jump to…\") to go straight to any page.",
+  },
+  {
+    id: "staff-overview",
+    title: "Overview of registrations",
+    audiences: ["staff"],
+    keywords: "overview registrations numbers stats summary dashboard counts",
+    body: "Overview gives registrations at a glance.",
+    links: [{ label: "Open Overview", href: "/admin/sirah/overview" }],
+  },
+  {
+    id: "staff-live-classes",
+    title: "Scheduling live classes and recordings",
+    audiences: ["staff"],
+    chip: "Schedule a live class",
+    keywords: "schedule session live class zoom host create meeting recording recordings add recording video attendance cohort",
+    body: "Open Live Classes in the admin workspace. There you can schedule a new session for a cohort, which creates a scheduled Zoom meeting under the host you choose, and manage sessions and recordings. Attendance fills in as students join on Zoom.",
+    links: [{ label: "Open Live Classes", href: "/admin/sirah/classroom/live" }],
+  },
+  {
+    id: "staff-resources",
+    title: "Resources and notices",
+    audiences: ["staff"],
+    chip: "Post a notice or resource",
+    keywords: "resources notice notices announcement announcements post publish draft upload files what students can see content classroom",
+    body: "Open Resources and notices to manage what students can see. Add resources for a cohort, and write announcements. Students see published announcements in the classroom, newest first, and drafts stay visible only to the team.",
+    links: [{ label: "Open Resources and notices", href: "/admin/sirah/classroom/content" }],
+  },
+  {
+    id: "staff-tasks",
+    title: "Creating tasks",
+    audiences: ["staff"],
+    keywords: "create task assignment homework set task publish draft session recording",
+    body: "Open Tasks in the admin classroom to create a task for a session or a recording. Drafts are private until published.",
+    links: [{ label: "Open Tasks", href: "/admin/sirah/classroom/tasks" }],
+  },
+  {
+    id: "staff-moderation",
+    title: "Moderating the Majlis",
+    audiences: ["staff"],
+    keywords: "moderation report reported message majlis remove abuse",
+    body: "Moderation lists reports from the Majlis so the team can look at them and act.",
+    links: [{ label: "Open Moderation", href: "/moderation" }],
+  },
+  {
+    id: "staff-students",
+    title: "Student records and enrolments",
+    audiences: ["staff-manager"],
+    keywords: "students records enrolment enrollment registrations find student cohort student list",
+    body: "Students in the admin workspace holds student records and enrolments.",
+    links: [{ label: "Open Students", href: "/admin/sirah" }],
+  },
+  {
+    id: "staff-payments",
+    title: "Reviewing payments and receipts",
+    audiences: ["staff-manager"],
+    chip: "Review payments",
+    keywords: "payments receipts verify approve reject bank transfer jazzcash manual payment review",
+    body: "Open Payments to review payments and receipts. Bank transfer and JazzCash payments are confirmed once a receipt has been checked. A rejected receipt shows on the student's My account, so they can try again.",
+    links: [{ label: "Open Payments", href: "/admin/sirah/payments" }],
+  },
+  {
+    id: "staff-progress",
+    title: "Student progress across classes",
+    audiences: ["staff-manager"],
+    keywords: "progress tasks submissions across classes who handed in missing",
+    body: "Student progress shows tasks and submissions across every class.",
+    links: [{ label: "Open Student progress", href: "/admin/sirah/progress" }],
+  },
+  {
+    id: "staff-sponsors",
+    title: "Sponsors and their students",
+    audiences: ["staff-manager"],
+    keywords: "sponsors link sponsor student sponsorship",
+    body: "Sponsors is where the team links sponsors to the students they support.",
+    links: [{ label: "Open Sponsors", href: "/sponsors" }],
+  },
+  {
+    id: "staff-community-lead",
+    title: "What a Community Lead can see",
+    audiences: ["staff"],
+    keywords: "community lead permissions access cannot see review payments students why missing",
+    body: "Community Leads see Overview, Live Classes, Resources and notices, the Majlis and Moderation. Review, Students, Payments, Student progress and Sponsors are for Managers and the Super Admin. If you need one of those, ask the Super Admin.",
+  },
+  {
+    id: "super-access",
+    title: "Access and roles",
+    audiences: ["super-admin"],
+    keywords: "access roles permissions give access add manager community lead team member revoke",
+    body: "Access and roles, which only the Super Admin sees, is where you decide who on the team can do what: who is a Manager and who is a Community Lead.",
+    links: [{ label: "Open Access and roles", href: "/admin/sirah/access" }],
+  },
+];
+
+export const KNOWLEDGE_BY_ID: ReadonlyMap<string, MushirDoc> = new Map(KNOWLEDGE.map((doc) => [doc.id, doc]));

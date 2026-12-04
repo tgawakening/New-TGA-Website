@@ -9,6 +9,7 @@ import { getSessionIdentity } from "@/lib/auth/session";
 import { SirahAdminShell } from "@/components/sirah/admin-shell";
 import { SirahNotice } from "@/components/sirah/sirah-notice";
 import { ViewerTimeZoneSync } from "@/components/viewer-time-zone-sync";
+import { Mushir } from "@/components/mushir/mushir";
 
 /** Sīrah workspace shell (left nav, header, role badge). Renders inside the
  * installable-app provider from app/admin/sirah/layout.tsx; the (workspace)
@@ -39,6 +40,8 @@ export default async function SirahAdminLayout({ children }: { children: ReactNo
           >
             {children}
           </SirahAdminShell>
+          {/* Mushir, the help guide; the admin theme has no app tokens, so it carries its own. */}
+          <Mushir island />
         </div>
       </section>
     </main>
