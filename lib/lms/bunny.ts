@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "crypto";
+import { createHash, createHmac } from "crypto";
 import { LmsContentError } from "./content";
 
 /**
@@ -93,10 +93,54 @@ export function signedBunnyEmbed(videoId: string, now = new Date()) {
   return { src: url.toString(), expiresAt: new Date(expires * 1000) };
 }
 
-/** Bunny's poster image. If the CDN requires a token it fails to load and the branded card shows instead. */
-export function bunnyThumbnailUrl(videoId: string) {
+function cdnHost() {
   const host = env("BUNNY_STREAM_CDN_HOSTNAME")?.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
-  return host && /^[a-z0-9.-]+$/i.test(host) && EXACT_GUID.test(videoId) ? `https://${host}/${videoId}/thumbnail.jpg` : null;
+  return host && /^[a-z0-9.-]+$/i.test(host) ? host : null;
+}
+
+/**
+ * The library's pull zone has URL token authentication on, so its direct URLs
+ * (thumbnails included) need a CDN token. That is signed with the pull zone's
+ * own "URL Token Authentication Key" (CDN > Pull Zone > Security), not the
+ * Stream embed key, so it has its own variable.
+ */
+function cdnTokenKey() {
+  return env("BUNNY_STREAM_CDN_TOKEN_KEY");
+}
+
+/** How long a signed thumbnail URL is valid; it is fetched straight away by the server. */
+const BUNNY_CDN_TOKEN_SECONDS = 300;
+
+/**
+ * Bunny's advanced CDN token authentication, as in its reference
+ * implementation (BunnyWay/BunnyCDN.TokenAuthentication): token = "HS256-" +
+ * base64url_nopad(HMAC-SHA256(key, path + expires)), with no IP, no
+ * token_path and no extra query parameters; expires in UNIX seconds.
+ */
+function signedCdnUrl(host: string, key: string, path: string, now: Date) {
+  const expires = String(Math.floor(now.getTime() / 1000) + BUNNY_CDN_TOKEN_SECONDS);
+  const token = "HS256-" + createHmac("sha256", key).update(path).update(expires).digest("base64url");
+  return `https://${host}${path}?token=${token}&expires=${expires}`;
+}
+
+/** The signed CDN URL of a video's thumbnail, for the server-side proxy only. Null when not configured. */
+export function signedBunnyThumbnailSource(videoId: string, now = new Date()) {
+  const host = cdnHost();
+  const key = cdnTokenKey();
+  if (!host || !key || !EXACT_GUID.test(videoId)) return null;
+  return signedCdnUrl(host, key, `/${videoId.toLowerCase()}/thumbnail.jpg`, now);
+}
+
+/** Whether a string is exactly a Bunny video GUID. */
+export const isBunnyVideoId = (value: string) => EXACT_GUID.test(value);
+
+/**
+ * Bunny's poster image, served through the app (the CDN needs a token the
+ * browser must not hold). Null when the CDN is not configured, so the branded
+ * card shows instead; a failed image falls back the same way.
+ */
+export function bunnyThumbnailUrl(videoId: string) {
+  return cdnHost() && cdnTokenKey() && EXACT_GUID.test(videoId) ? `/api/classwork/recordings/${videoId.toLowerCase()}/thumbnail` : null;
 }
 
 /**

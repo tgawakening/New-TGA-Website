@@ -123,6 +123,21 @@ export async function resolveBunnyPlayback(userId: string, resourceId: string, n
   return { ok: true as const, videoId: resource.bunnyVideoId };
 }
 
+/**
+ * Whether this student may see a Bunny video's thumbnail: some PUBLISHED
+ * recording uses that video and passes the same paid + active cohort rule as
+ * playback (resolveBunnyPlayback).
+ */
+export async function studentMayViewBunnyVideo(userId: string, videoId: string, now = new Date()) {
+  const resources = await prisma.lmsResource.findMany({
+    where: { bunnyVideoId: videoId, kind: "LINK", contentType: EXTERNAL_RECORDING, visibility: "PUBLISHED" },
+    select: { id: true },
+    take: 20,
+  });
+  for (const resource of resources) if ((await resolveBunnyPlayback(userId, resource.id, now)).ok) return true;
+  return false;
+}
+
 export async function deleteStandaloneRecording(id: string) {
   const result = await prisma.lmsResource.deleteMany({ where: { id, ...standaloneWhere } });
   if (!result.count) throw new LmsContentError("That recording no longer exists.");
