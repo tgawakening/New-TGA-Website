@@ -8,6 +8,8 @@ import { askMushir, systemPrompt, topicsFor, type MushirDeps } from "../lib/mush
 import { reserve, type UsageStore } from "../lib/mushir/usage";
 import { openAICompatibleProvider, type ChatProvider, type ChatRequest } from "../lib/mushir/provider";
 import { mushirConfig } from "../lib/mushir/config";
+import { interpretModelText, streamingView } from "../lib/mushir/model-text";
+import { parseMarkdown, plainText, safeHref } from "../lib/mushir/markdown";
 import type { AppView } from "../lib/app/nav";
 
 /* ── helpers ──────────────────────────────────────────── */
@@ -402,4 +404,174 @@ test("config: off by default, needs every setting and https, sensible caps", () 
   assert.equal(mushirConfig().perUserDaily, 5);
   assert.equal(mushirConfig().maxOutputTokens, 1000);
   for (const k of ["MUSHIR_ENABLED", "MUSHIR_LLM_BASE_URL", "MUSHIR_LLM_MODEL", "MUSHIR_LLM_API_KEY", "MUSHIR_USER_DAILY_LIMIT", "MUSHIR_MAX_OUTPUT_TOKENS"]) delete process.env[k];
+});
+
+/* ── NO_ANSWER never reaches the reader ────────────────── */
+
+test("NO_ANSWER alone, or leading a reply, becomes the standard unknown reply", async () => {
+  for (const text of ["NO_ANSWER", "NO_ANSWER.", " **NO_ANSWER**", "NO_ANSWER\n\nOpen Classes and press Join [1]."]) {
+    const r = await askMushir({ question: "how do I join my class" }, ctx(STUDENT), deps({ provider: fakeProvider(text).provider }).d);
+    assert.equal(r.mode, "unknown", text);
+    assert.equal(r.reply, UNKNOWN_REPLY);
+  }
+});
+
+test("NO_ANSWER inside a real answer is removed and the help is kept", async () => {
+  for (const text of ["Open Classes and press Join [1]. NO_ANSWER", "Open Classes and press Join [1].\n\nNO_ANSWER", "Open Classes (NO_ANSWER) and press Join [1]."]) {
+    const r = await askMushir({ question: "how do I join my class" }, ctx(STUDENT), deps({ provider: fakeProvider(text).provider }).d);
+    assert.equal(r.mode, "llm", text);
+    assert.ok(!r.reply.includes("NO_ANSWER"), r.reply);
+    assert.match(r.reply, /Open Classes/);
+  }
+  assert.deepEqual(interpretModelText("[1] NO_ANSWER"), { kind: "unknown" });
+  assert.deepEqual(interpretModelText("DEFER"), { kind: "defer" });
+});
+
+test("the system prompt asks for the sentinel alone, never with an answer", () => {
+  const p = systemPrompt(["student"], [KNOWLEDGE[0]]);
+  assert.match(p, /single word NO_ANSWER and nothing else/);
+  assert.match(p, /Never write NO_ANSWER together with an answer/);
+});
+
+/* ── streaming ────────────────────────────────────────── */
+
+function streamingProvider(chunks: string[], opts: { failAfter?: number } = {}) {
+  const calls = { complete: 0, stream: 0 };
+  const provider: ChatProvider = {
+    async complete() {
+      calls.complete++;
+      return { text: chunks.join(""), usage: { promptTokens: 1, completionTokens: 1 } };
+    },
+    async stream(_request, onDelta) {
+      calls.stream++;
+      chunks.forEach((c, i) => {
+        if (opts.failAfter !== undefined && i >= opts.failAfter) throw new Error("connection reset");
+        onDelta(c);
+      });
+      return { text: chunks.join(""), usage: { promptTokens: 300, completionTokens: 40 } };
+    },
+  };
+  return { provider, calls };
+}
+
+test("a streamed answer is shown clean as it arrives; usage is recorded once it completes", async () => {
+  const fake = streamingProvider(["Open ", "**Classes** and ", "press Join [", "1]. It opens ", "10 minutes before [1]."]);
+  const { d, store, logs } = deps({ provider: fake.provider });
+  const seen: string[] = [];
+  const r = await askMushir({ question: "how do I join my zoom class?" }, ctx(STUDENT), d, { onText: (t) => seen.push(t) });
+  assert.equal(fake.calls.stream, 1);
+  assert.equal(fake.calls.complete, 0);
+  assert.ok(seen.length >= 3);
+  assert.ok(seen.every((t) => !/\[|NO_ANSWER/.test(t)), JSON.stringify(seen));
+  assert.equal(seen.at(-1), "Open **Classes** and press Join. It opens 10 minutes before.");
+  assert.equal(r.mode, "llm");
+  assert.equal(r.reply, "Open **Classes** and press Join. It opens 10 minutes before.");
+  const row = store.rows.get("user-1|2026-12-04");
+  assert.equal(row?.count, 1);
+  assert.equal(row?.promptTokens, 300);
+  assert.equal(row?.completionTokens, 40);
+  assert.equal(logs.at(-1)?.outcome, "ok");
+  assert.equal(logs.at(-1)?.completionTokens, 40);
+});
+
+test("a streamed NO_ANSWER is never shown, even in pieces", async () => {
+  const seen: string[] = [];
+  const r = await askMushir({ question: "how do I join my class" }, ctx(STUDENT), deps({ provider: streamingProvider(["N", "O_", "ANS", "WER", "."]).provider }).d, { onText: (t) => seen.push(t) });
+  assert.deepEqual(seen, []);
+  assert.equal(r.mode, "unknown");
+  assert.equal(streamingView("Here is how. NO_ANSWER"), "Here is how.");
+  assert.equal(streamingView("Here is how. NO_ANS"), "Here is how.");
+});
+
+test("streaming keeps the caps: guided answers, deferrals and caps never stream", async () => {
+  const fake = streamingProvider(["x [1]"]);
+  const seen: string[] = [];
+  const onText = (t: string) => seen.push(t);
+  await askMushir({ question: "Is it permissible to combine prayers?" }, ctx(STUDENT), deps({ provider: fake.provider }).d, { onText });
+  await askMushir({ topicId: "student-join-class" }, ctx(STUDENT), deps({ provider: fake.provider }).d, { onText });
+  const capped = deps({ provider: fake.provider, llm: { enabled: true, model: "m", perUserDaily: 0, globalDaily: 500, maxOutputTokens: 400, temperature: 0.3 } });
+  const r = await askMushir({ question: "how do I join my class" }, ctx(STUDENT), capped.d, { onText });
+  assert.equal(r.mode, "limit");
+  assert.equal(fake.calls.stream, 0);
+  assert.deepEqual(seen, []);
+});
+
+test("a stream that fails part-way falls back to guided help and refunds the day's count", async () => {
+  const { d, store, logs } = deps({ provider: streamingProvider(["Open Classes ", "and press", " Join [1]."], { failAfter: 2 }).provider });
+  const r = await askMushir({ question: "how do I join my class" }, ctx(STUDENT), d, { onText: () => {} });
+  assert.equal(r.mode, "guided");
+  assert.equal(store.rows.get("user-1|2026-12-04")?.count, 0);
+  assert.equal(logs.at(-1)?.outcome, "error");
+});
+
+function sse(events: unknown[]) {
+  const text = events.map((e) => `data: ${typeof e === "string" ? e : JSON.stringify(e)}\n\n`).join("");
+  // Split mid-line to prove the reader buffers across chunks.
+  const bytes = new TextEncoder().encode(text);
+  return new ReadableStream<Uint8Array>({
+    start(c) {
+      for (let i = 0; i < bytes.length; i += 7) c.enqueue(bytes.slice(i, i + 7));
+      c.close();
+    },
+  });
+}
+
+test("OpenAI-compatible provider streams: deltas in order, usage from the final chunk", async () => {
+  process.env.MUSHIR_LLM_API_KEY = "test-key-not-real-456";
+  const bodies: Record<string, unknown>[] = [];
+  const f = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return new Response(sse([{ choices: [{ delta: { content: "Hel" } }] }, { choices: [{ delta: { content: "lo" } }] }, { choices: [], usage: { prompt_tokens: 12, completion_tokens: 2 } }, "[DONE]"]), { status: 200 });
+  }) as unknown as typeof fetch;
+  const p = openAICompatibleProvider({ baseUrl: "https://llm.example.com/v1", model: "m-1", timeoutMs: 5000 }, f);
+  const pieces: string[] = [];
+  const out = await p.stream!({ messages: [{ role: "user", content: "hi" }], maxOutputTokens: 400, temperature: 0.3 }, (c) => pieces.push(c));
+  assert.deepEqual(pieces, ["Hel", "lo"]);
+  assert.deepEqual(out, { text: "Hello", usage: { promptTokens: 12, completionTokens: 2 } });
+  assert.equal(bodies[0].stream, true);
+  assert.equal(bodies[0].max_tokens, 400);
+  assert.deepEqual(bodies[0].stream_options, { include_usage: true });
+});
+
+test("provider stream: retries once without stream_options on a 400, and estimates usage it isn't given", async () => {
+  process.env.MUSHIR_LLM_API_KEY = "test-key-not-real-789";
+  const bodies: Record<string, unknown>[] = [];
+  const f = (async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    bodies.push(body);
+    if (body.stream_options) return new Response("{}", { status: 400 });
+    return new Response(sse([{ choices: [{ delta: { content: "Open Classes." } }] }, "[DONE]"]), { status: 200 });
+  }) as unknown as typeof fetch;
+  const p = openAICompatibleProvider({ baseUrl: "https://llm.example.com/v1", model: "m-1", timeoutMs: 5000 }, f);
+  const out = await p.stream!({ messages: [{ role: "user", content: "x".repeat(400) }], maxOutputTokens: 400, temperature: 0.3 }, () => {});
+  assert.equal(bodies.length, 2);
+  assert.equal(out.text, "Open Classes.");
+  assert.deepEqual(out.usage, { promptTokens: 100, completionTokens: 4 });
+
+  const bad = openAICompatibleProvider({ baseUrl: "https://llm.example.com/v1", model: "m-1", timeoutMs: 5000 }, (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch);
+  await assert.rejects(() => bad.stream!({ messages: [], maxOutputTokens: 10, temperature: 0 }, () => {}), /HTTP 500/);
+});
+
+/* ── markdown in answers ──────────────────────────────── */
+
+test("markdown: bold, emphasis, lists and safe links become tokens; no raw markers remain", () => {
+  const blocks = parseMarkdown("Open **Classes** and *press* Join.\n\n- See [My account](/account)\n- Email [us](mailto:team@example.com)");
+  assert.deepEqual(blocks[0], {
+    t: "p",
+    c: [{ t: "text", v: "Open " }, { t: "strong", c: [{ t: "text", v: "Classes" }] }, { t: "text", v: " and " }, { t: "em", c: [{ t: "text", v: "press" }] }, { t: "text", v: " Join." }],
+  });
+  assert.equal(blocks[1].t, "ul");
+  assert.equal(plainText("Open **Classes** and press Join. **unfinished"), "Open Classes and press Join. unfinished");
+  assert.equal(plainText("## Joining\nUse `Classes`."), "Joining\n\nUse Classes.");
+});
+
+test("markdown: only app paths, https and mailto links render; anything else stays text", () => {
+  assert.equal(safeHref("/classes"), "/classes");
+  assert.equal(safeHref("https://example.com/x"), "https://example.com/x");
+  assert.equal(safeHref("mailto:a@b.com"), "mailto:a@b.com");
+  for (const bad of ["javascript:alert(1)", "//evil.example", "http://plain.example", "data:text/html,hi"]) assert.equal(safeHref(bad), null, bad);
+  const [p] = parseMarkdown("Try [this](javascript:alert(1)) <b>now</b>");
+  assert.deepEqual(p, { t: "p", c: [{ t: "text", v: "Try this <b>now</b>" }] });
+  // Underscores in words and maths are not emphasis.
+  assert.deepEqual(parseMarkdown("snake_case 2*3*4"), [{ t: "p", c: [{ t: "text", v: "snake_case 2*3*4" }] }]);
 });

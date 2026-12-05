@@ -1,0 +1,202 @@
+/* Mushir's motion. CSS only, transform and opacity only, and none of it under
+ * prefers-reduced-motion. The lantern is Mushir's character:
+ *   idle      a slow breath of warm light and a gentle float
+ *   thinking  the flame brightens and the glow quickens while an answer is made
+ *   speaking  a steady, warm flicker while the answer is written
+ *   settle    one soft exhale when the answer has arrived
+ *   still     a quiet, unanimated glow (avatars beside past messages) */
+
+.mushir-ui {
+  --mushir-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --mushir-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@supports (animation-timing-function: linear(0, 1)) {
+  .mushir-ui {
+    /* A soft spring: one small overshoot, then rest. */
+    --mushir-spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.067, 1.09 24.6%, 1.093 26.9%, 1.083 29.6%, 1.006 38.3%, 0.984 42.3%, 0.978 47%, 0.993 59.4%, 1.001 70.8%, 1);
+  }
+}
+
+/* ── The lantern ─────────────────────────────────────── */
+
+.mushir-mark {
+  position: relative;
+  isolation: isolate;
+  --mushir-flame: var(--gold);
+}
+.mushir-mark[data-on-primary] {
+  --mushir-flame: var(--gold-line);
+}
+
+/* Warm light behind the lantern: a halo, and what shows through its window. */
+.mushir-glow {
+  position: absolute;
+  inset: -12%;
+  z-index: -1;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 56%,
+    color-mix(in oklab, var(--gold-line) 78%, transparent) 0%,
+    color-mix(in oklab, var(--gold-line) 26%, transparent) 34%,
+    transparent 64%
+  );
+  opacity: 0.4;
+  transform: scale(0.94);
+}
+.mushir-mark[data-on-primary] .mushir-glow {
+  background: radial-gradient(circle at 50% 56%, color-mix(in oklab, var(--gold-line) 60%, transparent) 0%, transparent 58%);
+}
+
+.mushir-mark .mushir-flame {
+  fill: var(--mushir-flame);
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+}
+.mushir-figure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+@keyframes mushir-breathe {
+  0%, 100% { opacity: 0.34; transform: scale(0.92); }
+  50% { opacity: 0.72; transform: scale(1.04); }
+}
+@keyframes mushir-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5%); }
+}
+@keyframes mushir-glow-think {
+  0%, 100% { opacity: 0.6; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.14); }
+}
+@keyframes mushir-flame-think {
+  0%, 100% { transform: scale(1.06, 1.1); opacity: 0.9; }
+  30% { transform: scale(0.98, 1.2); opacity: 1; }
+  65% { transform: scale(1.1, 1.04); opacity: 0.94; }
+}
+@keyframes mushir-glow-speak {
+  0%, 100% { opacity: 0.62; transform: scale(1); }
+  50% { opacity: 0.84; transform: scale(1.06); }
+}
+@keyframes mushir-flame-speak {
+  0%, 100% { transform: scale(1, 1.04); }
+  50% { transform: scale(1.03, 1.1); }
+}
+@keyframes mushir-glow-settle {
+  0% { opacity: 0.95; transform: scale(1.14); }
+  100% { opacity: 0.4; transform: scale(0.94); }
+}
+@keyframes mushir-figure-settle {
+  0% { transform: translateY(-6%); }
+  100% { transform: translateY(0); }
+}
+
+.mushir-mark[data-state="idle"] .mushir-glow { animation: mushir-breathe 5.2s ease-in-out infinite; }
+.mushir-mark[data-state="idle"] .mushir-figure { animation: mushir-float 6.4s ease-in-out infinite; }
+
+.mushir-mark[data-state="thinking"] .mushir-glow { animation: mushir-glow-think 1.5s ease-in-out infinite; }
+.mushir-mark[data-state="thinking"] .mushir-flame { animation: mushir-flame-think 0.95s ease-in-out infinite; }
+.mushir-mark[data-state="thinking"] .mushir-figure { animation: mushir-float 3.2s ease-in-out infinite; }
+
+.mushir-mark[data-state="speaking"] .mushir-glow { animation: mushir-glow-speak 2.4s ease-in-out infinite; }
+.mushir-mark[data-state="speaking"] .mushir-flame { animation: mushir-flame-speak 1.6s ease-in-out infinite; }
+
+.mushir-mark[data-state="settle"] .mushir-glow { animation: mushir-glow-settle 0.9s var(--mushir-ease-out) both; }
+.mushir-mark[data-state="settle"] .mushir-figure { animation: mushir-figure-settle 0.9s var(--mushir-spring) both; }
+
+.mushir-mark[data-state="still"] .mushir-glow { opacity: 0.3; }
+
+/* ── The panel ───────────────────────────────────────── */
+
+@keyframes mushir-panel-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.95); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mushir-panel-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(12px) scale(0.97); }
+}
+.mushir-panel {
+  transform-origin: 100% 100%;
+  animation: mushir-panel-in 560ms var(--mushir-spring) both;
+}
+.mushir-panel[data-closing] {
+  animation: mushir-panel-out 190ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+@media (max-width: 639px) {
+  .mushir-panel { transform-origin: 50% 100%; }
+}
+
+/* Messages arrive with a small, springy rise. */
+@keyframes mushir-rise {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+.mushir-rise {
+  animation: mushir-rise 460ms var(--mushir-spring) both;
+}
+.mushir-rise-late {
+  animation: mushir-rise 460ms var(--mushir-spring) 120ms both;
+}
+
+/* Topic chips arrive one after another. */
+.mushir-chips > li { animation: mushir-rise 420ms var(--mushir-spring) both; }
+.mushir-chips > li:nth-child(2) { animation-delay: 50ms; }
+.mushir-chips > li:nth-child(3) { animation-delay: 100ms; }
+.mushir-chips > li:nth-child(4) { animation-delay: 150ms; }
+.mushir-chips > li:nth-child(n + 5) { animation-delay: 190ms; }
+
+/* Thinking: three embers, glowing in turn. */
+@keyframes mushir-ember {
+  0%, 100% { opacity: 0.28; transform: translateY(0) scale(0.85); }
+  40% { opacity: 1; transform: translateY(-2px) scale(1); }
+}
+.mushir-ember {
+  animation: mushir-ember 1.2s ease-in-out infinite;
+}
+
+/* "Copied": a small pop. */
+@keyframes mushir-pop {
+  0% { transform: scale(0.8); opacity: 0; }
+  60% { transform: scale(1.06); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.mushir-pop {
+  animation: mushir-pop 320ms var(--mushir-spring) both;
+}
+
+/* The caret while Mushir writes. */
+@keyframes mushir-caret {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 0.9; }
+}
+.mushir-caret {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-left: 0.2em;
+  border-radius: 9999px;
+  vertical-align: 0.05em;
+  background: var(--gold-line);
+  animation: mushir-caret 1s ease-in-out infinite;
+}
+
+/* No motion at all for those who ask for none: everything simply appears. */
+@media (prefers-reduced-motion: reduce) {
+  .mushir-ui .mushir-mark *,
+  .mushir-ui .mushir-panel,
+  .mushir-ui .mushir-rise,
+  .mushir-ui .mushir-rise-late,
+  .mushir-ui .mushir-chips > li,
+  .mushir-ui .mushir-ember,
+  .mushir-ui .mushir-pop,
+  .mushir-ui .mushir-caret {
+    animation: none !important;
+  }
+  .mushir-ui .mushir-glow { opacity: 0.45; transform: none; }
+}

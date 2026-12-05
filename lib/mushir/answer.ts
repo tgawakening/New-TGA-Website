@@ -4,6 +4,7 @@ import { DEFERRAL_REPLY, LIMIT_REPLY, UNKNOWN_REPLY, isDeenQuestion } from "./gu
 import { retrieve } from "./retrieve";
 import type { ChatMessage, ChatProvider, ChatUsage } from "./provider";
 import { reserve, type UsageStore } from "./usage";
+import { interpretModelText, streamingView, stripCitations } from "./model-text";
 import { MUSHIR_LIMITS, type MushirDoc, type MushirLink, type MushirReply, type MushirTopic, type MushirTurn } from "./types";
 
 /* Mushir's answer pipeline. Order matters for cost and safety:
@@ -28,6 +29,11 @@ export type MushirDeps = {
 };
 
 export type MushirQuestion = { question?: string; history?: MushirTurn[]; topicId?: string };
+
+/** Optional: receive a model answer as it is written. onText gets the whole
+ * cleaned text so far (never a sentinel or a citation marker); the returned
+ * reply is still the final word. Answers that don't use the model don't call it. */
+export type MushirHooks = { onText?: (text: string) => void };
 
 export function topicsFor(docs: readonly MushirDoc[]): MushirTopic[] {
   return docs.filter((d) => d.chip).map((d) => ({ id: d.id, label: d.chip! }));
@@ -77,7 +83,8 @@ export function systemPrompt(views: readonly AppView[], sources: MushirDoc[]): s
     "You are Mushir (مشير), the in-app help guide of The Global Awakening (TGA), an Islamic learning platform for adult professionals.",
     `The person you are helping is signed in with these roles: ${roleLine(views)}.`,
     "Rules:",
-    "- Answer ONLY from the SOURCES below. Never invent features, pages, buttons, dates, prices or policies. If the sources do not answer the question, reply with exactly: NO_ANSWER",
+    "- Answer ONLY from the SOURCES below. Never invent features, pages, buttons, dates, prices or policies.",
+    "- If the sources do not answer the question, your whole reply must be the single word NO_ANSWER and nothing else. Never write NO_ANSWER together with an answer: either answer from the sources, or reply NO_ANSWER alone.",
     "- You help with using the platform and the course's practical side only. If asked for a religious ruling or a scholarly explanation (fiqh, aqidah, tafsir, hadith, halal or haram, how to perform worship), reply with exactly: DEFER",
     "- Be warm, concise and professional, with Islamic adab. No emojis, no flattery. Plain sentences, at most about 120 words. Use page names exactly as the sources do.",
     "- Mark the sources you used as [1], [2] after the sentence they support.",
@@ -97,7 +104,7 @@ function cleanHistory(history: MushirTurn[] | undefined): ChatMessage[] {
     .map((t) => ({ role: t.role, content: t.content.trim().slice(0, MUSHIR_LIMITS.turnChars) }));
 }
 
-export async function askMushir(input: MushirQuestion, ctx: MushirContext, deps: MushirDeps): Promise<MushirReply> {
+export async function askMushir(input: MushirQuestion, ctx: MushirContext, deps: MushirDeps, hooks: MushirHooks = {}): Promise<MushirReply> {
   const visible = visibleDocs(deps.docs, ctx.views);
   const messagesLink = visible.find((d) => d.id === "student-messages")?.links;
 
@@ -147,7 +154,23 @@ export async function askMushir(input: MushirQuestion, ctx: MushirContext, deps:
   let text: string;
   let usage: ChatUsage;
   try {
-    ({ text, usage } = await deps.provider.complete({ messages, maxOutputTokens: deps.llm.maxOutputTokens, temperature: deps.llm.temperature }));
+    const request = { messages, maxOutputTokens: deps.llm.maxOutputTokens, temperature: deps.llm.temperature };
+    const { onText } = hooks;
+    if (onText && deps.provider.stream) {
+      // Streamed: the same single capped call, shown as it is written.
+      let raw = "";
+      let shown = "";
+      ({ text, usage } = await deps.provider.stream(request, (chunk) => {
+        raw += chunk;
+        const next = streamingView(raw);
+        if (next !== shown) {
+          shown = next;
+          onText(next);
+        }
+      }));
+    } else {
+      ({ text, usage } = await deps.provider.complete(request));
+    }
   } catch (error) {
     // Refund the reservation: a failed call should not use up the person's day.
     await deps.store.decrement(ctx.principalKey, reservation.day).catch(() => {});
@@ -158,12 +181,14 @@ export async function askMushir(input: MushirQuestion, ctx: MushirContext, deps:
   await deps.store.addTokens(ctx.principalKey, reservation.day, usage).catch(() => {});
   deps.log({ event: "mushir.llm", outcome: "ok", model: deps.llm.model, promptTokens: usage.promptTokens, completionTokens: usage.completionTokens, ms: Date.now() - started });
 
-  const sentinel = text.replace(/[^A-Z_]/g, "");
-  if (sentinel === "DEFER") return { reply: DEFERRAL_REPLY, mode: "deferral", sources: [], links: messagesLink };
-  if (sentinel === "NO_ANSWER") return { reply: UNKNOWN_REPLY, mode: "unknown", sources: [], links: linksOf(visible.filter((d) => d.id === "human-help")), suggestions: topicsFor(visible).slice(0, 4) };
+  // NO_ANSWER never reaches the reader: alone or leading, it is the unknown
+  // reply; inside a real answer the token is removed (lib/mushir/model-text).
+  const result = interpretModelText(text);
+  if (result.kind === "defer") return { reply: DEFERRAL_REPLY, mode: "deferral", sources: [], links: messagesLink };
+  if (result.kind === "unknown") return { reply: UNKNOWN_REPLY, mode: "unknown", sources: [], links: linksOf(visible.filter((d) => d.id === "human-help")), suggestions: topicsFor(visible).slice(0, 4) };
 
-  const cited = [...new Set([...text.matchAll(/\[(\d)\]/g)].map((m) => Number(m[1]) - 1))].filter((i) => i >= 0 && i < docs.length).map((i) => docs[i]);
+  const cited = [...new Set([...result.text.matchAll(/\[(\d)\]/g)].map((m) => Number(m[1]) - 1))].filter((i) => i >= 0 && i < docs.length).map((i) => docs[i]);
   const used = cited.length ? cited : [docs[0]];
-  const reply = text.replace(/\s*\[\d\](?:\s*\[\d\])*/g, "").replace(/[ \t]+\n/g, "\n").trim();
+  const reply = stripCitations(result.text);
   return { reply, mode: "llm", sources: used.map(sourceOf), links: linksOf(used) };
 }

@@ -13,7 +13,8 @@ import { MUSHIR_LIMITS, type MushirConfigResponse, type MushirTurn } from "@/lib
 /* Mushir's API. Signed-in only. The viewer's roles come from the server
  * (resolveTodayViewer); nothing the client sends can widen what help it gets.
  *   GET  -> { llm, firstName, topics }  (topics: this viewer's quick-reply chips)
- *   POST { question?, history?, topicId? } -> MushirReply */
+ *   POST { question?, history?, topicId? } -> MushirReply
+ *        (with Accept: application/x-ndjson, streamed: see below) */
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,8 +50,8 @@ export async function POST(request: Request) {
   const history = Array.isArray(raw.history) ? (raw.history.slice(-MUSHIR_LIMITS.turns) as MushirTurn[]) : [];
 
   const config = mushirConfig();
-  try {
-    const reply = await askMushir(
+  const ask = (onText?: (text: string) => void) =>
+    askMushir(
       { question, topicId, history },
       { principalKey: key, views: viewer.views },
       {
@@ -62,10 +63,56 @@ export async function POST(request: Request) {
         // Counts and timings only: never message content, user ids or the key.
         log: (event) => console.info(JSON.stringify(event)),
       },
+      { onText },
     );
-    return Response.json(reply, { headers: NO_STORE });
+  const failed = (error: unknown) => console.error(JSON.stringify({ event: "mushir.error", name: error instanceof Error ? error.name : "unknown" }));
+  const FAILED = "Mushir couldn't answer just now. Please try again.";
+
+  /* Streamed (the panel asks for application/x-ndjson): one JSON object a line.
+   *   {"type":"delta","text":"…"}  more of the answer, appended
+   *   {"type":"text","text":"…"}   the whole answer so far (when it isn't a pure append)
+   *   {"type":"done","reply":{…}}  the final MushirReply, which always wins
+   *   {"type":"error","error":"…"}
+   * The caps, the usage record and the logs are exactly those of the plain
+   * call: askMushir records usage once the stream has finished. */
+  if ((request.headers.get("accept") ?? "").includes("application/x-ndjson")) {
+    const encoder = new TextEncoder();
+    // The reader may go (panel closed, tab gone): the answer still finishes, so its usage is recorded.
+    let open = true;
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (event: object) => {
+          if (!open) return;
+          try {
+            controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          } catch {
+            open = false;
+          }
+        };
+        let sent = "";
+        try {
+          const reply = await ask((text) => {
+            send(text.startsWith(sent) ? { type: "delta", text: text.slice(sent.length) } : { type: "text", text });
+            sent = text;
+          });
+          send({ type: "done", reply });
+        } catch (error) {
+          failed(error);
+          send({ type: "error", error: FAILED });
+        }
+        if (open) controller.close();
+      },
+      cancel() {
+        open = false;
+      },
+    });
+    return new Response(body, { headers: { ...NO_STORE, "Content-Type": "application/x-ndjson; charset=utf-8", "X-Accel-Buffering": "no" } });
+  }
+
+  try {
+    return Response.json(await ask(), { headers: NO_STORE });
   } catch (error) {
-    console.error(JSON.stringify({ event: "mushir.error", name: error instanceof Error ? error.name : "unknown" }));
-    return Response.json({ error: "Mushir couldn't answer just now. Please try again." }, { status: 500, headers: NO_STORE });
+    failed(error);
+    return Response.json({ error: FAILED }, { status: 500, headers: NO_STORE });
   }
 }
