@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Countdown } from "@/components/app/countdown";
 import { EmptyState } from "@/components/app/empty-state";
 import { LiveBadge } from "@/components/app/session-card";
-import { VineOrnament } from "@/components/app/brand-mark";
+import { RecordingThumb, ThumbPlaceholder } from "./recording-thumb";
 import { JoinButton } from "./live-parts";
 
 /* Live Classes (Part A): three segments. "Live now" exists only while a class
@@ -147,16 +147,9 @@ function Thumbnail({ item, compact = false }: { item: PastItem; compact?: boolea
   const thumb = item.recording?.kind === "bunny" ? item.recording.thumbnail : null;
   return (
     <span className={cn("relative isolate block overflow-hidden bg-hero text-hero-foreground", compact ? "aspect-video w-28 shrink-0 rounded-md sm:w-36" : "aspect-video w-full rounded-t-lg")}>
-      {thumb ? (
-        // eslint-disable-next-line @next/next/no-img-element -- Bunny's CDN thumbnail
-        <img src={thumb} alt="" className="absolute inset-0 h-full w-full object-cover" />
-      ) : (
-        <>
-          <span aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(120%_90%_at_100%_0%,color-mix(in_oklab,var(--primary)_55%,transparent),transparent_65%),radial-gradient(90%_80%_at_0%_100%,color-mix(in_oklab,var(--gold)_22%,transparent),transparent_70%)]" />
-          <VineOrnament className="absolute inset-0 h-full w-full text-hero-foreground opacity-[0.14]" />
-          {!compact && <span className="absolute bottom-3 left-3 text-sm font-semibold text-hero-muted">{item.label}</span>}
-        </>
-      )}
+      <RecordingThumb src={thumb} className="absolute inset-0 h-full w-full object-cover">
+        <ThumbPlaceholder>{!compact && <span className="absolute bottom-3 left-3 text-sm font-semibold text-hero-muted">{item.label}</span>}</ThumbPlaceholder>
+      </RecordingThumb>
       {item.recording ? (
         <span className="absolute inset-0 flex items-center justify-center">
           <PlayAffordance size={compact ? "sm" : "md"} />

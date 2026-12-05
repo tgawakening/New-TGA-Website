@@ -7,6 +7,7 @@ import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/components/app/countdown";
+import { RecordingThumb, ThumbPlaceholder } from "./recording-thumb";
 
 /* Client pieces of Live Classes. Join links go to the existing join route,
  * which resolves the Zoom link server-side for the enrolled student and
@@ -93,8 +94,11 @@ export function RecordingPlayer({ recording, title, track = true }: { recording:
             }}
             className="group relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-black shadow-card"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element -- Bunny's CDN thumbnail */}
-            {recording.thumbnail && <img src={recording.thumbnail} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />}
+            <RecordingThumb src={recording.thumbnail} className="absolute inset-0 h-full w-full object-cover opacity-80">
+              <span className="absolute inset-0 bg-hero text-hero-foreground">
+                <ThumbPlaceholder />
+              </span>
+            </RecordingThumb>
             <span className="relative flex size-16 items-center justify-center rounded-full bg-card/90 text-primary shadow-card transition-transform duration-150 group-hover:scale-105">
               <PlayIcon className="size-7 fill-current" aria-hidden="true" />
             </span>
