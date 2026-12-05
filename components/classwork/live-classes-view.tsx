@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Countdown } from "@/components/app/countdown";
 import { EmptyState } from "@/components/app/empty-state";
 import { LiveBadge } from "@/components/app/session-card";
-import { RecordingThumb, ThumbPlaceholder } from "./recording-thumb";
+import { PlayBadge, RecordingThumb, ThumbPlaceholder } from "./recording-thumb";
 import { JoinButton } from "./live-parts";
 
 /* Live Classes (Part A): three segments. "Live now" exists only while a class
@@ -126,21 +126,6 @@ function pastItems(data: LiveClassesData): PastItem[] {
   return [...classes, ...extras].sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** A clear, high-contrast play button over a thumbnail. Decorative: the card is the link. */
-function PlayAffordance({ size = "md" }: { size?: "sm" | "md" }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "flex items-center justify-center rounded-full bg-white text-hero shadow-[0_6px_20px_-6px_rgb(0_0_0/0.55)] ring-1 ring-black/10 transition-transform duration-150 ease-out group-hover:scale-105",
-        size === "md" ? "size-14" : "size-9",
-      )}
-    >
-      <PlayIcon className={cn("fill-current", size === "md" ? "ml-0.5 size-6" : "ml-px size-4")} />
-    </span>
-  );
-}
-
 /** The thumbnail: Bunny's frame when there is one, otherwise a soft brand wash
  * with a faint vine line. A play button only when there is something to play. */
 function Thumbnail({ item, compact = false }: { item: PastItem; compact?: boolean }) {
@@ -148,11 +133,12 @@ function Thumbnail({ item, compact = false }: { item: PastItem; compact?: boolea
   return (
     <span className={cn("relative isolate block overflow-hidden bg-hero text-hero-foreground", compact ? "aspect-video w-28 shrink-0 rounded-md sm:w-36" : "aspect-video w-full rounded-t-lg")}>
       <RecordingThumb src={thumb} className="absolute inset-0 h-full w-full object-cover">
-        <ThumbPlaceholder>{!compact && <span className="absolute bottom-3 left-3 text-sm font-semibold text-hero-muted">{item.label}</span>}</ThumbPlaceholder>
+        <ThumbPlaceholder />
       </RecordingThumb>
+      {!compact && <span className="absolute bottom-3 left-3 text-sm font-semibold text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.65)]">{item.label}</span>}
       {item.recording ? (
         <span className="absolute inset-0 flex items-center justify-center">
-          <PlayAffordance size={compact ? "sm" : "md"} />
+          <PlayBadge size={compact ? "sm" : "md"} />
         </span>
       ) : (
         <span className="absolute inset-0 flex items-center justify-center" aria-hidden="true">
