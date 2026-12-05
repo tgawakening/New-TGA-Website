@@ -10,6 +10,8 @@ import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { classworkShell } from "@/lib/classwork/shell";
 import { isId } from "@/lib/classwork/policy";
 import { recordingPage } from "@/lib/classwork/live-classes";
+import { ClassNotesLive } from "@/components/classwork/class-notes-live";
+import { studentNote } from "@/lib/notes/notes";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Recording | The Global Awakening" };
@@ -35,7 +37,11 @@ export default async function RecordingPage({ params }: { params: Promise<{ reco
 }
 
 async function Content({ userId, recordingId }: { userId: string; recordingId: string }) {
-  const data = await recordingPage(userId, recordingId, classroomClock(await viewerTimeZone()));
+  const timeZone = await viewerTimeZone();
+  const data = await recordingPage(userId, recordingId, classroomClock(timeZone));
   if (!data) notFound();
-  return <RecordingView data={data} />;
+  // The student's own notes for this recording, scoped by its id: lib/notes/policy
+  // independently re-checks that the student may watch it.
+  const note = await studentNote(userId, recordingId);
+  return <RecordingView data={data} notes={note === undefined ? null : <ClassNotesLive sessionId={recordingId} note={note} timeZone={timeZone ?? undefined} />} />;
 }

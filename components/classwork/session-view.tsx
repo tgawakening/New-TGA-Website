@@ -171,7 +171,7 @@ export function SessionView({
 
 /** A recording that is not tied to one class (e.g. a welcome talk): its own
  * page, laid out like a class page. The player, then its resources and tasks. */
-export function RecordingView({ data, track = true }: { data: RecordingPageData; track?: boolean }) {
+export function RecordingView({ data, track = true, notes = null }: { data: RecordingPageData; track?: boolean; notes?: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-3">
@@ -215,6 +215,8 @@ export function RecordingView({ data, track = true }: { data: RecordingPageData;
             <p className="rounded-lg bg-muted px-4 py-3 text-base text-muted-foreground">No resources or tasks have been shared with this recording.</p>
           )}
         </section>
+
+        {notes}
       </div>
     </div>
   );

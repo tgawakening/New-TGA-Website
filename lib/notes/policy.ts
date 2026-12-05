@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { isAssignedHost } from "@/lib/lms/access";
 import { lmsSessionsAvailable } from "@/lib/lms/schedule";
+import { lmsContentAvailable } from "@/lib/lms/content";
+import { studentStandaloneRecordings } from "@/lib/lms/external-recordings";
 import { currentReviewer, isId, studentCohort, type Reviewer } from "@/lib/classwork/policy";
 
 /* Who may read and write student class notes (ClassNote / ClassNoteFile).
@@ -10,7 +12,9 @@ import { currentReviewer, isId, studentCohort, type Reviewer } from "@/lib/class
  * these BEFORE it returns data or signs a URL. Built only from existing rules:
  *   student  writes and reads only their OWN note, and only for a class
  *            (LmsSession) of their paid + active cohort that is not cancelled
- *            (the same sessions the class page shows them).
+ *            (the same sessions the class page shows them), or for a
+ *            standalone recording (LmsResource) they may watch: the scope id
+ *            in ClassNote.sessionId is then the recording's id.
  *   teacher  reads (never writes) the notes of a class they teach: they are
  *            the session's assigned, active host AND the session's cohort is
  *            one they teach (the Review queue's rule for a session task).
@@ -20,8 +24,26 @@ import { currentReviewer, isId, studentCohort, type Reviewer } from "@/lib/class
 
 export type NoteSessionRef = { sessionId: string; cohortId: string };
 
-/** The class (session) a student may keep notes for, or null. */
+/** The note scope a student may keep notes for, or null: a class (session)
+ * of theirs, or else a standalone recording they may watch. */
 export async function studentNoteSession(userId: string, sessionId: string, now = new Date()): Promise<NoteSessionRef | null> {
+  return (await studentClassSession(userId, sessionId, now)) ?? (await studentStandaloneRecordingScope(userId, sessionId, now));
+}
+
+/** A published standalone recording this student may watch: the same rule as
+ * recordingPage (content available + studentStandaloneRecordings, i.e. paid +
+ * active cohort). Its id is the note scope; the cohort is the student's. */
+async function studentStandaloneRecordingScope(userId: string, recordingId: string, now: Date): Promise<NoteSessionRef | null> {
+  if (!isId(userId) || !isId(recordingId)) return null;
+  if (!(await lmsContentAvailable())) return null;
+  const cohortId = await studentCohort(userId, now);
+  if (!cohortId) return null;
+  const recordings = await studentStandaloneRecordings(userId, now);
+  return recordings.some((r) => r.id === recordingId) ? { sessionId: recordingId, cohortId } : null;
+}
+
+/** The class (session) a student may keep notes for, or null. */
+async function studentClassSession(userId: string, sessionId: string, now: Date): Promise<NoteSessionRef | null> {
   if (!isId(userId) || !isId(sessionId)) return null;
   if (!(await lmsSessionsAvailable())) return null;
   const cohortId = await studentCohort(userId, now);

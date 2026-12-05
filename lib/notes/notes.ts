@@ -8,7 +8,8 @@ import { deletePrivateAttachment } from "@/lib/sirah/direct-upload";
 import { isId, type Reviewer } from "@/lib/classwork/policy";
 import { noteFileAccess, reviewerMayReadSession, reviewerSessionIds, studentNoteSession } from "./policy";
 
-/* Student class notes: one ClassNote per student per class (LmsSession),
+/* Student class notes: one ClassNote per student per class (LmsSession) or
+ * standalone recording (LmsResource id, kept in ClassNote.sessionId),
  * holding a typed body and/or up to MAX_NOTE_FILES uploaded files. Every
  * function here runs its lib/notes/policy check FIRST. */
 

@@ -39,7 +39,8 @@ export async function directUploadOwner(request: Request, purpose: UploadPurpose
       const user = await getSessionIdentity(request); if (!user || !await studentTaskDetail(user.id, scope)) throw new SirahError("This task is not available.", 403); owner = user.id;
     } else if (purpose === "note") {
       // A student's own class notes: scope is the session id, which must be a
-      // class of their paid + active cohort.
+      // class of their paid + active cohort, or a standalone recording's id
+      // that they may watch (lib/notes/policy re-checks both).
       const user = await getSessionIdentity(request); if (!user || !await studentNoteSession(user.id, scope)) throw new SirahError("This class is not available.", 403); owner = user.id;
     } else if (purpose === "admin-registration") {
       if (!/^[0-9a-f-]{36}$/i.test(scope) || !await taskAdminRole()) throw new SirahError("Admin access is required.", 403);
