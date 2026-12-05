@@ -1,11 +1,9 @@
 import { getSessionIdentity } from "@/lib/auth/session";
-import { isBunnyVideoId, signedBunnyThumbnailSource } from "@/lib/lms/bunny";
+import { fetchBunnyThumbnail, isBunnyVideoId } from "@/lib/lms/bunny";
 import { studentMayViewBunnyVideo } from "@/lib/lms/external-recordings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const MAX_BYTES = 5 * 1024 * 1024;
 
 /** No body and no detail: the card's image fails and the branded placeholder shows. */
 const notFound = () => new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
@@ -26,15 +24,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ vide
 
   try {
     if (!(await studentMayViewBunnyVideo(user.id, videoId))) return notFound();
-    const source = signedBunnyThumbnailSource(videoId);
-    if (!source) return notFound();
-    const upstream = await fetch(source, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000) });
-    if (upstream.status !== 200) return notFound();
-    const type = upstream.headers.get("content-type") ?? "";
-    if (type && !type.toLowerCase().startsWith("image/")) return notFound();
-    const body = await upstream.arrayBuffer();
-    if (!body.byteLength || body.byteLength > MAX_BYTES) return notFound();
-    return new Response(body, {
+    const image = await fetchBunnyThumbnail(videoId);
+    if (!image) return notFound();
+    return new Response(image, {
       status: 200,
       headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff" },
     });

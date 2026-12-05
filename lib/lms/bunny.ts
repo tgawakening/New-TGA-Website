@@ -111,24 +111,99 @@ function cdnTokenKey() {
 /** How long a signed thumbnail URL is valid; it is fetched straight away by the server. */
 const BUNNY_CDN_TOKEN_SECONDS = 300;
 
+export type BunnyTokenFormat = "advanced" | "sha256" | "md5";
+const TOKEN_FORMATS: BunnyTokenFormat[] = ["advanced", "sha256", "md5"];
+
+/** Base64 made URL-safe as Bunny's reference code does: + -> -, / -> _, no = padding. */
+const urlSafe = (base64: string) => base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
 /**
- * Bunny's advanced CDN token authentication, as in its reference
- * implementation (BunnyWay/BunnyCDN.TokenAuthentication): token = "HS256-" +
- * base64url_nopad(HMAC-SHA256(key, path + expires)), with no IP, no
- * token_path and no extra query parameters; expires in UNIX seconds.
+ * The three URL token authentication versions a pull zone can be on, each as
+ * in Bunny's reference implementation (BunnyWay/BunnyCDN.TokenAuthentication)
+ * and docs (cdn/security/token-authentication), for the simple case: no IP,
+ * no token_path, no extra query parameters, query-string form, expires in
+ * UNIX seconds.
+ *  - advanced: "HS256-" + flags + base64url(HMAC-SHA256(key, path + expires)).
+ *    flags is "1-" only when an IP is signed; none is, so it is empty.
+ *  - sha256:   base64url(SHA256(key + path + expires))
+ *  - md5:      base64url(MD5(key + path + expires)) (legacy basic)
  */
-function signedCdnUrl(host: string, key: string, path: string, now: Date) {
+function signedCdnUrl(format: BunnyTokenFormat, host: string, key: string, path: string, now: Date) {
   const expires = String(Math.floor(now.getTime() / 1000) + BUNNY_CDN_TOKEN_SECONDS);
-  const token = "HS256-" + createHmac("sha256", key).update(path).update(expires).digest("base64url");
+  let token: string;
+  if (format === "advanced") {
+    const flags = "";
+    token = "HS256-" + flags + urlSafe(createHmac("sha256", key).update(path).update(expires).digest("base64"));
+  } else {
+    token = urlSafe(createHash(format).update(`${key}${path}${expires}`).digest("base64"));
+  }
   return `https://${host}${path}?token=${token}&expires=${expires}`;
 }
 
-/** The signed CDN URL of a video's thumbnail, for the server-side proxy only. Null when not configured. */
-export function signedBunnyThumbnailSource(videoId: string, now = new Date()) {
+/** The token format this pull zone accepted, learned on the first thumbnail that loads. */
+let thumbFormat: BunnyTokenFormat | null = null;
+
+type ThumbFetch = { image: ArrayBuffer } | { image: null; status: number };
+
+const MAX_THUMB_BYTES = 5 * 1024 * 1024;
+
+/** Fetches one signed URL; an image only on HTTP 200 with an image body. Never exposes the URL. */
+async function fetchThumb(url: string): Promise<ThumbFetch> {
+  let response: Response;
+  try {
+    response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000) });
+  } catch {
+    return { image: null, status: 0 };
+  }
+  if (response.status !== 200) {
+    await response.body?.cancel().catch(() => undefined);
+    return { image: null, status: response.status };
+  }
+  const type = response.headers.get("content-type")?.toLowerCase() ?? "";
+  if (type && !type.startsWith("image/")) {
+    await response.body?.cancel().catch(() => undefined);
+    return { image: null, status: response.status };
+  }
+  const image = await response.arrayBuffer().catch(() => null);
+  return image && image.byteLength > 0 && image.byteLength <= MAX_THUMB_BYTES ? { image } : { image: null, status: response.status };
+}
+
+/**
+ * A video's thumbnail bytes from the token-protected CDN, for the server-side
+ * proxy only; null when not configured or not available. The pull zone may be
+ * on any token version, so until one has worked each is tried in order
+ * [advanced, sha256, md5] and the first that returns an image is remembered;
+ * after that only that format is signed. If Bunny then refuses the remembered
+ * format (401/403, e.g. the zone's settings changed), it is forgotten and the
+ * next request tries all three again. One log line per resolution; the token,
+ * key and signed URL are never logged or returned.
+ */
+export async function fetchBunnyThumbnail(videoId: string, now = new Date()): Promise<ArrayBuffer | null> {
   const host = cdnHost();
   const key = cdnTokenKey();
   if (!host || !key || !EXACT_GUID.test(videoId)) return null;
-  return signedCdnUrl(host, key, `/${videoId.toLowerCase()}/thumbnail.jpg`, now);
+  const path = `/${videoId.toLowerCase()}/thumbnail.jpg`;
+
+  const known = thumbFormat;
+  if (known) {
+    const result = await fetchThumb(signedCdnUrl(known, host, key, path, now));
+    if (result.image) return result.image;
+    if ((result.status === 401 || result.status === 403) && thumbFormat === known) thumbFormat = null;
+    return null;
+  }
+
+  let lastStatus = 0;
+  for (const format of TOKEN_FORMATS) {
+    const result = await fetchThumb(signedCdnUrl(format, host, key, path, now));
+    if (result.image) {
+      thumbFormat = format;
+      console.info(JSON.stringify({ event: "bunny.thumb", format }));
+      return result.image;
+    }
+    lastStatus = result.status;
+  }
+  console.info(JSON.stringify({ event: "bunny.thumb", format: "none", status: lastStatus }));
+  return null;
 }
 
 /** Whether a string is exactly a Bunny video GUID. */
