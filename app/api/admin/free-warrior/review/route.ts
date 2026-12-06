@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import { requireAdminToken } from "@/lib/auth/admin";
+import { requireFullAdmin } from "@/lib/auth/admin-actor";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { freeWarriorReviewSchema } from "@/lib/validations/free-warrior";
 import { reviewFreeWarriorApplication } from "@/services/free-warrior.service";
 
 export async function POST(request: Request) {
-  const unauthorized = requireAdminToken(request);
-  if (unauthorized) return unauthorized;
+  const actor = await requireFullAdmin(request);
+  if (actor instanceof Response) return actor;
 
   try {
     const json = await request.json();
@@ -16,6 +17,7 @@ export async function POST(request: Request) {
     }
 
     const result = await reviewFreeWarriorApplication(parsed.data);
+    await recordAdminAction(actor, { action: parsed.data.approve ? "FEE_WAIVER_APPROVED" : "FEE_WAIVER_REJECTED", targetType: "fee_waiver_application", targetId: parsed.data.applicationId });
     return NextResponse.json({ application: result });
   } catch (error) {
     return NextResponse.json(

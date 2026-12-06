@@ -1714,12 +1714,21 @@ model ModerationAction {
   @@index([actorPrincipalId])
 }
 
-/// Append-only record of every moderation and sponsor-access change. The app
-/// only ever inserts rows here; nothing updates or deletes them.
+/// Append-only record of every moderation and sponsor-access change, and of
+/// every state-changing admin action (lib/audit/admin-log.ts). The app only
+/// ever inserts rows here; nothing updates or deletes them. No foreign keys
+/// and no CHECK constraints: actor and subject ids are plain columns.
 model ModerationAuditLog {
   id               String   @id @default(cuid())
+  /// Majlis principal id for moderation rows; for admin-action rows the
+  /// actor's user id, or "env:super-admin" / "env:admin-api" for the env Super Admin.
   actorPrincipalId String?  @db.VarChar(191)
   actorLabel       String   @db.VarChar(191)
+  /// Actor's email at the time of the action (null for an API-token call).
+  actorEmail       String?  @db.VarChar(320)
+  /// SUPER_ADMIN | ADMIN | MANAGER | COMMUNITY_LEAD. Null on rows written
+  /// before roles were recorded.
+  actorRole        String?  @db.VarChar(32)
   action           String   @db.VarChar(48)
   subjectType      String   @db.VarChar(32)
   subjectId        String   @db.VarChar(191)
@@ -1730,10 +1739,13 @@ model ModerationAuditLog {
   @@index([subjectType, subjectId])
   @@index([actorPrincipalId])
   @@index([createdAt])
+  @@index([actorRole, createdAt])
+  @@index([action, createdAt])
 }
 
 /// An extra role held alongside User.role (which is a MySQL enum and is left
-/// untouched). role: SPONSOR. Active while revokedAt is null.
+/// untouched). role: SPONSOR | ADMIN_FULL (delegated Admin; never the leftover
+/// User.role ADMIN enum value). Active while revokedAt is null.
 model RoleGrant {
   id              String    @id @default(cuid())
   userId          String    @db.VarChar(191)

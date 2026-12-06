@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { currentReviewer } from "@/lib/classwork/policy";
 import { ClassworkError } from "@/lib/classwork/review";
+import { recordCurrentStaffAction } from "@/lib/audit/current-staff";
 import { archiveRubric, listRubrics, saveRubric, type RubricSummary } from "@/lib/classwork/rubrics";
 
 /* Rubric library actions. The signed-in reviewer is resolved on the server and
@@ -24,7 +25,9 @@ async function library(): Promise<Result<RubricSummary[]>> {
 
 export async function rubricSave(id: string | null, input: unknown): Promise<Result<{ id: string; rubrics: RubricSummary[] }>> {
   try {
-    const saved = await saveRubric(await currentReviewer(), typeof id === "string" && id ? id : null, input);
+    const reviewer = await currentReviewer();
+    const saved = await saveRubric(reviewer, typeof id === "string" && id ? id : null, input);
+    await recordCurrentStaffAction({ action: id ? "RUBRIC_UPDATED" : "RUBRIC_CREATED", targetType: "rubric", targetId: saved.id }, reviewer?.kind === "staff");
     const rubrics = await library();
     return rubrics.ok ? { ok: true, data: { id: saved.id, rubrics: rubrics.data } } : rubrics;
   } catch (error) {
@@ -34,7 +37,9 @@ export async function rubricSave(id: string | null, input: unknown): Promise<Res
 
 export async function rubricArchive(id: string): Promise<Result<RubricSummary[]>> {
   try {
-    await archiveRubric(await currentReviewer(), String(id));
+    const reviewer = await currentReviewer();
+    await archiveRubric(reviewer, String(id));
+    await recordCurrentStaffAction({ action: "RUBRIC_ARCHIVED", targetType: "rubric", targetId: String(id) }, reviewer?.kind === "staff");
     return library();
   } catch (error) {
     return failed(error);

@@ -6,6 +6,7 @@ import {
   privateJson,
 } from "@/lib/sirah/http";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import {
   createManualDiscountCode,
   deactivateManualDiscountCode,
@@ -85,6 +86,7 @@ export async function POST(request: Request) {
       market: parsed.data.market,
       plan: parsed.data.plan,
     });
+    await recordAdminAction(access.actor, { action: "DISCOUNT_CODE_CREATED", targetType: "discount_code", targetId: result.id, details: { code: result.code, amountMinor: parsed.data.amountMinor, email: result.email || null, market: result.market, plan: result.plan } });
     return privateJson({
       code: result.code,
       id: result.id,

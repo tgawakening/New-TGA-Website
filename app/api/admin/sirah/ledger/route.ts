@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { PERIOD_CORRECTED_ACTION } from "@/lib/sirah/plan-activation";
 import { decimalToMinor } from "@/lib/sirah/catalog";
-import { checkSirahOrigin, privateJson, sirahAdmin, sirahExclusionActor, sirahReadAccess, sirahResponseError } from "@/lib/sirah/http";
+import { checkSirahOrigin, privateJson, sirahExclusionStaff, sirahFullAdmin, sirahReadAccess, sirahResponseError, sirahSuperAdmin } from "@/lib/sirah/http";
+import { recordAdminAction } from "@/lib/audit/admin-log";
+import type { StaffActor } from "@/lib/auth/admin-actor";
 import { serializable } from "@/services/sirah-confirmation.service";
 import { assertLedgerUnlocked, lockLedgerOrder } from "@/services/sirah-settlement.service";
 import { getActiveFeeReduction } from "@/services/sirah-agreed-fee.service";
@@ -25,7 +27,14 @@ export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
     const body = await request.json();
-    const actor = (body.action === "removePayment" || body.action === "correctPeriod") ? await sirahAdmin(request) : await sirahExclusionActor(request);
+    // Removing a payment hard-deletes the ledger row: env Super Admin only.
+    // Correcting a payment's period: any full admin (Super Admin or Admin).
+    // Everything else: full admins and Managers.
+    const staff: StaffActor =
+      body.action === "removePayment" ? await sirahSuperAdmin(request, "Only the Super Admin can remove a recorded payment.")
+      : body.action === "correctPeriod" ? await sirahFullAdmin(request)
+      : await sirahExclusionStaff(request);
+    const actor = staff.label;
     if (typeof body.id !== "string") throw new SirahError("Invalid registration.");
     const order = await prisma.sirahOrder.findUnique({ where: { id: body.id }, select: { id: true, currency: true } });
     if (!order) throw new SirahError("Registration not found.", 404);
@@ -39,6 +48,7 @@ export async function POST(request: Request) {
         await auditSirah(tx, order.id, actor, "LEDGER_PAYMENT_REMOVED", { paymentId: payment.id, amountMinor: payment.amountMinor, currency: payment.currency, method: payment.method, receivedAt: payment.receivedAt, note: payment.note, periodId: payment.periodId, createdBy: payment.createdBy });
         const removed = await tx.sirahLedgerPayment.deleteMany({ where: { id: payment.id, orderId: order.id } });
         if (removed.count !== 1) throw new SirahError("The payment changed. Please refresh and retry.", 409);
+        await recordAdminAction(staff, { action: "LEDGER_PAYMENT_REMOVED", targetType: "sirah_order", targetId: order.id, details: { paymentId: payment.id, amountMinor: payment.amountMinor, currency: payment.currency } }, tx);
       });
       return privateJson({ ok: true });
     }
@@ -60,6 +70,7 @@ export async function POST(request: Request) {
         const updated = await tx.sirahLedgerPayment.updateMany({ where: { id: payment.id, orderId: order.id, periodId: source.id }, data: { periodId: target.id } });
         if (updated.count !== 1) throw new SirahError("The payment changed. Refresh and retry.", 409);
         await auditSirah(tx, order.id, actor, PERIOD_CORRECTED_ACTION, { paymentId: payment.id, fromPeriodId: source.id, fromPeriodMonth: source.periodMonth, toPeriodId: target.id, toPeriodMonth: target.periodMonth, amountMinor: payment.amountMinor, currency: payment.currency, reason: body.reason.trim() });
+        await recordAdminAction(staff, { action: "LEDGER_PERIOD_CORRECTED", targetType: "sirah_order", targetId: order.id, details: { paymentId: payment.id, fromPeriodMonth: source.periodMonth, toPeriodMonth: target.periodMonth } }, tx);
       });
       return privateJson({ ok: true });
     }
@@ -73,6 +84,7 @@ export async function POST(request: Request) {
         const mismatch = await tx.sirahLedgerPayment.findFirst({ where: { orderId: order.id, currency: { not: order.currency } }, select: { id: true } });
         if (mismatch) throw new SirahError("Ledger currencies differ; reconcile them before setting a plan.", 409);
         const saved = await savePaymentPlan(tx, order.id, order.currency, body);
+        await recordAdminAction(staff, { action: "LEDGER_PLAN_SAVED", targetType: "sirah_order", targetId: order.id, details: { currency: order.currency, monthlyMinor: saved.monthlyMinor } }, tx);
         await auditSirah(tx, order.id, actor, "PAYMENT_PLAN_SAVED", { currency: order.currency, billingDay: saved.billingDay, firstDueAt: saved.firstDueAt, monthlyMinor: saved.monthlyMinor, arrearsPartMinor: saved.arrearsPartMinor, openingArrearsMinor: saved.openingArrearsMinor, changeAt: saved.changeAt, nextMonthlyMinor: saved.nextMonthlyMinor, nextArrearsMinor: saved.nextArrearsMinor, reconciliation: saved.reconciliation });
       });
       return privateJson({ ok: true });
@@ -91,6 +103,7 @@ export async function POST(request: Request) {
         const reduced = await getActiveFeeReduction(tx, order.id);
         if (reduced && amount !== current.totalMinor) throw new SirahError("The ledger course fee must match the reduced registration total.", 409);
         await tx.sirahOrder.update({ where: { id: order.id }, data: { ledgerFeeMinor: amount, ledgerFeeCurrency: order.currency } });
+        await recordAdminAction(staff, { action: "LEDGER_FEE_SET", targetType: "sirah_order", targetId: order.id, details: { amountMinor: amount, currency: order.currency } }, tx);
       });
     } else if (body.action === "payment") {
       if (amount <= 0 || !["JAZZCASH", "BANK", "CASH", "STRIPE", "OTHER"].includes(body.method) || typeof body.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) throw new SirahError("Check the payment details.");
@@ -110,7 +123,8 @@ export async function POST(request: Request) {
           if (amount > period.amountMinor - period.paidMinor) throw new SirahError("The payment exceeds the amount remaining for this period.", 409);
           periodId = period.id;
         }
-        await tx.sirahLedgerPayment.create({ data: { orderId: order.id, amountMinor: amount, currency: order.currency, method: body.method, receivedAt, note: body.note?.trim() || null, createdBy: actor, periodId } });
+        const created = await tx.sirahLedgerPayment.create({ data: { orderId: order.id, amountMinor: amount, currency: order.currency, method: body.method, receivedAt, note: body.note?.trim() || null, createdBy: actor, periodId } });
+        await recordAdminAction(staff, { action: "LEDGER_PAYMENT_RECORDED", targetType: "sirah_order", targetId: order.id, details: { paymentId: created.id, amountMinor: amount, currency: order.currency, method: body.method } }, tx);
       });
     } else throw new SirahError("Invalid action.");
     return privateJson({ ok: true });

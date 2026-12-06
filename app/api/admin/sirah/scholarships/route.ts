@@ -1,8 +1,7 @@
 import { sirahReadAccess, checkSirahOrigin, privateJson, sirahResponseError } from "@/lib/sirah/http";
 import { listSirahScholarships, approveSirahScholarship } from "@/services/sirah-scholarship-admin.service";
 import { freeWarriorReviewSchema } from "@/lib/validations/free-warrior";
-import { getSessionIdentity } from "@/lib/auth/session";
-import { getCurrentAdmin } from "@/lib/auth/admin-session";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { SirahError } from "@/services/sirah-registration.service";
 import { z } from "zod";
 
@@ -20,8 +19,10 @@ export async function POST(request: Request) {
     if (!access.canApproveScholarships) throw new SirahError("Scholarship approval permission is required.", 403);
     const input = freeWarriorReviewSchema.extend({ approve: z.literal(true) }).strict().safeParse(await request.json());
     if (!input.success) throw new SirahError("Choose a pending application and a review note of at most 500 characters.", 400);
-    const actor = access.readOnly ? (await getSessionIdentity(request))?.email : (await getCurrentAdmin())?.email || "admin-api";
-    if (!actor) throw new SirahError("Sign in again before approving.", 401);
-    return privateJson({ application: await approveSirahScholarship(input.data.applicationId, input.data.note, actor) });
+    // Recorded on the application as the actor's email ("admin-api" for a token call).
+    const actor = access.actor.email || "admin-api";
+    const application = await approveSirahScholarship(input.data.applicationId, input.data.note, actor);
+    await recordAdminAction(access.actor, { action: "SCHOLARSHIP_APPROVED", targetType: "scholarship_application", targetId: input.data.applicationId });
+    return privateJson({ application });
   } catch (error) { return sirahResponseError(error); }
 }

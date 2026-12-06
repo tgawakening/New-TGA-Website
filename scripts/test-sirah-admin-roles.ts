@@ -135,12 +135,27 @@ const sessionFor = async (role: string) => {
 const sirahOrderRow = (id: string) => table("sirahOrder").find((r) => r.id === id)!;
 
 test("workspace roles map onto the existing access flags (no new auth)", async () => {
+  // The permission flags are compared exactly as before; the acting identity
+  // (actor, superAdmin, canManageAdmins) is checked on its own.
+  const flags = (access: Awaited<ReturnType<typeof getSirahWorkspaceAccess>>) => {
+    if (!access) return access;
+    const { actor, superAdmin, canManageAdmins, ...rest } = access;
+    void actor; void superAdmin; void canManageAdmins;
+    return rest;
+  };
   const sup = await getSirahWorkspaceAccess(req("/", { superAdmin: true }));
-  assert.deepEqual(sup, { role: "SUPER_ADMIN", readOnly: false, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: true, canMarkGroupAdded: true });
+  assert.deepEqual(flags(sup), { role: "SUPER_ADMIN", readOnly: false, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: true, canMarkGroupAdded: true });
+  assert.equal(sup?.actor.role, "SUPER_ADMIN");
+  assert.equal(sup?.superAdmin, true);
+  assert.equal(sup?.canManageAdmins, true);
   const manager = await sessionFor("SIRAH_REVIEWER");
-  assert.deepEqual(await getSirahWorkspaceAccess(req("/", manager)), { role: "MANAGER", readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: true });
+  const managerAccess = await getSirahWorkspaceAccess(req("/", manager));
+  assert.deepEqual(flags(managerAccess), { role: "MANAGER", readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: true });
+  assert.deepEqual([managerAccess?.actor.role, managerAccess?.actor.label, managerAccess?.superAdmin], ["MANAGER", `reviewer:${manager.user.email}`, false]);
   const lead = await sessionFor("SIRAH_VIEWER");
-  assert.deepEqual(await getSirahWorkspaceAccess(req("/", lead)), { role: "COMMUNITY_LEAD", readOnly: true, canApproveScholarships: false, canCreateDiscountCodes: false, canManageEnrolments: false, canManageAccess: false, canMarkGroupAdded: true });
+  const leadAccess = await getSirahWorkspaceAccess(req("/", lead));
+  assert.deepEqual(flags(leadAccess), { role: "COMMUNITY_LEAD", readOnly: true, canApproveScholarships: false, canCreateDiscountCodes: false, canManageEnrolments: false, canManageAccess: false, canMarkGroupAdded: true });
+  assert.equal(leadAccess?.actor.role, "COMMUNITY_LEAD");
   const student = await sessionFor("STUDENT");
   assert.equal(await getSirahWorkspaceAccess(req("/", student)), null);
   assert.equal(await getSirahWorkspaceAccess(req("/", {})), null);
@@ -348,4 +363,122 @@ test("Students list filters not-yet-added and needs-attention; CSV and overview 
   const csv = sirahCsv(yes).split("\r\n");
   assert.match(csv[1], /"Yes","2026-11-10T10:00:00\.000Z","lead:a@example\.test"$/);
   assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0 });
+});
+
+/* ---------- Delegated Admin (RoleGrant ADMIN_FULL) ---------- */
+
+const grantAdmin = (userId: string) =>
+  table("roleGrant").push({ id: randomUUID(), userId, role: "ADMIN_FULL", grantedBy: "env:super-admin", grantedAt: new Date(), revokedAt: null, revokedBy: null });
+const adminSession = async () => {
+  const s = await sessionFor("STUDENT");
+  grantAdmin(s.user.id);
+  return s;
+};
+const auditRows = () => table("moderationAuditLog");
+
+test("Admin resolves only from an active ADMIN_FULL grant, never from User.role ADMIN", async () => {
+  const admin = await adminSession();
+  const access = await getSirahWorkspaceAccess(req("/", admin));
+  assert.equal(access?.role, "SUPER_ADMIN");
+  assert.equal(access?.actor.role, "ADMIN");
+  assert.equal(access?.actor.email, admin.user.email);
+  assert.equal(access?.superAdmin, false);
+  assert.equal(access?.canManageAdmins, false);
+  assert.equal(access?.canManageAccess, true);
+  // The leftover enum value grants nothing.
+  const legacy = await sessionFor("ADMIN");
+  assert.equal(await getSirahWorkspaceAccess(req("/", legacy)), null);
+  // Nor does a bare "ADMIN" grant, or a revoked ADMIN_FULL one.
+  const bare = await sessionFor("STUDENT");
+  table("roleGrant").push({ id: randomUUID(), userId: bare.user.id, role: "ADMIN", grantedBy: "x", grantedAt: new Date(), revokedAt: null, revokedBy: null });
+  assert.equal(await getSirahWorkspaceAccess(req("/", bare)), null);
+  const revoked = await sessionFor("STUDENT");
+  table("roleGrant").push({ id: randomUUID(), userId: revoked.user.id, role: "ADMIN_FULL", grantedBy: "x", grantedAt: new Date(), revokedAt: new Date(), revokedBy: "x" });
+  assert.equal(await getSirahWorkspaceAccess(req("/", revoked)), null);
+});
+
+test("only the Super Admin grants or removes Admin; each change is logged as SUPER_ADMIN", async () => {
+  const sup = { superAdmin: true };
+  const target = user("STUDENT");
+  const granted = await accessPost(req("/api/admin/sirah/access", sup, { action: "GRANT_ADMIN", email: target.email }));
+  assert.equal(granted.status, 200, await granted.clone().text());
+  assert.equal(table("roleGrant").filter((g) => g.userId === target.id && g.role === "ADMIN_FULL" && !g.revokedAt).length, 1);
+  const row = auditRows().find((r) => r.action === "ADMIN_ROLE_GRANTED")!;
+  assert.deepEqual([row.actorRole, row.actorPrincipalId, row.subjectType, row.subjectId], ["SUPER_ADMIN", "env:admin-api", "user", target.id]);
+  // No account: refused, nothing created. Protected Super Admin email: refused.
+  assert.equal((await accessPost(req("/api/admin/sirah/access", sup, { action: "GRANT_ADMIN", email: "nobody@example.test" }))).status, 409);
+  assert.equal(table("user").some((u) => u.email === "nobody@example.test"), false);
+  user("STUDENT", SUPER_EMAIL);
+  assert.equal((await accessPost(req("/api/admin/sirah/access", sup, { action: "GRANT_ADMIN", email: SUPER_EMAIL }))).status, 409);
+  const removed = await accessPost(req("/api/admin/sirah/access", sup, { action: "REVOKE_ADMIN", userId: target.id }));
+  assert.equal(removed.status, 200);
+  assert.equal(table("roleGrant").filter((g) => g.userId === target.id && !g.revokedAt).length, 0);
+  assert.equal(auditRows().filter((r) => r.action === "ADMIN_ROLE_REVOKED" && r.actorRole === "SUPER_ADMIN").length, 1);
+});
+
+test("an Admin cannot grant or remove Admin, for others or themselves", async () => {
+  const admin = await adminSession();
+  const other = await adminSession();
+  const plain = user("STUDENT");
+  const before = table("roleGrant").length;
+  assert.equal((await accessPost(req("/api/admin/sirah/access", admin, { action: "GRANT_ADMIN", email: plain.email }))).status, 403);
+  assert.equal((await accessPost(req("/api/admin/sirah/access", admin, { action: "REVOKE_ADMIN", userId: other.user.id }))).status, 403);
+  assert.equal((await accessPost(req("/api/admin/sirah/access", admin, { action: "REVOKE_ADMIN", userId: admin.user.id }))).status, 403);
+  assert.equal(table("roleGrant").length, before);
+  assert.ok(table("roleGrant").every((g) => !g.revokedAt));
+  assert.equal(auditRows().length, 0);
+  // The list is readable, but the Admin controls are not offered.
+  const list = await accessGet(req("/api/admin/sirah/access", admin));
+  assert.equal(list.status, 200);
+  assert.equal((await list.json()).canManageAdmins, false);
+});
+
+test("an Admin manages Managers and Community Leads, logged as ADMIN, but never themselves or another Admin", async () => {
+  const admin = await adminSession();
+  const added = await accessPost(req("/api/admin/sirah/access", admin, { action: "ADD_LEAD", email: "lead.by.admin@example.test", fullName: "Lead By Admin" }));
+  assert.equal(added.status, 200, await added.clone().text());
+  const lead = table("user").find((u) => u.email === "lead.by.admin@example.test")!;
+  assert.equal((await accessPost(req("/api/admin/sirah/access", admin, { action: "PROMOTE", userId: lead.id }))).status, 200);
+  assert.equal(lead.role, "SIRAH_REVIEWER");
+  const rows = auditRows().filter((r) => r.actorRole === "ADMIN");
+  assert.deepEqual(rows.map((r) => r.action).sort(), ["TEAM_ADD_LEAD", "TEAM_PROMOTE"]);
+  assert.ok(rows.every((r) => r.actorEmail === admin.user.email && r.actorPrincipalId === admin.user.id));
+  // The existing access audit still records the change too.
+  assert.equal(table("sirahAccessAudit").filter((r) => r.actor === `delegated-admin:${admin.user.email}`).length, 2);
+
+  // Another Admin who is also a Manager: cannot be demoted, revoked or reset by an Admin.
+  const otherAdmin = user("SIRAH_REVIEWER");
+  grantAdmin(otherAdmin.id as string);
+  for (const action of ["DEMOTE", "REVOKE"])
+    assert.equal((await accessPost(req("/api/admin/sirah/access", admin, { action, userId: otherAdmin.id }))).status, 403);
+  assert.equal((await accessPost(req("/api/admin/sirah/access", admin, { action: "ADD_LEAD", email: otherAdmin.email, fullName: "Takeover" }))).status, 403);
+  assert.deepEqual([otherAdmin.role, otherAdmin.status, otherAdmin.passwordHash], ["SIRAH_REVIEWER", "ACTIVE", "x"]);
+  // Nor their own account.
+  const selfLead = await sessionFor("SIRAH_VIEWER");
+  grantAdmin(selfLead.user.id);
+  assert.equal((await accessPost(req("/api/admin/sirah/access", selfLead, { action: "PROMOTE", userId: selfLead.user.id }))).status, 403);
+  assert.equal(selfLead.user.role, "SIRAH_VIEWER");
+});
+
+test("an Admin runs enrolment actions (logged as ADMIN) but refunds stay with the Super Admin", async () => {
+  const admin = await adminSession();
+  const o = order({ paymentState: "AWAITING_REVIEW", enrolmentState: "PENDING", method: "BANK_TRANSFER", paidCount: 0, paidMinor: 0 });
+  const approved = await enrolmentsPost(req("/api/admin/sirah", admin, { orderId: o.id, revision: 4, action: "APPROVE", verifiedTransfer: true }));
+  assert.equal(approved.status, 200, await approved.clone().text());
+  const row = auditRows().find((r) => r.action === "ENROLMENT_APPROVE")!;
+  assert.deepEqual([row.actorRole, row.actorEmail, row.subjectType, row.subjectId], ["ADMIN", admin.user.email, "sirah_order", o.id]);
+  // The per-order audit names the Admin, never the Super Admin.
+  assert.ok(table("sirahAudit").some((a) => a.actor === `delegated-admin:${admin.user.email}`));
+  assert.ok(!table("sirahAudit").some((a) => String(a.actor).startsWith("admin:") || String(a.actor).startsWith("admin-api:")));
+  const refund = await enrolmentsPost(req("/api/admin/sirah", admin, { orderId: o.id, revision: sirahOrderRow(o.id).revision, action: "REFUND", note: "admin attempt" }));
+  assert.equal(refund.status, 403);
+  assert.equal(sirahOrderRow(o.id).paymentState, "PAID");
+});
+
+test("Super Admin actions are logged as SUPER_ADMIN, distinct from Admin", async () => {
+  const o = order({ paymentState: "AWAITING_REVIEW", enrolmentState: "PENDING", method: "BANK_TRANSFER", paidCount: 0, paidMinor: 0 });
+  const approved = await enrolmentsPost(req("/api/admin/sirah", { superAdmin: true }, { orderId: o.id, revision: 4, action: "APPROVE", verifiedTransfer: true }));
+  assert.equal(approved.status, 200, await approved.clone().text());
+  const row = auditRows().find((r) => r.action === "ENROLMENT_APPROVE")!;
+  assert.deepEqual([row.actorRole, row.actorPrincipalId], ["SUPER_ADMIN", "env:admin-api"]);
 });

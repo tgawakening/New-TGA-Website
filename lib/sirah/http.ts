@@ -2,11 +2,9 @@ import { SirahDiscountError } from "./manual-discount";
 import "server-only";
 import { sirahOriginAllowed } from "@/lib/sirah/origin";
 import { currentSirahResumeGrant } from "@/lib/sirah/resume";
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { getCurrentUser, getSessionIdentity } from "@/lib/auth/session";
-import { getCurrentAdmin } from "@/lib/auth/admin-session";
-import { requireAdminAccess } from "@/lib/auth/admin";
+import { getCurrentUser } from "@/lib/auth/session";
+import { envSuperAdminActor, resolveAdminActor, type FullAdminActor, type StaffActor } from "@/lib/auth/admin-actor";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { SirahError } from "@/services/sirah-registration.service";
 export function sirahResponseError(error: unknown) {
@@ -44,33 +42,41 @@ export async function sirahUser(orderId?: string) {
   );
 }
 /**
- * Gate for exclude / un-exclude (mark as test). Super Admin and Manager
- * (SIRAH_REVIEWER) only; Community Leads and everyone else get 403. Returns the
- * audit actor. Archive / restore ("delete") do NOT use this: they stay behind
- * requireAdminAccess (Super Admin only).
+ * Gate for exclude / un-exclude (mark as test), and the other Super Admin +
+ * Manager writes. Full admins (env Super Admin or delegated Admin) and
+ * Managers (SIRAH_REVIEWER) only; Community Leads and everyone else get 403.
+ * Returns the acting staff member (role, id, email, and the audit label).
  */
-export async function sirahExclusionActor(request: Request) {
+export async function sirahExclusionStaff(request: Request): Promise<StaffActor> {
   const access = await getSirahWorkspaceAccess(request);
-  if (access?.role === "SUPER_ADMIN") return sirahAdmin(request);
-  if (access?.role === "MANAGER") {
-    const email = (await getSessionIdentity(request))?.email;
-    if (email) return `reviewer:${email}`;
-  }
+  if (access && (access.role === "SUPER_ADMIN" || access.role === "MANAGER")) return access.actor;
   throw new SirahError(
     "Only the super admin or a manager can exclude test records.",
     403,
   );
 }
+/** As sirahExclusionStaff, returning only the per-order audit label. */
+export async function sirahExclusionActor(request: Request) {
+  return (await sirahExclusionStaff(request)).label;
+}
+/** Full admin: the env Super Admin or a delegated Admin (ADMIN_FULL grant). */
+export async function sirahFullAdmin(request: Request): Promise<FullAdminActor> {
+  const actor = await resolveAdminActor(request);
+  if (!actor) throw new SirahError("Authorised admin access is required.", 401);
+  return actor;
+}
+/** As sirahFullAdmin, returning only the per-order audit label
+ * ("admin:<email>" / "admin-api:<hash>" for the Super Admin, unchanged). */
 export async function sirahAdmin(request: Request) {
-  const denied = requireAdminAccess(request);
-  if (denied) throw new SirahError("Authorised admin access is required.", 401);
-  const admin = await getCurrentAdmin();
-  return admin
-    ? `admin:${admin.email}`
-    : `admin-api:${createHash("sha256")
-        .update(request.headers.get("x-admin-token") || "")
-        .digest("hex")
-        .slice(0, 12)}`;
+  return (await sirahFullAdmin(request)).label;
+}
+/** The env Super Admin only. Kept for: granting/removing the Admin role,
+ * refunds, and permanent deletion. A delegated Admin is refused here. */
+export async function sirahSuperAdmin(request: Request, refusal = "Only the Super Admin can do this.") {
+  const actor = await envSuperAdminActor(request);
+  if (actor) return actor;
+  if (await resolveAdminActor(request)) throw new SirahError(refusal, 403);
+  throw new SirahError("Authorised admin access is required.", 401);
 }
 export async function sirahReadAccess(request: Request) {
   const access = await getSirahWorkspaceAccess(request);

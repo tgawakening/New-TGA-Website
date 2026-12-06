@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import {
   checkSirahOrigin,
-  sirahAdmin,
   sirahReadAccess,
   sirahResponseError,
   privateJson,
@@ -14,12 +13,12 @@ import {
 } from "@/services/sirah-admin.service";
 import { sirahAdminActionSchema } from "@/lib/sirah/validation";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
-import { requireAdminAccess } from "@/lib/auth/admin";
-import { getSessionIdentity } from "@/lib/auth/session";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { SirahError } from "@/services/sirah-registration.service";
 
 // Refunds (and the annual-refund quote that precedes them) stay env
-// super-admin only; every other enrolment action is open to reviewers.
+// super-admin only; every other enrolment action is open to full admins
+// (Super Admin or Admin) and reviewers.
 const REFUND_ACTIONS = new Set(["REFUND", "QUOTE_ANNUAL_REFUND"]);
 export async function GET(request: Request) {
   try {
@@ -49,7 +48,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
-    // Env super-admin or a DB SIRAH_REVIEWER may run enrolment actions; viewers
+    // A full admin or a DB SIRAH_REVIEWER may run enrolment actions; viewers
     // and everyone else may not.
     const access = await getSirahWorkspaceAccess(request);
     if (!access?.canManageEnrolments)
@@ -73,18 +72,17 @@ export async function POST(request: Request) {
       access.role !== "MANAGER"
     )
       throw new SirahError("Only the Super Admin or a Manager can complete a payment manually or reduce a fee.", 403);
-    const isSuperAdmin = requireAdminAccess(request) === null;
-    if (parsed.data.action === "CLEAR_REDUCED_FEE" && !isSuperAdmin)
-      throw new SirahError("Only the Super Admin can clear a reduced agreed fee.", 403);
-    // Refunds remain restricted to the main administrator.
-    if (REFUND_ACTIONS.has(parsed.data.action) && !isSuperAdmin)
+    // Clearing a reduced agreed fee: full admins (Super Admin or Admin).
+    if (parsed.data.action === "CLEAR_REDUCED_FEE" && access.role !== "SUPER_ADMIN")
+      throw new SirahError("Only the Super Admin or an Admin can clear a reduced agreed fee.", 403);
+    // Refunds remain restricted to the env Super Admin (the main administrator).
+    if (REFUND_ACTIONS.has(parsed.data.action) && !access.superAdmin)
       throw new SirahError("Refunds require the main administrator.", 403);
-    // Audit actor: reuse the admin identity for super-admins, else the
-    // reviewer's signed-in email.
-    const actor = isSuperAdmin
-      ? await sirahAdmin(request)
-      : `reviewer:${(await getSessionIdentity(request))?.email ?? "unknown"}`;
-    return privateJson(await actOnSirahOrder(parsed.data, actor));
+    // Audit actor: "admin:<email>" for the Super Admin, "delegated-admin:<email>"
+    // for an Admin, "reviewer:<email>" for a Manager.
+    const result = await actOnSirahOrder(parsed.data, access.actor.label);
+    await recordAdminAction(access.actor, { action: `ENROLMENT_${parsed.data.action}`, targetType: "sirah_order", targetId: parsed.data.orderId });
+    return privateJson(result);
   } catch (error) {
     return sirahResponseError(error);
   }

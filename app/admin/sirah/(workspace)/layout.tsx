@@ -2,10 +2,8 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import {
   getSirahWorkspaceAccess,
-  SIRAH_ROLE_LABELS,
+  STAFF_ACTOR_LABELS,
 } from "@/lib/auth/sirah-workspace";
-import { getCurrentAdmin } from "@/lib/auth/admin-session";
-import { getSessionIdentity } from "@/lib/auth/session";
 import { SirahAdminShell } from "@/components/sirah/admin-shell";
 import { SirahNotice } from "@/components/sirah/sirah-notice";
 import { ViewerTimeZoneSync } from "@/components/viewer-time-zone-sync";
@@ -18,10 +16,7 @@ import { Mushir } from "@/components/mushir/mushir";
 export default async function SirahAdminLayout({ children }: { children: ReactNode }) {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
-  const signedInAs =
-    access.role === "SUPER_ADMIN"
-      ? (await getCurrentAdmin())?.email || "Super Admin"
-      : (await getSessionIdentity())?.email || "Team member";
+  const signedInAs = access.actor.email || STAFF_ACTOR_LABELS[access.actor.role];
   return (
     <main className="ga-admin-page" data-frame="app">
       <section className="ga-admin-page-section">
@@ -31,10 +26,12 @@ export default async function SirahAdminLayout({ children }: { children: ReactNo
           <SirahAdminShell
             access={{
               role: access.role,
-              roleLabel: SIRAH_ROLE_LABELS[access.role],
+              // The role that actually acts: "Admin" for a delegated Admin.
+              roleLabel: STAFF_ACTOR_LABELS[access.actor.role],
               canCreateDiscountCodes: access.canCreateDiscountCodes,
               canManageEnrolments: access.canManageEnrolments,
               canManageAccess: access.canManageAccess,
+              canViewActivity: access.role === "SUPER_ADMIN",
             }}
             signedInAs={signedInAs}
           >

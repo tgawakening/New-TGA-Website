@@ -1,20 +1,22 @@
 import { NextResponse } from "next/server";
 import {
   checkSirahOrigin,
-  sirahAdmin,
-  sirahExclusionActor,
+  sirahExclusionStaff,
+  sirahFullAdmin,
+  sirahSuperAdmin,
   sirahResponseError,
   privateJson,
 } from "@/lib/sirah/http";
-import { requireAdminAccess } from "@/lib/auth/admin";
+import type { StaffActor } from "@/lib/auth/admin-actor";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { sirahRecordsActionSchema } from "@/lib/sirah/admin-records";
 import { applySirahRecordsAction } from "@/services/sirah-records.service";
 import { SirahError } from "@/services/sirah-registration.service";
 
-// ONE record per request. Exclude / include (mark as test): super admin or
-// manager. Archive (kept), delete (archive then purge) and restore: env super
-// admin only. Community leads, viewers and everyone else cannot reach this,
+// ONE record per request. Exclude / include (mark as test): full admins or
+// managers. Archive (kept) and restore: full admins (Super Admin or Admin).
+// Delete (archive then permanent purge): env Super Admin only. Community leads, viewers and everyone else cannot reach this,
 // whatever the UI shows. Nothing here hard-deletes a row.
 export async function POST(request: Request) {
   try {
@@ -32,15 +34,22 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     const { action } = parsed.data;
-    let actor: string;
-    if (action === "ARCHIVE" || action === "ARCHIVE_KEEP" || action === "RESTORE") {
-      if (requireAdminAccess(request) !== null)
-        throw new SirahError("Only the super admin can archive, delete or restore records.", 403);
-      actor = await sirahAdmin(request);
+    let staff: StaffActor;
+    if (action === "ARCHIVE") {
+      // "Delete": the maintenance purge removes the record for good later.
+      staff = await sirahSuperAdmin(request).catch(() => {
+        throw new SirahError("Only the Super Admin can delete records.", 403);
+      });
+    } else if (action === "ARCHIVE_KEEP" || action === "RESTORE") {
+      staff = await sirahFullAdmin(request).catch(() => {
+        throw new SirahError("Only the super admin or an admin can archive or restore records.", 403);
+      });
     } else {
-      actor = await sirahExclusionActor(request);
+      staff = await sirahExclusionStaff(request);
     }
-    return privateJson(await applySirahRecordsAction(parsed.data, actor));
+    const result = await applySirahRecordsAction(parsed.data, staff.label);
+    await recordAdminAction(staff, { action: `RECORD_${action}`, targetType: "sirah_order", targetId: parsed.data.orderId, details: parsed.data.note ? { note: parsed.data.note } : undefined });
+    return privateJson(result);
   } catch (error) {
     return sirahResponseError(error);
   }

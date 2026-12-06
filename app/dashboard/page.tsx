@@ -7,6 +7,7 @@ import StudentDashboard from "@/components/dashboard/student-dashboard";
 import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getCurrentAdmin } from "@/lib/auth/admin-session";
+import { hasActiveAdminGrant } from "@/lib/auth/admin-actor";
 import { canSeeDashboardAdminLink } from "@/lib/auth/dashboard-admin-link";
 import { getPaymentPlanTypeFromSnapshot } from "@/lib/course-payment";
 import { hostsForIdentity, lmsSessionsAvailable, studentSchedule } from "@/lib/lms/schedule";
@@ -133,6 +134,7 @@ export default async function DashboardPage() {
   const showAdminLink = canSeeDashboardAdminLink(
     refreshedUser,
     (await getCurrentAdmin())?.email,
+    refreshedUser.status === "ACTIVE" && (await hasActiveAdminGrant(refreshedUser.id)),
   );
   // Teacher portal link: same host-email rule as the portal and the start route.
   const showTeachingLink =

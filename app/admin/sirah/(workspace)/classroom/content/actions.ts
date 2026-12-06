@@ -1,9 +1,9 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getCurrentAdmin } from "@/lib/auth/admin-session";
-import { getSessionIdentity } from "@/lib/auth/session";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
+import { recordAdminAction, type AdminActionEntry } from "@/lib/audit/admin-log";
+import type { StaffActor } from "@/lib/auth/admin-actor";
 import {
   assignRecordingResourceCohort,
   createAnnouncement,
@@ -33,9 +33,13 @@ const PAGE = "/admin/sirah/classroom/content";
 async function requireCreator() {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
-  const actor = access.role === "SUPER_ADMIN" ? (await getCurrentAdmin())?.email || "Super Admin" : (await getSessionIdentity())?.email || "Team member";
-  return { actor, role: access.role };
+  // Recorded on the content as the actor's email (unchanged format).
+  const actor = access.actor.email || (access.role === "SUPER_ADMIN" ? "Super Admin" : "Team member");
+  return { actor, role: access.role, staff: access.actor };
 }
+
+/** Activity log row for a classroom content change (after it succeeded). */
+const logContent = (staff: StaffActor, entry: AdminActionEntry) => recordAdminAction(staff, entry);
 async function requireEditor() {
   const access = await requireCreator();
   if (access.role === "COMMUNITY_LEAD") redirect("/admin/sirah/overview");
@@ -86,36 +90,40 @@ function scopeFrom(form: FormData, cohort: string): ResourceScope {
 }
 
 export async function addResource(form: FormData) {
-  const { actor } = await requireCreator();
+  const { actor, staff } = await requireCreator();
   const cohort = text(form, "cohortId");
   const scope = scopeFrom(form, cohort);
   let error = "";
+  let createdId = "";
   try {
     const token = text(form, "uploadToken");
     const file = token ? await verifyDirectUpload(token, "resource", cohort, await resourceUploadOwner()) : null;
     const created = await createResourceWithAttachment({ scope, title: text(form, "title"), url: text(form, "url"), file, uploadedBy: actor });
     // In-app preview: PENDING now, converted after the response.
+    createdId = created.id;
     if (created.fileKey) await enqueuePreview(created.id);
   } catch (failure) {
     error = describe(failure);
   }
   if (error) back({ error, cohort, anchor: "new-resource" });
+  await logContent(staff, { action: "RESOURCE_ADDED", targetType: "lms_resource", targetId: createdId, details: { cohort } });
   done("Resource added. It stays hidden from students until you publish it.", cohort, "resources");
 }
 
 export async function assignResourceCohort(form: FormData) {
-  await requireEditor();
+  const { staff } = await requireEditor();
   const cohort = text(form, "cohortId");
   const id = text(form, "id");
   let error = "";
   try { await assignRecordingResourceCohort(id, cohort); }
   catch (failure) { error = describe(failure); }
   if (error) back({ error, cohort, anchor: "resources" });
+  await logContent(staff, { action: "RESOURCE_COHORT_ASSIGNED", targetType: "lms_resource", targetId: id, details: { cohort } });
   done("Resource assigned to this cohort.", cohort, `resource-${id}`);
 }
 
 export async function changeResourceVisibility(form: FormData) {
-  await requireEditor();
+  const { staff } = await requireEditor();
   const cohort = text(form, "cohortId");
   const id = text(form, "id");
   const publish = text(form, "visibility") === "PUBLISHED";
@@ -127,6 +135,7 @@ export async function changeResourceVisibility(form: FormData) {
     error = describe(failure);
   }
   if (error) back({ error, cohort, anchor: "resources" });
+  await logContent(staff, { action: publish ? "RESOURCE_PUBLISHED" : "RESOURCE_HIDDEN", targetType: "lms_resource", targetId: id });
   done(publish ? "Published. Enrolled students in this cohort can now see it." : "Hidden from students.", cohort, `resource-${id}`);
 }
 
@@ -139,26 +148,29 @@ export async function removeResource(form: FormData) {
   await removeStoredObject(removed?.storageKey);
   if (removed?.fileKey) await deletePrivateAttachment(removed.fileKey).catch(() => {});
   await removePreviewObjects(id, removedBucket(removed));
+  await logContent(access.staff, { action: "RESOURCE_REMOVED", targetType: "lms_resource", targetId: id, details: { cohort } });
   done("Resource removed.", cohort, "resources");
 }
 
 /** Staff "retry preview" for a FAILED preview (Manager and Super Admin). */
 export async function retryResourcePreview(form: FormData) {
-  await requireEditor();
+  const { staff } = await requireEditor();
   const cohort = text(form, "cohortId");
   const id = safe(text(form, "id"));
   const queued = id ? await retryPreview(id) : false;
   if (!queued) back({ error: "That preview could not be retried.", cohort, anchor: `resource-${id}` });
+  await logContent(staff, { action: "RESOURCE_PREVIEW_RETRIED", targetType: "lms_resource", targetId: id });
   done("Preview queued. It will be ready in a minute or two.", cohort, `resource-${id}`);
 }
 
 /** Whether students get a download button for this resource's file. */
 export async function changeResourceDownloads(form: FormData) {
-  await requireEditor();
+  const { staff } = await requireEditor();
   const cohort = text(form, "cohortId");
   const id = safe(text(form, "id"));
   const allow = text(form, "allow") === "1";
   if (!id || !(await setDownloadsAllowed(id, allow))) back({ error: "That resource no longer exists.", cohort, anchor: "resources" });
+  await logContent(staff, { action: allow ? "RESOURCE_DOWNLOADS_ALLOWED" : "RESOURCE_DOWNLOADS_BLOCKED", targetType: "lms_resource", targetId: id });
   done(allow ? "Students can download this file." : "Students can view this file but not download it.", cohort, `resource-${id}`);
 }
 
@@ -166,7 +178,7 @@ export async function changeResourceDownloads(form: FormData) {
 
 export async function saveAnnouncement(form: FormData) {
   const id = text(form, "id");
-  const { actor } = id ? await requireEditor() : await requireCreator();
+  const { actor, staff } = id ? await requireEditor() : await requireCreator();
   const cohort = text(form, "cohortId");
   let error = "";
   let createdId = "";
@@ -182,6 +194,7 @@ export async function saveAnnouncement(form: FormData) {
   }
   if (error) back({ error, cohort, anchor: id ? `announcement-${id}` : "new-announcement" });
   if (createdId && publishNow) notifyLater(() => notifyAnnouncement(createdId));
+  await logContent(staff, { action: id ? "ANNOUNCEMENT_EDITED" : publishNow ? "ANNOUNCEMENT_PUBLISHED" : "ANNOUNCEMENT_DRAFTED", targetType: "lms_announcement", targetId: id || createdId, details: { cohort } });
   done(
     id ? "Announcement saved." : publishNow ? "Announcement published to the cohort." : "Draft saved. Publish it when it is ready.",
     cohort,
@@ -190,7 +203,7 @@ export async function saveAnnouncement(form: FormData) {
 }
 
 export async function changeAnnouncementPublished(form: FormData) {
-  await requireEditor();
+  const { staff } = await requireEditor();
   const cohort = text(form, "cohortId");
   const id = text(form, "id");
   const publish = text(form, "publish") === "1";
@@ -202,12 +215,15 @@ export async function changeAnnouncementPublished(form: FormData) {
     error = describe(failure);
   }
   if (error) back({ error, cohort, anchor: `announcement-${id}` });
+  await logContent(staff, { action: publish ? "ANNOUNCEMENT_PUBLISHED" : "ANNOUNCEMENT_UNPUBLISHED", targetType: "lms_announcement", targetId: id });
   done(publish ? "Announcement published to the cohort." : "Announcement moved back to drafts.", cohort, `announcement-${id}`);
 }
 
 export async function removeAnnouncement(form: FormData) {
-  await requireEditor();
+  const { staff } = await requireEditor();
   const cohort = text(form, "cohortId");
-  await deleteAnnouncement(text(form, "id"));
+  const id = text(form, "id");
+  await deleteAnnouncement(id);
+  await logContent(staff, { action: "ANNOUNCEMENT_REMOVED", targetType: "lms_announcement", targetId: id, details: { cohort } });
   done("Announcement removed.", cohort, "announcements");
 }
