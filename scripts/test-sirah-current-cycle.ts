@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dueAfterPayments } from "../lib/sirah/billing-cycle";
-import { currentCycle, type CurrentCycleInput } from "../lib/sirah/current-cycle";
+import { currentCycle, earlyPayEligible, EARLY_PAY_WINDOW_DAYS, type CurrentCycleInput, type EarlyPayInput } from "../lib/sirah/current-cycle";
 
 const pkt = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d) - 5 * 3600 * 1000);
 const cycle = { cycleBillingDay: 7, cycleGraceDay: 15, cycleFirstDueAt: pkt(2026, 12, 7) };
@@ -97,4 +97,106 @@ test("ledger plan: an owed period is due via support, a paid one is not", () => 
     now,
   );
   assert.ok(paid?.state === "PAID" && paid.month === "December 2026");
+});
+
+/* Early payment: a paid manual student may send the next cycle's receipt
+ * from EARLY_PAY_WINDOW_DAYS before it is due (earlyPayEligible). */
+const dec7 = pkt(2026, 12, 7); // next due after one payment (cycleFirstDueAt)
+function early(over: Partial<EarlyPayInput> = {}): EarlyPayInput {
+  return {
+    plan: "MONTHLY",
+    method: "JAZZCASH",
+    paymentState: "PAID",
+    enrolmentState: "ACTIVE",
+    paidCount: 1,
+    cancelled: false,
+    hasBillingProfile: false,
+    hasPaymentPlan: false,
+    planActivated: false,
+    nextBillingAt: dec7,
+    programmeEnd: null,
+    cycle,
+    ...over,
+  };
+}
+const withEarly = (over: Partial<CurrentCycleInput> = {}, e: Partial<EarlyPayInput> = {}) =>
+  order({
+    method: "JAZZCASH",
+    early: { hasPaymentPlan: false, planActivated: false, nextBillingAt: dec7, programmeEnd: null, ...e },
+    ...over,
+  });
+
+test("early pay: manual student inside the window is offered the month the card shows", () => {
+  const today = pkt(2026, 12, 6);
+  assert.deepEqual(earlyPayEligible(early(), today), { upcomingMonth: "December 2026", upcomingDueAt: dec7.toISOString() });
+  assert.ok(earlyPayEligible(early({ method: "BANK_TRANSFER" }), today));
+  const r = currentCycle(withEarly(), today);
+  assert.ok(r?.state === "PAID" && r.month === "November 2026" && r.nextDueAt === dec7.toISOString());
+  if (r?.state !== "PAID") return;
+  assert.deepEqual(r.earlyPay, { upcomingMonth: "December 2026", upcomingDueAt: dec7.toISOString() });
+  // The window edge is inclusive.
+  assert.ok(earlyPayEligible(early(), new Date(dec7.getTime() - EARLY_PAY_WINDOW_DAYS * 86_400_000)));
+});
+
+test("early pay: not offered more than the window ahead, nor a cycle beyond the shown one", () => {
+  assert.equal(earlyPayEligible(early(), new Date(dec7.getTime() - EARLY_PAY_WINDOW_DAYS * 86_400_000 - 1)), null);
+  assert.equal(earlyPayEligible(early(), pkt(2026, 11, 20)), null);
+  const r = currentCycle(withEarly(), pkt(2026, 11, 20));
+  assert.ok(r?.state === "PAID" && r.earlyPay === null);
+  // Stored date drifted from the cycle the card shows: never offered.
+  assert.equal(earlyPayEligible(early({ nextBillingAt: pkt(2026, 12, 8) }), pkt(2026, 12, 6)), null);
+  // Just paid December early: January is a month away, so nothing more is offered.
+  const jan7 = pkt(2027, 1, 7);
+  assert.equal(earlyPayEligible(early({ paidCount: 2, nextBillingAt: jan7 }), pkt(2026, 12, 6)), null);
+  // The twelfth payment was the last one.
+  assert.equal(earlyPayEligible(early({ paidCount: 12 }), pkt(2026, 12, 6)), null);
+});
+
+test("early pay: Stripe, PayPal and any provider subscription are never offered a manual payment", () => {
+  const today = pkt(2026, 12, 6);
+  assert.equal(earlyPayEligible(early({ method: "STRIPE" }), today), null);
+  assert.equal(earlyPayEligible(early({ method: "PAYPAL" }), today), null);
+  assert.equal(earlyPayEligible(early({ method: "STRIPE", hasBillingProfile: true }), today), null);
+  assert.equal(earlyPayEligible(early({ hasBillingProfile: true }), today), null);
+  assert.equal(earlyPayEligible(early({ method: null }), today), null);
+  const card = currentCycle(withEarly({ method: "STRIPE", hasBillingProfile: true }), today);
+  assert.ok(card?.state === "PAID" && card.autoCharge && card.earlyPay === null);
+  const paypal = currentCycle(withEarly({ method: "PAYPAL", hasBillingProfile: true }), today);
+  assert.ok(paypal?.state === "PAID" && paypal.autoCharge && paypal.earlyPay === null);
+});
+
+test("early pay: ledger-plan and plan-approved students stay on payment support", () => {
+  const today = pkt(2026, 12, 6);
+  assert.equal(earlyPayEligible(early({ hasPaymentPlan: true }), today), null);
+  assert.equal(earlyPayEligible(early({ planActivated: true }), today), null);
+  const ledger = currentCycle(
+    withEarly(
+      { ledger: [{ periodMonth: "2026-11", dueAt: new Date(Date.UTC(2026, 10, 7)), amountMinor: 350000, paidMinor: 350000 }] },
+      { hasPaymentPlan: true },
+    ),
+    today,
+  );
+  assert.ok(ledger?.state === "PAID" && ledger.earlyPay === null);
+});
+
+test("early pay: overdue while the sweep has not yet marked it due is still payable", () => {
+  const late = pkt(2026, 12, 9);
+  assert.deepEqual(earlyPayEligible(early(), late), { upcomingMonth: "December 2026", upcomingDueAt: dec7.toISOString() });
+  const r = currentCycle(withEarly(), late);
+  assert.ok(r?.state === "PAID" && r.earlyPay?.upcomingDueAt === dec7.toISOString());
+});
+
+test("early pay: only a paid, active, uncancelled monthly order", () => {
+  const today = pkt(2026, 12, 6);
+  for (const paymentState of ["UNPAID", "REJECTED", "FAILED", "AWAITING_REVIEW", "PROCESSING", "REFUNDED"])
+    assert.equal(earlyPayEligible(early({ paymentState }), today), null, paymentState);
+  assert.equal(earlyPayEligible(early({ enrolmentState: "PENDING" }), today), null);
+  assert.equal(earlyPayEligible(early({ cancelled: true }), today), null);
+  assert.equal(earlyPayEligible(early({ plan: "ANNUAL" }), today), null);
+  assert.equal(earlyPayEligible(early({ paidCount: 0 }), today), null);
+  assert.equal(earlyPayEligible(early({ nextBillingAt: null }), today), null);
+  assert.equal(earlyPayEligible(early({ programmeEnd: pkt(2026, 12, 1) }), today), null);
+  // Without the early inputs the card never offers it.
+  const r = currentCycle(order({ method: "JAZZCASH" }), today);
+  assert.ok(r?.state === "PAID" && r.earlyPay === null);
 });

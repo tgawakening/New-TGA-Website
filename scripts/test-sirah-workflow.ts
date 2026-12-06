@@ -43,6 +43,7 @@ import {
   registerSirah,
   publicSirahOrder,
   repriceSirah,
+  SirahError,
 } from "../services/sirah-registration.service";
 import {
   submitSirahEvidence,
@@ -3010,6 +3011,98 @@ test("manual monthly on the cohort cycle: due keeps access through grace, then p
   assert.equal(canAccessSirah(current), true);
   const view = await publicSirahOrder(order.id, saved.userId);
   assert.deepEqual(view.renewalCycle, cycle);
+});
+
+test("manual monthly early payment: the next cycle's receipt before it is due, once, then approval moves the cycle on", async (t) => {
+  // The next due date is set three days ahead (inside EARLY_PAY_WINDOW_DAYS),
+  // on a cycle whose billing day is that date in Pakistan.
+  const ahead = new Date(Date.now() + 3 * 86_400_000);
+  const billingDay = Number(new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "Asia/Karachi" }).format(ahead));
+  if (billingDay > 27) return t.skip("needs a later grace day in the due month");
+  enableManual();
+  const saved = await create();
+  let order = await repriceSirah(saved.orderId, saved.userId, 0, "PK", "MONTHLY", "BANK_TRANSFER");
+  order = await evidence(order, saved.userId);
+  await approve(order, "early-first");
+  const cycle = { billingDay, graceDay: billingDay + 1 };
+  const due = dueInMonthOf(ahead, cycle);
+  const accessEndsAt = graceEndFor(due, cycle);
+  await prisma.sirahOrder.update({
+    where: { id: order.id },
+    data: { cycleBillingDay: cycle.billingDay, cycleGraceDay: cycle.graceDay, cycleFirstDueAt: due, nextBillingAt: due, accessEndsAt },
+  });
+  const receiptPng = (background: string) =>
+    sharp({ create: { width: 2, height: 2, channels: 3, background } }).png().toBuffer();
+  const early = async (cycleDueAt: string, background: string) => {
+    const live = await publicSirahOrder(order.id, saved.userId);
+    return submitSirahEvidence(
+      order.id,
+      saved.userId,
+      {
+        revision: live.revision,
+        method: "BANK_TRANSFER",
+        route: "UPLOAD",
+        payerName: "Synthetic Payer",
+        transactionReference: `early-${background}`,
+        cycleDueAt,
+      },
+      { data: await receiptPng(background), name: "receipt.png" },
+      String(live.terms?.version || approvedTestTerms.version),
+    );
+  };
+  const rejectsWith = async (work: Promise<unknown>, status: number) =>
+    assert.rejects(work, (error: unknown) => error instanceof SirahError && error.status === status);
+  const before = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+  assert.equal(before.paymentState, "PAID");
+  assert.equal(before.paidCount, 1);
+
+  // A stale or different cycle date is refused; nothing changes.
+  await rejectsWith(early(new Date(due.getTime() + 86_400_000).toISOString(), "#010101"), 409);
+  // The receipt already on the order (first month's) cannot pay this one.
+  await rejectsWith(early(due.toISOString(), "#fff"), 409);
+  // A provider subscription means the month renews by itself: no manual payment.
+  await prisma.sirahOrder.update({ where: { id: order.id }, data: { providerSubscriptionId: "sub_synthetic_early" } });
+  await rejectsWith(early(due.toISOString(), "#020202"), 400);
+  await prisma.sirahOrder.update({ where: { id: order.id }, data: { providerSubscriptionId: null } });
+  let current = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+  assert.equal(current.paymentState, "PAID");
+  assert.equal(await prisma.sirahReceipt.count({ where: { orderId: order.id } }), 1);
+
+  // Two concurrent submissions for the same cycle: exactly one is taken.
+  const both = await Promise.allSettled([early(due.toISOString(), "#030303"), early(due.toISOString(), "#040404")]);
+  assert.equal(both.filter((item) => item.status === "fulfilled").length, 1);
+  const lost = both.find((item) => item.status === "rejected") as PromiseRejectedResult;
+  assert.ok(lost.reason instanceof SirahError && lost.reason.status === 409);
+  // And a later one, once it is under review.
+  await rejectsWith(early(due.toISOString(), "#050505"), 409);
+  current = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+  assert.equal(current.paymentState, "AWAITING_REVIEW");
+  assert.equal(current.enrolmentState, "ACTIVE", "access state untouched");
+  assert.equal(current.accessEndsAt?.getTime(), accessEndsAt.getTime(), "access end untouched");
+  assert.equal(current.paidCount, 1);
+  assert.equal(await prisma.sirahReceipt.count({ where: { orderId: order.id } }), 2);
+  const audit = await prisma.sirahAudit.findFirst({
+    where: { orderId: order.id, action: "EVIDENCE_SUBMITTED" },
+    orderBy: { createdAt: "desc" },
+  });
+  assert.equal((audit?.detail as { early?: boolean })?.early, true);
+  assert.equal((audit?.detail as { cycleDueAt?: string })?.cycleDueAt, due.toISOString());
+
+  // A maintenance sweep leaves a receipt under review alone.
+  await maintainSirahOrders();
+  assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } })).paymentState, "AWAITING_REVIEW");
+
+  // Approval counts it as the next month: paid count and due date move on.
+  await approve(await publicSirahOrder(order.id, saved.userId), "early-second");
+  current = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+  const next = addCycles(due, 1, cycle);
+  assert.equal(current.paymentState, "PAID");
+  assert.equal(current.enrolmentState, "ACTIVE");
+  assert.equal(current.paidCount, 2);
+  assert.equal(current.nextBillingAt?.getTime(), next.getTime());
+  assert.equal(current.accessEndsAt?.getTime(), graceEndFor(next, cycle).getTime());
+  // The month after is not inside the window yet: nothing more is accepted.
+  await rejectsWith(early(next.toISOString(), "#060606"), 400);
 });
 
 test("manual annual entitlement and cancelled manual monthly dates survive later confirmations", async () => {

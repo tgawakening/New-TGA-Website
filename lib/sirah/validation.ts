@@ -72,6 +72,9 @@ export const sirahEvidenceSchema = z
       .optional()
       .or(z.literal("")),
     note: z.string().trim().max(1500).optional(),
+    /** Early payment only: the due date (ISO) of the cycle the receipt pays,
+     * as the account page showed it. Absent on every other submission. */
+    cycleDueAt: z.iso.datetime().optional(),
   })
   .strict();
 export const sirahAdminActionSchema = z
