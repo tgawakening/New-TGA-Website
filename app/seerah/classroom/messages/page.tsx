@@ -19,9 +19,9 @@ export const metadata: Metadata = { title: `Messages | ${SIRAH_TITLE}`, robots: 
 export default async function StudentMessagesPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
   const { user } = await getSirahStudentAccess();
   if (!user) redirect("/login");
-  // Launch gate (lib/app/launch-flags): students see Coming soon and nothing
-  // is loaded; staff and teachers keep the real inbox. The messaging API keeps
-  // its own access checks underneath.
+  // Launch gate (lib/app/launch-flags): Messages is Coming soon for every role
+  // until launch, and nothing is loaded. The messaging API keeps its own
+  // access checks underneath.
   const shell = await loadShell(STUDENT_FIRST);
   if (!shell || !featureOpen("messages", shell.viewer.views)) {
     return (

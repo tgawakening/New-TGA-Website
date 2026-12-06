@@ -1,3 +1,5 @@
+import type { GatedFeature } from "@/lib/app/launch-flags";
+
 /* Mushir (مشير): shared shapes. Client-safe: no knowledge-base content here. */
 
 /** Who a help document is for. Resolved on the server from the viewer's views. */
@@ -29,9 +31,9 @@ export type MushirDoc = {
   body: string;
   links?: MushirLink[];
   /** Only for viewers who have this launch-gated feature open (lib/app/launch-flags). */
-  requiresFeature?: "majlis" | "members" | "sponsor" | "messages";
+  requiresFeature?: GatedFeature;
   /** Only for viewers who do NOT have this feature open (the Coming-soon version). */
-  unlessFeature?: "majlis" | "members" | "sponsor" | "messages";
+  unlessFeature?: GatedFeature;
 };
 
 export type MushirSource = { id: string; title: string; href?: string };

@@ -16,9 +16,9 @@ export const metadata: Metadata = { title: `Messages | ${SIRAH_TITLE}`, robots: 
 /** Teacher messages: only for a signed-in user assigned to a cohort as host. */
 export default async function TeacherMessagesPage({ searchParams }: { searchParams: Promise<{ c?: string }> }) {
   if (!await getSessionIdentity()) redirect("/login");
-  // Launch gate (lib/app/launch-flags): teachers see Coming soon and nothing
-  // is loaded; the team keeps the real inbox. The messaging API keeps its own
-  // access checks underneath.
+  // Launch gate (lib/app/launch-flags): Messages is Coming soon for every role
+  // (Super Admin and Managers included) until launch, and nothing is loaded.
+  // The messaging API keeps its own access checks underneath.
   const shell = await loadShell(TEACHER_FIRST);
   if (!shell || !featureOpen("messages", shell.viewer.views)) {
     return (

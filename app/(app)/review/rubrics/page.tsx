@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { RubricLibraryLive } from "@/components/classwork/rubric-library-live";
 import { classworkShell } from "@/lib/classwork/shell";
 import { currentReviewer } from "@/lib/classwork/policy";
@@ -16,6 +18,15 @@ export default async function RubricsPage({ searchParams }: { searchParams: Prom
   const shell = await classworkShell("staff");
   if (!shell) redirect("/login?next=/review/rubrics");
   const reviewer = await currentReviewer();
+  // Launch gate (lib/app/launch-flags): Review is Coming soon for teachers and
+  // nothing is loaded; Super Admin and Managers keep it.
+  if (reviewer && !featureOpen("review", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="review" forcedView={shell.view}>
+        <ComingSoon feature="review" view="teacher" />
+      </AppShell>
+    );
+  }
   const rubrics = await listRubrics(reviewer);
   if (!reviewer || !rubrics) notFound();
   const { edit } = await searchParams;

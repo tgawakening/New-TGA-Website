@@ -71,7 +71,7 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
     const teacher = p.role === "teacher";
     body = loading ? <ReviewQueueSkeleton /> : <PreviewSessionNotes data={sessionNotesFixture(now, p.student ?? null)} staff={!teacher} studentId={p.student ?? null} />;
   } else if (screen === "soon") {
-    const feature = (["majlis", "members", "sponsor"].includes(p.feature ?? "") ? p.feature : "majlis") as GatedFeature;
+    const feature = (["majlis", "members", "sponsor", "messages", "review"].includes(p.feature ?? "") ? p.feature : "majlis") as GatedFeature;
     body = <ComingSoon feature={feature} />;
   } else if (screen === "task") {
     const state = (["not_started", "submitted", "revise", "reviewed"].includes(p.state ?? "") ? p.state : "not_started") as "not_started";

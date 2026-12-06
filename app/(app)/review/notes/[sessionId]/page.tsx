@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { SessionNotes } from "@/components/classwork/notes-review";
 import { ReviewQueueSkeleton } from "@/components/classwork/skeletons";
 import { classworkShell } from "@/lib/classwork/shell";
@@ -20,6 +22,15 @@ export default async function SessionNotesPage({ params, searchParams }: { param
   const { sessionId } = await params;
   if (!shell) redirect(`/login?next=/review/notes/${encodeURIComponent(sessionId)}`);
   const reviewer = await currentReviewer();
+  // Launch gate (lib/app/launch-flags): Review is Coming soon for teachers and
+  // nothing is loaded; Super Admin and Managers keep it.
+  if (reviewer && !featureOpen("review", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="review" forcedView={shell.view}>
+        <ComingSoon feature="review" view="teacher" />
+      </AppShell>
+    );
+  }
   if (!reviewer || !(await reviewerMayReadSession(reviewer, sessionId))) notFound();
   const student = (await searchParams).student;
   return (

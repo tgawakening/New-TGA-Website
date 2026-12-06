@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { ReviewQueueSkeleton } from "@/components/classwork/skeletons";
 import type { Reviewer } from "@/lib/classwork/policy";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { ReviewQueue } from "@/components/classwork/review-queue";
 import { classworkShell } from "@/lib/classwork/shell";
 import { currentReviewer } from "@/lib/classwork/policy";
@@ -18,6 +20,15 @@ export default async function ReviewQueuePage({ searchParams }: { searchParams: 
   const shell = await classworkShell("staff");
   if (!shell) redirect("/login?next=/review");
   const reviewer = await currentReviewer();
+  // Launch gate (lib/app/launch-flags): Review is Coming soon for teachers and
+  // nothing is loaded; Super Admin and Managers keep it.
+  if (reviewer && !featureOpen("review", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="review" forcedView={shell.view}>
+        <ComingSoon feature="review" view="teacher" />
+      </AppShell>
+    );
+  }
   if (!reviewer) notFound();
   const params = await searchParams;
   const clean = (v?: string) => (v && /^[A-Za-z0-9_.@+-]{1,191}$/.test(v) ? v : null);

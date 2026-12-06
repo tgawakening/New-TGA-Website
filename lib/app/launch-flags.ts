@@ -4,13 +4,17 @@ import { STAFF_VIEWS, type AppView, type NavItem } from "@/lib/app/nav";
  *
  * For the launch, students get a focused product: their classes, recordings,
  * tasks and live sessions. The Majlis, Members and the sponsor area show a
- * "Coming soon" state instead, as do Messages.
+ * "Coming soon" state instead, as do Messages and, for teachers, Review.
  *
  * Who gets a feature before it launches is decided here, per feature, and the
  * same rule applies to every role (see PRELAUNCH_AUDIENCE):
- *   - "staff": The Majlis, Members and Messages are not launched yet, so only
- *     the team (Super Admin, Manager, Community Lead), who set up and moderate
- *     them, get the real thing. Teachers see Coming soon, like students.
+ *   - "nobody": Messages is not launched yet for anyone. Every role, Super
+ *     Admin and Managers included, sees Coming soon until it is opened.
+ *   - "staff": The Majlis and Members are not launched yet, so only the team
+ *     (Super Admin, Manager, Community Lead), who set up and moderate them,
+ *     get the real thing. Teachers see Coming soon, like students.
+ *   - "reviewers": Review stays live for Super Admin and Managers, who still
+ *     review students' work; teachers see Coming soon.
  *   - "team": the sponsor area is already in use by teachers and staff, so
  *     only students and sponsors see Coming soon.
  *
@@ -20,9 +24,9 @@ import { STAFF_VIEWS, type AppView, type NavItem } from "@/lib/app/nav";
  *
  * To open a feature to students, list it in NEXT_PUBLIC_TGA_OPEN_FEATURES,
  * comma-separated (read at build time, so redeploy after changing it):
- *   NEXT_PUBLIC_TGA_OPEN_FEATURES=majlis,members,sponsor,messages   (or "all") */
+ *   NEXT_PUBLIC_TGA_OPEN_FEATURES=majlis,members,sponsor,messages,review   (or "all") */
 
-export type GatedFeature = "majlis" | "members" | "sponsor" | "messages";
+export type GatedFeature = "majlis" | "members" | "sponsor" | "messages" | "review";
 
 export const GATED_FEATURES: Record<GatedFeature, { title: string; summary: string }> = {
   majlis: {
@@ -36,6 +40,10 @@ export const GATED_FEATURES: Record<GatedFeature, { title: string; summary: stri
   messages: {
     title: "Messages",
     summary: "Private conversations with your teachers, for questions that belong between you and them.",
+  },
+  review: {
+    title: "Review",
+    summary: "One place to check students' handed-in work, mark it against a rubric and return feedback.",
   },
   sponsor: {
     title: "Sponsorship",
@@ -60,21 +68,36 @@ export function isStaffViewer(views: readonly AppView[]) {
   return views.some((view) => STAFF_VIEWS.includes(view));
 }
 
+/** Holds a view that reviews students' work (Super Admin or Manager). */
+export function isReviewerViewer(views: readonly AppView[]) {
+  return views.some((view) => view === "super_admin" || view === "manager");
+}
+
+type Audience = "nobody" | "staff" | "reviewers" | "team";
+
 /** Who gets each feature before it is opened with NEXT_PUBLIC_TGA_OPEN_FEATURES. */
-export const PRELAUNCH_AUDIENCE: Record<GatedFeature, "staff" | "team"> = {
+export const PRELAUNCH_AUDIENCE: Record<GatedFeature, Audience> = {
   majlis: "staff",
   members: "staff",
-  messages: "staff",
+  messages: "nobody",
+  review: "reviewers",
   sponsor: "team",
+};
+
+const AUDIENCE_HAS: Record<Audience, (views: readonly AppView[]) => boolean> = {
+  nobody: () => false,
+  staff: isStaffViewer,
+  reviewers: isReviewerViewer,
+  team: (views) => !isLearnerOnly(views),
 };
 
 /** Whether this viewer gets the real feature (true) or the Coming-soon state (false). */
 export function featureOpen(feature: GatedFeature, views: readonly AppView[]) {
   if (OPEN.has("all") || OPEN.has(feature)) return true;
-  return PRELAUNCH_AUDIENCE[feature] === "staff" ? isStaffViewer(views) : !isLearnerOnly(views);
+  return AUDIENCE_HAS[PRELAUNCH_AUDIENCE[feature]](views);
 }
 
-const GATE_BY_NAV_ID: Partial<Record<string, GatedFeature>> = { majlis: "majlis", members: "members", sponsor: "sponsor", messages: "messages" };
+const GATE_BY_NAV_ID: Partial<Record<string, GatedFeature>> = { majlis: "majlis", members: "members", sponsor: "sponsor", messages: "messages", review: "review" };
 
 /** Marks nav items this viewer cannot use yet as `soon` (no badge, never a
  * primary tab) and moves them to the end, where the shell lists them apart. */

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/app/app-shell";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { NotesIndex } from "@/components/classwork/notes-review";
 import { ReviewQueueSkeleton } from "@/components/classwork/skeletons";
 import { classworkShell } from "@/lib/classwork/shell";
@@ -18,6 +20,15 @@ export default async function NotesIndexPage({ searchParams }: { searchParams: P
   const shell = await classworkShell("staff");
   if (!shell) redirect("/login?next=/review/notes");
   const reviewer = await currentReviewer();
+  // Launch gate (lib/app/launch-flags): Review is Coming soon for teachers and
+  // nothing is loaded; Super Admin and Managers keep it.
+  if (reviewer && !featureOpen("review", shell.viewer.views)) {
+    return (
+      <AppShell viewer={shell.viewer} activeId="review" forcedView={shell.view}>
+        <ComingSoon feature="review" view="teacher" />
+      </AppShell>
+    );
+  }
   if (!reviewer) notFound();
   const params = await searchParams;
   const filters = {

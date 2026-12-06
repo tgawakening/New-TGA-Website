@@ -159,7 +159,8 @@ test("retrieval finds the right help for everyday questions", () => {
   assert.equal(top("can I pay by bank transfer or jazzcash"), "student-payments");
   assert.equal(top("how to turn on dark mode"), "theme-account-menu");
   assert.equal(top("how do I start the class as host", visibleDocs(KNOWLEDGE, TEACHER)), "teacher-start-class");
-  assert.equal(top("how do I return marked work to students", visibleDocs(KNOWLEDGE, TEACHER)), "teacher-review");
+  assert.equal(top("how do I return marked work to students", visibleDocs(KNOWLEDGE, TEACHER)), "teacher-review-soon");
+  assert.equal(top("how do I return marked work to students", visibleDocs(KNOWLEDGE, MANAGER)), "teacher-review");
   assert.equal(top("verify a jazzcash receipt", visibleDocs(KNOWLEDGE, MANAGER)), "staff-payments");
   assert.equal(top("post an announcement for my cohort", visibleDocs(KNOWLEDGE, LEAD)), "staff-resources");
   assert.equal(top("How do I post a notice for my cohort?", visibleDocs(KNOWLEDGE, SUPER)), "staff-resources");
