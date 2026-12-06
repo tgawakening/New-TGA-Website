@@ -119,7 +119,8 @@ export async function updateLiveSession(form: FormData) {
 
 export async function cancelLiveSession(form: FormData) {
   const access = await requireSessionEditor();
-  // Cancelling deletes the Zoom meeting, so it follows the session-delete gate.
+  // Cancelling keeps the session (status CANCELLED) and removes its Zoom
+  // meeting: full admins (Super Admin or Admin), not Managers.
   if (access.role !== "SUPER_ADMIN") redirect("/admin/sirah/overview");
   const id = text(form, "id");
   const cohort = text(form, "cohortId");
@@ -254,7 +255,8 @@ export async function saveStandaloneRecordingAction(form: FormData) {
 
 export async function deleteStandaloneRecordingAction(form: FormData) {
   const access = await requireSessionEditor();
-  if (access.role !== "SUPER_ADMIN") redirect("/admin/sirah/overview");
+  // A hard delete: env Super Admin only (an Admin can edit or hide it).
+  if (!access.superAdmin) redirect("/admin/sirah/overview");
   const cohort = text(form, "cohortId");
   try {
     await deleteStandaloneRecording(text(form, "id"));
@@ -265,10 +267,11 @@ export async function deleteStandaloneRecordingAction(form: FormData) {
   done("Recording deleted.", cohort, "manual-recordings");
 }
 
-/** Delete one session and its dependent database rows through existing cascades. */
+/** Delete one session and its dependent database rows through existing cascades.
+ * A hard delete: env Super Admin only (an Admin can cancel it instead). */
 export async function deleteLiveSession(form: FormData) {
   const access = await requireSessionEditor();
-  if (access.role !== "SUPER_ADMIN") redirect("/admin/sirah");
+  if (!access.superAdmin) redirect("/admin/sirah");
   const id = safe(text(form, "id"));
   const cohort = safe(text(form, "cohortId"));
   if (!id || !cohort) back({ error: "Choose a session to delete.", cohort });

@@ -33,7 +33,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
   return (
     <AppShell
-      viewer={{ name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings }}
+      viewer={{ name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings, viewLabels: viewer.viewLabels }}
       activeId="today"
     >
       <ViewerTimeZoneSync />
@@ -66,6 +66,6 @@ async function TodayContent({ view, viewer }: { view: AppView; viewer: TodayView
     }
     default:
       if (!viewer.staffRole) return null;
-      return <OpsTodayView date={date} data={await loadOpsToday(viewer.staffRole, viewer.firstName, clock, now)} />;
+      return <OpsTodayView date={date} data={await loadOpsToday(viewer.staffRole, viewer.firstName, clock, now, viewer.staffLabel ?? undefined)} />;
   }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronsUpDownIcon, EyeIcon } from "lucide-react";
-import { VIEW_LABELS, type AppView } from "@/lib/app/nav";
+import { viewLabel, type AppView, type ViewLabels } from "@/lib/app/nav";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -24,7 +24,7 @@ const HINT: Record<AppView, string> = {
 
 /** Staff only. Lists just the views the server granted; choosing one changes
  * what Today shows, never what the account is allowed to do. */
-export function RoleSwitcher({ views, compact = false }: { views: AppView[]; compact?: boolean }) {
+export function RoleSwitcher({ views, compact = false, labels }: { views: AppView[]; compact?: boolean; labels?: ViewLabels }) {
   const active = useActiveView();
   if (!active) return null;
   return (
@@ -37,11 +37,11 @@ export function RoleSwitcher({ views, compact = false }: { views: AppView[]; com
       >
         <EyeIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         {compact ? (
-          <span>{VIEW_LABELS[active.view]}</span>
+          <span>{viewLabel(active.view, labels)}</span>
         ) : (
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-sm text-muted-foreground">Viewing as</span>
-            <span className="truncate text-base font-semibold">{VIEW_LABELS[active.view]}</span>
+            <span className="truncate text-base font-semibold">{viewLabel(active.view, labels)}</span>
           </span>
         )}
         <ChevronsUpDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -53,7 +53,7 @@ export function RoleSwitcher({ views, compact = false }: { views: AppView[]; com
           {views.map((view) => (
             <DropdownMenuRadioItem key={view} value={view}>
               <span className="flex flex-col">
-                <span className="font-semibold">{VIEW_LABELS[view]}</span>
+                <span className="font-semibold">{viewLabel(view, labels)}</span>
                 <span className="text-sm text-muted-foreground">{HINT[view]}</span>
               </span>
             </DropdownMenuRadioItem>

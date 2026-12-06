@@ -22,7 +22,7 @@ export async function loadShell(prefer: AppView[]): Promise<ShellData> {
   const view = prefer.find((item) => viewer.views.includes(item)) ?? viewer.defaultView;
   const updates = view === "student" && viewer.userId && (await lmsContentAvailable()) ? await unreadCount(viewer.userId) : 0;
   return {
-    viewer: { name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings },
+    viewer: { name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings, viewLabels: viewer.viewLabels },
     view,
     badges: updates ? { notifications: updates } : undefined,
   };

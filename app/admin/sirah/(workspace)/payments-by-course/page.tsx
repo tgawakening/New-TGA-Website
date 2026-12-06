@@ -13,7 +13,7 @@ export const revalidate = 0;
 function date(value: Date | null) { return value ? value.toISOString().slice(0, 10) : "Not recorded"; }
 
 export default async function PaymentsByCoursePage({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
-  await requireCourseRevenueAccess();
+  const { roleLabel } = await requireCourseRevenueAccess();
   const params = await searchParams;
   const period = reportPeriod(typeof params.period === "string" ? params.period : undefined);
   const report = await courseRevenueReport(period);
@@ -25,7 +25,7 @@ export default async function PaymentsByCoursePage({ searchParams }: { searchPar
 
   return <div className={styles.report}>
     <header className={styles.header}>
-      <div><p className={styles.eyebrow}>Super Admin · read-only</p><h2>Payments by course</h2><p>See what each course has received, what is due, and what is coming up.</p></div>
+      <div><p className={styles.eyebrow}>{roleLabel} · read-only</p><h2>Payments by course</h2><p>See what each course has received, what is due, and what is coming up.</p></div>
       <CourseRevenueExport rows={exportRows} periodKey={period.key} periodLabel={period.label} undatedRefunds={totals.undatedRefunds} />
     </header>
 

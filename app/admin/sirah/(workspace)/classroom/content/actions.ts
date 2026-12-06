@@ -35,7 +35,7 @@ async function requireCreator() {
   if (!access) redirect("/admin/sirah/login");
   // Recorded on the content as the actor's email (unchanged format).
   const actor = access.actor.email || (access.role === "SUPER_ADMIN" ? "Super Admin" : "Team member");
-  return { actor, role: access.role, staff: access.actor };
+  return { actor, role: access.role, staff: access.actor, superAdmin: access.superAdmin };
 }
 
 /** Activity log row for a classroom content change (after it succeeded). */
@@ -143,7 +143,8 @@ export async function removeResource(form: FormData) {
   const access = await requireEditor();
   const cohort = text(form, "cohortId");
   const id = text(form, "id");
-  const removed = await deleteResource(id, access.role === "SUPER_ADMIN");
+  // Deleting a recording is a hard delete: env Super Admin only.
+  const removed = await deleteResource(id, access.superAdmin);
   // The row is gone, so no student can reach the file; the object goes too.
   await removeStoredObject(removed?.storageKey);
   if (removed?.fileKey) await deletePrivateAttachment(removed.fileKey).catch(() => {});

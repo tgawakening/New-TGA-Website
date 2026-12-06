@@ -1,11 +1,11 @@
 import "server-only";
 import { getSessionIdentity } from "@/lib/auth/session";
-import { getSirahWorkspaceAccess, type SirahWorkspaceRole } from "@/lib/auth/sirah-workspace";
+import { getSirahWorkspaceAccess, STAFF_ACTOR_LABELS, type SirahWorkspaceRole } from "@/lib/auth/sirah-workspace";
 import { getCurrentAdmin } from "@/lib/auth/admin-session";
 import { hostsForIdentity, lmsSessionsAvailable } from "@/lib/lms/schedule";
 import { teacherEarningsAccess } from "@/services/teacher-earnings.service";
 import { isSponsor } from "@/lib/sponsor/policy";
-import type { AppView } from "@/lib/app/nav";
+import type { AppView, ViewLabels } from "@/lib/app/nav";
 
 /* Who is looking at /today, and which views they may switch between.
  * Built only from the existing, server-side access rules (no new roles):
@@ -28,6 +28,10 @@ export type TodayViewer = {
   email: string;
   userId: string | null;
   staffRole: SirahWorkspaceRole | null;
+  /** The staff role as shown: "Admin" for a delegated Admin, never "Super Admin". */
+  staffLabel: string | null;
+  /** View label overrides for this viewer (an Admin's super_admin view reads "Admin"). */
+  viewLabels: ViewLabels;
   views: AppView[];
   defaultView: AppView;
   earnings: boolean;
@@ -56,7 +60,9 @@ export async function resolveTodayViewer(): Promise<TodayViewer | null> {
   if (!views.length && identity) views.push("student");
   if (!views.length) return null;
 
-  const name = identity?.fullName?.trim() || (access?.role === "SUPER_ADMIN" ? "Super Admin" : "there");
+  const name = identity?.fullName?.trim() || (access?.superAdmin ? "Super Admin" : "there");
+  const staffLabel = access ? STAFF_ACTOR_LABELS[access.actor.role] : null;
+  const viewLabels: ViewLabels = access?.actor.role === "ADMIN" ? { super_admin: STAFF_ACTOR_LABELS.ADMIN } : {};
   const earnings = teacher ? (await teacherEarningsAccess(identity)).allowed : false;
 
   return {
@@ -65,6 +71,8 @@ export async function resolveTodayViewer(): Promise<TodayViewer | null> {
     email: identity?.email ?? admin?.email ?? "",
     userId: identity?.id ?? null,
     staffRole: access?.role ?? null,
+    staffLabel,
+    viewLabels,
     views,
     defaultView: views[0],
     earnings,

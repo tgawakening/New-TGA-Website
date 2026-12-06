@@ -22,7 +22,7 @@ const STATE: Record<string, { state: RegistrationItem["state"]; label: string }>
 /** The workspace roles' Today. The caller has already passed
  * getSirahWorkspaceAccess(); individual records follow the Overview page's own
  * rule (a Community Lead sees counts, not names). */
-export async function loadOpsToday(role: SirahWorkspaceRole, firstName: string, clock: ClassroomClock, now = new Date()): Promise<OpsToday> {
+export async function loadOpsToday(role: SirahWorkspaceRole, firstName: string, clock: ClassroomClock, now = new Date(), roleLabel?: string): Promise<OpsToday> {
   const canSeeStudents = role !== "COMMUNITY_LEAD";
   const { start, end } = zonedDayRange(now, clock.timeZone);
   const sirahReady = await sirahSchemaAvailable();
@@ -46,7 +46,8 @@ export async function loadOpsToday(role: SirahWorkspaceRole, firstName: string, 
   ]);
 
   return {
-    roleLabel: SIRAH_ROLE_LABELS[role],
+    // The acting role's label ("Admin" for a delegated Admin), not the tier's.
+    roleLabel: roleLabel ?? SIRAH_ROLE_LABELS[role],
     firstName,
     zone: clock.zoneName,
     classesToday: sessions.map((row) =>
