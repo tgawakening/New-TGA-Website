@@ -24,7 +24,7 @@ export default async function MajlisPage() {
   if (!featureOpen("majlis", shell.viewer.views)) {
     return (
       <AppShell viewer={shell.viewer} activeId="majlis" forcedView={shell.view}>
-        <ComingSoon feature="majlis" />
+        <ComingSoon feature="majlis" view={shell.view} />
       </AppShell>
     );
   }

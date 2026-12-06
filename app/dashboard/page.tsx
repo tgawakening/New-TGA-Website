@@ -18,6 +18,8 @@ import { INBOX_PATH } from "@/lib/lms/student-phase5";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { sponsorsOf } from "@/lib/sponsor/policy";
 import { featureOpen } from "@/lib/app/launch-flags";
+import { TEACHER_ACCOUNT_HREF } from "@/lib/app/nav";
+import { resolveTodayViewer } from "@/lib/today/viewer";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import { currentCycle, type CurrentCycle } from "@/lib/sirah/current-cycle";
 import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
@@ -31,6 +33,13 @@ export default async function DashboardPage() {
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login");
+  }
+  // A teacher's "My account" is the teacher account page. A teacher holds no
+  // student view (lib/today/viewer), so a stray or cancelled student order on
+  // the account never puts them in the student dashboard.
+  const viewer = await resolveTodayViewer();
+  if (viewer?.views.includes("teacher") && !viewer.views.includes("student")) {
+    redirect(TEACHER_ACCOUNT_HREF);
   }
 
   await processDueManualSubscriptions();

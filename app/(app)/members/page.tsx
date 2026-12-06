@@ -25,7 +25,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (!featureOpen("members", shell.viewer.views)) {
     return (
       <AppShell viewer={shell.viewer} activeId="members" forcedView={shell.view}>
-        <ComingSoon feature="members" />
+        <ComingSoon feature="members" view={shell.view} />
       </AppShell>
     );
   }

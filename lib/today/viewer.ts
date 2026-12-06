@@ -11,7 +11,8 @@ import type { AppView } from "@/lib/app/nav";
  * Built only from the existing, server-side access rules (no new roles):
  *   Super Admin / Manager / Community Lead  -> getSirahWorkspaceAccess()
  *   Teacher -> an ACTIVE ZoomHost with this account's email (hostsForIdentity)
- *   Student -> any other signed-in account (data is gated by the paid + active rule)
+ *   Student -> any other signed-in account (data is gated by the paid + active rule);
+ *              not added for a teacher who holds no staff view
  *   Sponsor -> an active SPONSOR RoleGrant (lib/sponsor/policy)
  * The `as` query parameter only ever selects from this server-built list. */
 
@@ -46,7 +47,10 @@ export async function resolveTodayViewer(): Promise<TodayViewer | null> {
   if (teacher) views.push("teacher");
 
   if (identity && (await isSponsor(identity.id))) views.push("sponsor");
-  if (identity && identity.role === "STUDENT") views.push("student");
+  // A plain teacher views as teacher only: no "student" view just because the
+  // account was registered with the student role (a stray or cancelled order
+  // must not put them in the student dashboard). Staff keep it for preview.
+  if (identity && identity.role === "STUDENT" && (!teacher || access)) views.push("student");
   // A signed-in account with no other view still gets a home (the student
   // view explains that the classroom opens once enrolment is confirmed).
   if (!views.length && identity) views.push("student");

@@ -4,39 +4,52 @@ import { redirect } from "next/navigation";
 import { ArrowLeftIcon } from "lucide-react";
 import { AppShell } from "@/components/app/app-shell";
 import { ComingSoon } from "@/components/app/coming-soon";
-import { featureOpen } from "@/lib/app/launch-flags";
+import { featureOpen, isLearnerOnly } from "@/lib/app/launch-flags";
+import { AccountNameForm } from "@/components/app/account-name-form";
+import { Card } from "@/components/ui/card";
+import { ACCOUNT_NAME_MAX, VIEW_LABELS, type AppView } from "@/lib/app/nav";
 import { MajlisClosed } from "@/components/majlis/majlis-closed";
 import { ProfileForm } from "@/components/majlis/profile-form";
 import { majlisActor } from "@/lib/majlis/access";
 import { myProfile } from "@/lib/majlis/profiles";
 import { appShellFor, MEMBER_VIEWS } from "@/lib/majlis/shell";
 import { saveProfileAction } from "../../members/actions";
+import { saveAccountNameAction } from "../actions";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Your profile | The Global Awakening" };
+export const metadata: Metadata = { title: "My account | The Global Awakening" };
 
-/** My account → Profile: the member's own Majlis profile. */
+/** My account. For teachers and the team: their name (editable), email and
+ * role, then their Majlis profile once the Majlis is open to them. For a
+ * student: their Majlis profile (Coming soon until it launches); a student's
+ * account and payments stay on /dashboard. */
 export default async function ProfilePage() {
   const shell = await appShellFor(MEMBER_VIEWS);
   if (!shell) redirect("/login?next=/account/profile");
-  // Launch gate (lib/app/launch-flags): students see Coming soon; staff and teachers the feature.
-  if (!featureOpen("majlis", shell.viewer.views)) {
+  const team = !isLearnerOnly(shell.viewer.views);
+  const majlisOpen = featureOpen("majlis", shell.viewer.views);
+  const account = team ? <TeamAccount name={shell.viewer.name} email={shell.viewer.email} views={shell.viewer.views} editable={Boolean(shell.userId)} /> : null;
+  // Launch gate (lib/app/launch-flags): Coming soon for students; teachers and the team still get their account.
+  if (!majlisOpen) {
     return (
       <AppShell viewer={shell.viewer} activeId="account" forcedView={shell.view}>
-        <ComingSoon feature="majlis" />
+        {account ?? <ComingSoon feature="majlis" />}
       </AppShell>
     );
   }
   const actor = await majlisActor();
   return (
     <AppShell viewer={shell.viewer} activeId="account" forcedView={shell.view}>
+      {account && <div className="mb-10">{account}</div>}
       {!actor?.userId || actor.sanctions.banned ? (
         <MajlisClosed banned={Boolean(actor?.sanctions.banned)} />
       ) : (
         <div className="mx-auto flex max-w-3xl flex-col gap-5">
-          <Link href="/dashboard" className="inline-flex min-h-11 items-center gap-2 self-start text-sm font-semibold text-primary hover:underline">
-            <ArrowLeftIcon className="size-4" aria-hidden="true" /> My account
-          </Link>
+          {!team && (
+            <Link href="/dashboard" className="inline-flex min-h-11 items-center gap-2 self-start text-sm font-semibold text-primary hover:underline">
+              <ArrowLeftIcon className="size-4" aria-hidden="true" /> My account
+            </Link>
+          )}
           <div>
             <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Your profile</h1>
             <p className="text-base text-muted-foreground">How other members see you in the Majlis. You choose who can see it.</p>
@@ -45,5 +58,42 @@ export default async function ProfilePage() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+/** Roles shown on the account page: the views the server granted, minus the learner ones. */
+const roleLabels = (views: AppView[]) => views.filter((view) => view !== "student" && view !== "sponsor").map((view) => VIEW_LABELS[view]);
+
+function TeamAccount({ name, email, views, editable }: { name: string; email: string; views: AppView[]; editable: boolean }) {
+  const roles = roleLabels(views);
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-5">
+      <div>
+        <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">My account</h1>
+        <p className="text-base text-muted-foreground">Your name, sign-in email and role.</p>
+      </div>
+      <Card className="flex flex-col gap-6">
+        {editable ? (
+          <AccountNameForm initial={name} max={ACCOUNT_NAME_MAX} save={saveAccountNameAction} />
+        ) : (
+          <dl>
+            <Detail label="Name" value={name} />
+          </dl>
+        )}
+        <dl className="grid gap-4 border-t border-border pt-5 sm:grid-cols-2">
+          <Detail label="Email" value={email || "Not set"} />
+          <Detail label={roles.length > 1 ? "Roles" : "Role"} value={roles.join(", ") || "Member"} />
+        </dl>
+      </Card>
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-base font-semibold break-words">{value}</dd>
+    </div>
   );
 }

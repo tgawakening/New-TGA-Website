@@ -28,7 +28,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   if (!featureOpen("majlis", shell.viewer.views)) {
     return (
       <AppShell viewer={shell.viewer} activeId="majlis" forcedView={shell.view}>
-        <ComingSoon feature="majlis" />
+        <ComingSoon feature="majlis" view={shell.view} />
       </AppShell>
     );
   }

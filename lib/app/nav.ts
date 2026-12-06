@@ -64,6 +64,12 @@ export type NavFlags = {
   earnings?: boolean;
 };
 
+/** A teacher's "My account": the account page, not the student dashboard. */
+export const TEACHER_ACCOUNT_HREF = "/account/profile";
+
+/** The longest account name the account page accepts. */
+export const ACCOUNT_NAME_MAX = 120;
+
 export const todayHref = (view: AppView, defaultView: AppView, base = "/today") => (view === defaultView ? base : `${base}?as=${view}`);
 
 const members: NavItem = { id: "members", label: "Members", subtitle: "Find people by field and interest", href: "/members", icon: "members" };
@@ -111,7 +117,8 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         ...(flags.earnings
           ? [{ id: "earnings", label: "Earnings", subtitle: "Your share and advances", href: "/seerah/classroom/teaching/revenue", icon: "earnings" as const }]
           : []),
-        { id: "account", label: "My account", subtitle: "Profile and sign-in", href: "/dashboard", icon: "account" },
+        // The teacher account page (name, email, role), never the student dashboard.
+        { id: "account", label: "My account", subtitle: "Your name and sign-in", href: TEACHER_ACCOUNT_HREF, icon: "account" },
       ];
     case "sponsor":
       return [

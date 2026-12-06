@@ -1,11 +1,19 @@
-import type { AppView, NavItem } from "@/lib/app/nav";
+import { STAFF_VIEWS, type AppView, type NavItem } from "@/lib/app/nav";
 
-/* Launch flags: which not-yet-ready features students (and sponsors) see.
+/* Launch flags: which not-yet-ready features each viewer sees.
  *
  * For the launch, students get a focused product: their classes, recordings,
  * tasks and live sessions. The Majlis, Members and the sponsor area show a
- * "Coming soon" state instead, as do Messages. Staff and teachers always get
- * the real thing.
+ * "Coming soon" state instead, as do Messages.
+ *
+ * Who gets a feature before it launches is decided here, per feature, and the
+ * same rule applies to every role (see PRELAUNCH_AUDIENCE):
+ *   - "staff": The Majlis and Members are not launched yet, so only the team
+ *     (Super Admin, Manager, Community Lead), who set up and moderate them,
+ *     get the real thing. Teachers see Coming soon, like students.
+ *   - "team": Messages and the sponsor area are already in use by teachers
+ *     and staff (Messages is the teachers' inbox), so only students and
+ *     sponsors see Coming soon.
  *
  * This is presentation only. It hides doors in the nav and puts a Coming-soon
  * page in front of these routes; it changes no permission, API route or server
@@ -48,10 +56,23 @@ export function isLearnerOnly(views: readonly AppView[]) {
   return views.every((view) => view === "student" || view === "sponsor");
 }
 
+/** Holds a team view (Super Admin, Manager or Community Lead). */
+export function isStaffViewer(views: readonly AppView[]) {
+  return views.some((view) => STAFF_VIEWS.includes(view));
+}
+
+/** Who gets each feature before it is opened with NEXT_PUBLIC_TGA_OPEN_FEATURES. */
+export const PRELAUNCH_AUDIENCE: Record<GatedFeature, "staff" | "team"> = {
+  majlis: "staff",
+  members: "staff",
+  messages: "team",
+  sponsor: "team",
+};
+
 /** Whether this viewer gets the real feature (true) or the Coming-soon state (false). */
 export function featureOpen(feature: GatedFeature, views: readonly AppView[]) {
   if (OPEN.has("all") || OPEN.has(feature)) return true;
-  return !isLearnerOnly(views);
+  return PRELAUNCH_AUDIENCE[feature] === "staff" ? isStaffViewer(views) : !isLearnerOnly(views);
 }
 
 const GATE_BY_NAV_ID: Partial<Record<string, GatedFeature>> = { majlis: "majlis", members: "members", sponsor: "sponsor", messages: "messages" };

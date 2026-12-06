@@ -44,7 +44,21 @@ export function Avatar({ name, className }: { name: string; className?: string }
  * The signed-in person: profile, account, theme and sign out. Sign out posts
  * to the existing /api/logout (the same call the old account menu made).
  */
-export function AccountMenu({ name, email, compact = false, profile = true }: { name: string; email: string; compact?: boolean; /** The Majlis profile link (off while the Majlis is Coming soon for this viewer). */ profile?: boolean }) {
+export function AccountMenu({
+  name,
+  email,
+  compact = false,
+  profile = true,
+  accountHref = "/dashboard",
+}: {
+  name: string;
+  email: string;
+  compact?: boolean;
+  /** The Majlis profile link (off while the Majlis is Coming soon for this viewer). */
+  profile?: boolean;
+  /** Where "My account" goes: /dashboard (registration and payments), or a teacher's account page. */
+  accountHref?: string;
+}) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [leaving, setLeaving] = React.useState(false);
@@ -82,7 +96,7 @@ export function AccountMenu({ name, email, compact = false, profile = true }: { 
           {email && <span className="truncate font-normal text-muted-foreground">{email}</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {profile && (
+        {profile && accountHref === "/dashboard" && (
           <DropdownMenuItem asChild>
             <Link href="/account/profile">
               <UserRoundIcon className="size-4 text-muted-foreground" aria-hidden="true" /> Majlis profile
@@ -90,9 +104,15 @@ export function AccountMenu({ name, email, compact = false, profile = true }: { 
           </DropdownMenuItem>
         )}
         <DropdownMenuItem asChild>
-          <Link href="/dashboard">
-            <WalletCardsIcon className="size-4 text-muted-foreground" aria-hidden="true" /> Account and payments
-          </Link>
+          {accountHref === "/dashboard" ? (
+            <Link href="/dashboard">
+              <WalletCardsIcon className="size-4 text-muted-foreground" aria-hidden="true" /> Account and payments
+            </Link>
+          ) : (
+            <Link href={accountHref}>
+              <UserRoundIcon className="size-4 text-muted-foreground" aria-hidden="true" /> My account
+            </Link>
+          )}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Appearance</DropdownMenuLabel>

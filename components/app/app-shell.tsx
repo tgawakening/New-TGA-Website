@@ -6,8 +6,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { CommandIcon } from "lucide-react";
 import { MushirLanternIcon } from "@/components/mushir/lantern-icon";
-import { navFor, todayHref, VIEW_LABELS, type AppView, type NavItem } from "@/lib/app/nav";
-import { applyLaunchGates, featureOpen } from "@/lib/app/launch-flags";
+import { navFor, TEACHER_ACCOUNT_HREF, todayHref, VIEW_LABELS, type AppView, type NavItem } from "@/lib/app/nav";
+import { applyLaunchGates, featureOpen, isStaffViewer } from "@/lib/app/launch-flags";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 import { NavIcon } from "./nav-icon";
@@ -94,7 +94,11 @@ export function AppShell({
   const nav = baseNav.map((item) => (counts[item.id] ? { ...item, badge: counts[item.id] } : item));
   const staff = viewer.views.some((item) => item !== "student" && item !== "sponsor");
   const majlisOpen = featureOpen("majlis", viewer.views);
-  const canSwitch = staff && viewer.views.length > 1;
+  // The "Viewing as" switcher is for the team (Super Admin, Manager, Community
+  // Lead), who preview other views. A teacher views as teacher only.
+  const canSwitch = isStaffViewer(viewer.views) && viewer.views.length > 1;
+  // A teacher's account lives on the account page; everyone else's on /dashboard.
+  const accountHref = view === "teacher" || (viewer.views.includes("teacher") && !viewer.views.includes("student")) ? TEACHER_ACCOUNT_HREF : "/dashboard";
   // Mushir: every signed-in viewer. On full-height chat pages the floating
   // button would cover the composer, so it opens from a Help button instead.
   const showMushir = mushir !== false && (mushir !== undefined || !base.startsWith("/preview"));
@@ -148,7 +152,7 @@ export function AppShell({
                 <MushirLanternIcon className="size-4" /> Ask Mushir
               </button>
             )}
-            <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} />
+            <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} accountHref={accountHref} />
           </div>
         </aside>
 
@@ -179,7 +183,7 @@ export function AppShell({
                 <span className="sr-only">Ask Mushir, the help guide</span>
               </button>
             )}
-            <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} compact />
+            <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} accountHref={accountHref} compact />
           </div>
         </header>
 

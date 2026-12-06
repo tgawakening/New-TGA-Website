@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { ArrowRightIcon } from "lucide-react";
 import { GATED_FEATURES, type GatedFeature } from "@/lib/app/launch-flags";
+import type { AppView } from "@/lib/app/nav";
 import { Button } from "@/components/ui/button";
 import { VineOrnament } from "./brand-mark";
 
 /** The Coming-soon state for a feature that is not open to students yet
  * (lib/app/launch-flags). One calm panel: what it will be, and the way back
  * to the classes that are ready now. */
-export function ComingSoon({ feature }: { feature: GatedFeature }) {
+export function ComingSoon({ feature, view }: { feature: GatedFeature; /** The view the page is shown in: a teacher is sent to their own classes. */ view?: AppView }) {
   const { title, summary } = GATED_FEATURES[feature];
+  const teacher = view === "teacher";
   return (
     <section aria-labelledby="coming-soon-title" className="relative isolate mx-auto mt-4 flex max-w-2xl flex-col items-center overflow-hidden rounded-[20px] bg-hero px-6 py-14 text-center text-hero-foreground ring-1 ring-hero-rule sm:px-12 sm:py-20">
       <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-gold-line" />
@@ -30,7 +32,7 @@ export function ComingSoon({ feature }: { feature: GatedFeature }) {
         ) : (
           <>
             <Button asChild size="lg">
-              <Link href="/classes">
+              <Link href={teacher ? "/seerah/classroom/teaching" : "/classes"}>
                 Go to your classes <ArrowRightIcon aria-hidden="true" />
               </Link>
             </Button>

@@ -5,8 +5,9 @@ import { applyLaunchGates, featureOpen, isLearnerOnly } from "../lib/app/launch-
 
 /* The launch gate is presentation only: with NEXT_PUBLIC_TGA_OPEN_FEATURES
  * unset, students and sponsors see Coming soon for The Majlis, Members,
- * Messages and the sponsor area; anyone holding a staff or teacher view gets
- * the feature. */
+ * Messages and the sponsor area. The Majlis and Members are not launched yet,
+ * so teachers see Coming soon for them too; only the team (Super Admin,
+ * Manager, Community Lead) gets them. Teachers keep Messages and Sponsorship. */
 
 test("learners (students and sponsors) are gated by default", () => {
   delete process.env.NEXT_PUBLIC_TGA_OPEN_FEATURES;
@@ -18,13 +19,22 @@ test("learners (students and sponsors) are gated by default", () => {
   }
 });
 
-test("staff and teachers keep every feature, even when viewing as a student", () => {
-  for (const views of [["teacher"], ["super_admin", "student"], ["manager"], ["community_lead", "student", "sponsor"]] as const) {
+test("the team keeps every feature, even when viewing as a student", () => {
+  for (const views of [["super_admin", "student"], ["manager"], ["community_lead", "student", "sponsor"], ["manager", "teacher"]] as const) {
     assert.equal(isLearnerOnly(views), false);
     assert.equal(featureOpen("majlis", views), true);
     assert.equal(featureOpen("members", views), true);
     assert.equal(featureOpen("sponsor", views), true);
     assert.equal(featureOpen("messages", views), true);
+  }
+});
+
+test("a teacher sees The Majlis and Members as Coming soon, like students, but keeps Messages", () => {
+  for (const views of [["teacher"], ["teacher", "sponsor"]] as const) {
+    assert.equal(featureOpen("majlis", views), false);
+    assert.equal(featureOpen("members", views), false);
+    assert.equal(featureOpen("messages", views), true);
+    assert.equal(featureOpen("sponsor", views), true);
   }
 });
 
@@ -46,7 +56,10 @@ test("a staff member's nav is unchanged", () => {
   assert.deepEqual(applyLaunchGates(nav, ["super_admin", "student"]), nav);
 });
 
-test("a teacher's Messages stays open", () => {
+test("a teacher's nav: Messages stays open, The Majlis and Members are Coming soon", () => {
   const nav = applyLaunchGates(navFor("teacher", "teacher"), ["teacher"]);
   assert.equal(nav.find((item) => item.id === "messages")?.soon, undefined);
+  assert.deepEqual(nav.filter((item) => item.soon).map((item) => item.id), ["majlis", "members"]);
+  assert.equal(nav.find((item) => item.id === "majlis")?.primary, false);
+  assert.equal(nav.find((item) => item.id === "account")?.href, "/account/profile");
 });
