@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { EyeIcon, MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
-import { VIEW_LABELS, type AppView, type NavItem } from "@/lib/app/nav";
+import { viewLabel, type AppView, type NavItem, type ViewLabels } from "@/lib/app/nav";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { NavIcon } from "./nav-icon";
@@ -16,7 +16,7 @@ export const openCommandMenu = () => window.dispatchEvent(new Event(OPEN_EVENT))
 /** Staff quick navigation: Ctrl/⌘ K anywhere in the app shell. Lists only the
  * destinations already in this viewer's nav, so it never reveals a page the
  * sidebar would not. */
-export function CommandMenu({ nav, views }: { nav: NavItem[]; views: AppView[] }) {
+export function CommandMenu({ nav, views, labels }: { nav: NavItem[]; views: AppView[]; labels?: ViewLabels }) {
   const [open, setOpen] = React.useState(false);
   const router = useRouter();
   const { setTheme } = useTheme();
@@ -64,9 +64,9 @@ export function CommandMenu({ nav, views }: { nav: NavItem[]; views: AppView[] }
             {views.length > 1 && active && (
               <CommandGroup heading="Show Today as">
                 {views.map((view) => (
-                  <CommandItem key={view} value={`View as ${VIEW_LABELS[view]}`} onSelect={() => run(() => active.switchView(view))}>
+                  <CommandItem key={view} value={`View as ${viewLabel(view, labels)}`} onSelect={() => run(() => active.switchView(view))}>
                     <EyeIcon />
-                    {VIEW_LABELS[view]}
+                    {viewLabel(view, labels)}
                     {view === active.view && <span className="ml-auto text-sm text-muted-foreground">Current</span>}
                   </CommandItem>
                 ))}

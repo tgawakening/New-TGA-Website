@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { requireAdminToken } from "@/lib/auth/admin";
+import { requireFullAdmin } from "@/lib/auth/admin-actor";
 import { listManualPaymentsForAdmin } from "@/services/payment.service";
 
 export async function GET(request: Request) {
-  const unauthorized = requireAdminToken(request);
-  if (unauthorized) return unauthorized;
+  const denied = await requireFullAdmin(request);
+  if (denied instanceof Response) return denied;
 
   try {
     const rows = await listManualPaymentsForAdmin();

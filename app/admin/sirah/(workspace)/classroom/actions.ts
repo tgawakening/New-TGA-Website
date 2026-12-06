@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import {
   parseAnnouncementForm,
   parseLessonForm,
@@ -36,6 +37,7 @@ async function requireClassroomEditor() {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
   if (!(access.role === "SUPER_ADMIN" || access.role === "MANAGER")) redirect("/admin/sirah");
+  return access.actor;
 }
 
 function fields(form: FormData, names: string[]) {
@@ -67,20 +69,22 @@ function fail(error: string, anchor = ""): never {
 const LESSON_FIELDS = ["title", "summary", "weekNumber", "scheduledLocal", "timeZone", "zoomJoinUrl", "zoomMeetingId"];
 
 export async function createLesson(form: FormData) {
-  await requireClassroomEditor();
+  const staff = await requireClassroomEditor();
   const parsed = parseLessonForm(fields(form, LESSON_FIELDS));
   if (!parsed.ok) fail(parsed.error, "new-session");
   const lesson = await prisma.sirahLesson.create({ data: parsed.data });
+  await recordAdminAction(staff, { action: "LESSON_CREATED", targetType: "sirah_lesson", targetId: lesson.id });
   done("Session created.", `session-${lesson.id}`);
 }
 
 export async function updateLesson(form: FormData) {
-  await requireClassroomEditor();
+  const staff = await requireClassroomEditor();
   const id = String(form.get("id") || "");
   const parsed = parseLessonForm(fields(form, LESSON_FIELDS));
   if (!parsed.ok) fail(parsed.error, `session-${id}`);
   const result = await prisma.sirahLesson.updateMany({ where: { id }, data: parsed.data });
   if (!result.count) fail("That session no longer exists.");
+  await recordAdminAction(staff, { action: "LESSON_UPDATED", targetType: "sirah_lesson", targetId: id });
   done("Session saved.", `session-${id}`);
 }
 
@@ -108,7 +112,7 @@ export async function requestMaterialUpload(input: {
 const MATERIAL_FIELDS = ["lessonId", "title", "kind", "order"];
 
 export async function addMaterial(form: FormData) {
-  await requireClassroomEditor();
+  const staff = await requireClassroomEditor();
   const anchor = form.get("lessonId") ? `session-${form.get("lessonId")}` : "course-materials";
   const upload = form.get("storage") === "UPLOAD";
   const parsed = upload
@@ -120,7 +124,8 @@ export async function addMaterial(form: FormData) {
     if (!exists) fail("That session no longer exists.");
   }
   if (!("objectKey" in parsed.data)) {
-    await prisma.sirahMaterial.create({ data: parsed.data });
+    const material = await prisma.sirahMaterial.create({ data: parsed.data });
+    await recordAdminAction(staff, { action: "MATERIAL_ADDED", targetType: "sirah_material", targetId: material.id, details: { title: parsed.data.title } });
     done("Material added.", anchor);
   }
 
@@ -151,11 +156,12 @@ export async function addMaterial(form: FormData) {
       originalFilename,
     },
   });
+  await recordAdminAction(staff, { action: "MATERIAL_UPLOADED", targetType: "sirah_material", targetId: id, details: { title: rest.title, filename: originalFilename } });
   done("File uploaded and added.", anchor);
 }
 
 export async function removeMaterial(form: FormData) {
-  await requireClassroomEditor();
+  const staff = await requireClassroomEditor();
   const id = String(form.get("id") || "");
   const anchor = String(form.get("anchor") || "");
   const material = await prisma.sirahMaterial.findUnique({ where: { id }, select: { objectKey: true } });
@@ -163,15 +169,17 @@ export async function removeMaterial(form: FormData) {
   // The row is gone, so no student can reach the file any more; the stored
   // object is removed too, best effort.
   if (material?.objectKey && spacesConfigured()) await deleteObject(material.objectKey).catch(() => {});
+  await recordAdminAction(staff, { action: "MATERIAL_REMOVED", targetType: "sirah_material", targetId: id });
   done("Material removed.", anchor);
 }
 
 export async function postAnnouncement(form: FormData) {
-  await requireClassroomEditor();
+  const staff = await requireClassroomEditor();
   const parsed = parseAnnouncementForm(fields(form, ["title", "body", "pinned"]));
   if (!parsed.ok) fail(parsed.error, "announcements");
   const emailStudents = form.get("quiet") !== "on";
   const post = await prisma.sirahAnnouncement.create({ data: { ...parsed.data, emailStudents } });
+  await recordAdminAction(staff, { action: "CLASSROOM_ANNOUNCEMENT_POSTED", targetType: "sirah_announcement", targetId: post.id, details: { emailStudents } });
   if (!emailStudents) done("Announcement posted quietly. No email was sent.", "announcements");
   // Queue one email per enrolled student (unique per post and student), then
   // start sending after the response; the sweep sends whatever is left.
@@ -182,15 +190,17 @@ export async function postAnnouncement(form: FormData) {
 }
 
 export async function setAnnouncementPinned(form: FormData) {
-  await requireClassroomEditor();
+  const staff = await requireClassroomEditor();
   const id = String(form.get("id") || "");
   await prisma.sirahAnnouncement.updateMany({ where: { id }, data: { pinned: form.get("pinned") === "true" } });
+  await recordAdminAction(staff, { action: "CLASSROOM_ANNOUNCEMENT_PINNED", targetType: "sirah_announcement", targetId: id, details: { pinned: form.get("pinned") === "true" } });
   done("Announcement updated.", "announcements");
 }
 
 export async function removeAnnouncement(form: FormData) {
-  await requireClassroomEditor();
+  const staff = await requireClassroomEditor();
   const id = String(form.get("id") || "");
   await prisma.sirahAnnouncement.deleteMany({ where: { id } });
+  await recordAdminAction(staff, { action: "CLASSROOM_ANNOUNCEMENT_REMOVED", targetType: "sirah_announcement", targetId: id });
   done("Announcement removed.", "announcements");
 }

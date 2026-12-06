@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import AdminDashboard from "@/components/admin/admin-dashboard";
 import AdminLogin from "@/components/admin/admin-login";
-import { getCurrentAdmin } from "@/lib/auth/admin-session";
+import { resolveAdminActor } from "@/lib/auth/admin-actor";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import {
   getAdminDashboardSnapshot,
@@ -17,7 +17,8 @@ export default async function AdminPage({
 }: {
   searchParams: Promise<{ workspace?: string; tab?: string }>;
 }) {
-  const admin = await getCurrentAdmin();
+  // The env Super Admin or a delegated Admin (ADMIN_FULL grant).
+  const admin = await resolveAdminActor();
 
   if (!admin) {
     if (await getSirahWorkspaceAccess()) redirect("/admin/sirah");
@@ -49,7 +50,7 @@ export default async function AdminPage({
         <div className="ga-admin-container">
           <AdminDashboard
             data={data}
-            adminEmail={admin.email}
+            adminEmail={admin.email ?? "Super Admin"}
             initialNotifications={notifications}
             initialTab={params.tab === "scholarships" ? "scholarships" : "home"}
           />

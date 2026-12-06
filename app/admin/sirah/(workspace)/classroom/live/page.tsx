@@ -330,6 +330,7 @@ function SessionLedger({
   viewerEmail,
   canCohost,
   canDelete,
+  canCancel,
   editable,
   zone,
   bunny = { ready: false, uploadReady: false },
@@ -349,7 +350,10 @@ function SessionLedger({
   /** Super Admin, Managers and teachers: "Start the class" (as the session's
    * configured host) before it starts, "Join as co-host" once it has. */
   canCohost: boolean;
+  /** Permanently delete a session: env Super Admin only. */
   canDelete: boolean;
+  /** Cancel a session (status change; the Zoom meeting is removed): full admins. */
+  canCancel: boolean;
   editable: boolean;
 }) {
   return (
@@ -532,7 +536,7 @@ function SessionLedger({
                         </button>
                       </div>
                     </form>
-                    {canDelete && <div className={styles.formFoot}>
+                    {canCancel && <div className={styles.formFoot}>
                       <CancelSessionButton
                         action={cancelLiveSession}
                         sessionId={session.id}
@@ -617,7 +621,10 @@ export default async function LiveSessionsAdminPage({
   // Super Admin, Managers and teachers (maySupportLiveClass in the start
   // route) start a class as its configured host before it starts, and join
   // as co-host once it has, so the single host seat is never bounced.
-  const canDelete = access.role === "SUPER_ADMIN";
+  // Hard deletes (sessions, recordings) stay with the env Super Admin; an
+  // Admin can create, edit, reschedule, cancel and hide, but not delete.
+  const canDelete = access.superAdmin;
+  const canCancel = access.role === "SUPER_ADMIN";
   const viewer = await getSessionIdentity();
   const viewerEmail = viewer?.email ?? null;
   const canCohost = access.role === "SUPER_ADMIN" || access.role === "MANAGER" || (await hostsForIdentity(viewer)).length > 0;
@@ -716,6 +723,7 @@ export default async function LiveSessionsAdminPage({
                 viewerEmail={viewerEmail}
                 canCohost={canCohost}
                 canDelete={canDelete}
+                canCancel={canCancel}
                 editable
               />
             )}
@@ -745,6 +753,7 @@ export default async function LiveSessionsAdminPage({
                 viewerEmail={null}
                 canCohost={false}
                 canDelete={canDelete}
+                canCancel={canCancel}
                 editable={false}
               />
             )}
@@ -779,7 +788,7 @@ export default async function LiveSessionsAdminPage({
                 <label className={styles.check}><input className={styles.checkbox} type="checkbox" name="publish" defaultChecked={item.visibility === "PUBLISHED"} /> Publish to enrolled students</label>
                 <button className={styles.secondarySmall} type="submit">Save changes</button>
               </form>
-              {access.role === "SUPER_ADMIN" && <form action={deleteStandaloneRecordingAction} className={styles.inlineForm}>
+              {access.superAdmin && <form action={deleteStandaloneRecordingAction} className={styles.inlineForm}>
                 <input type="hidden" name="id" value={item.id} />
                 <input type="hidden" name="cohortId" value={cohortId ?? ""} />
                 <button className={styles.ghostDanger} type="submit">Delete recording</button>

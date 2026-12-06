@@ -1,6 +1,7 @@
 import { taskAdminRole } from "@/lib/lms/task-admin-access";
 import { prisma } from "@/lib/prisma";
-import { checkSirahOrigin, privateJson, sirahExclusionActor, sirahReadAccess, sirahResponseError } from "@/lib/sirah/http";
+import { checkSirahOrigin, privateJson, sirahExclusionStaff, sirahReadAccess, sirahResponseError } from "@/lib/sirah/http";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { verifyDirectUpload, readDirectUpload, presignPrivateAttachment } from "@/lib/sirah/direct-upload";
 import { DOCUMENT_URL_SECONDS } from "@/lib/sirah/spaces";
 import { SirahError } from "@/services/sirah-registration.service";
@@ -21,7 +22,8 @@ export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
     if (!await taskAdminRole()) throw new SirahError("Admin access is required.", 403);
-    const actor = await sirahExclusionActor(request);
+    const staff = await sirahExclusionStaff(request);
+    const actor = staff.label;
     const form = await request.formData();
     const id = form.get("id"), token = form.get("uploadToken");
     if (typeof id !== "string" || typeof token !== "string") throw new SirahError("Choose an uploaded PDF.");
@@ -32,6 +34,7 @@ export async function POST(request: Request) {
     const bytes = await readDirectUpload(uploaded.key);
     if (Buffer.from(bytes.subarray(0, 5)).toString() !== "%PDF-") throw new SirahError("Choose a valid PDF.");
     await prisma.sirahAgreement.create({ data: { orderId: id, filename: uploaded.filename, mime: "application/pdf", data: Buffer.alloc(0), storageKey: uploaded.key } });
+    await recordAdminAction(staff, { action: "AGREEMENT_ATTACHED", targetType: "sirah_order", targetId: id, details: { filename: uploaded.filename } });
     return privateJson({ ok: true });
   } catch (error) { return sirahResponseError(error); }
 }

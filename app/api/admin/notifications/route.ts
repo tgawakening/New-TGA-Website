@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { requireAdminAccess } from "@/lib/auth/admin";
+import { requireFullAdmin } from "@/lib/auth/admin-actor";
 import { getAdminNotifications } from "@/services/admin.service";
 import { superAdminUnreadMessages } from "@/lib/messaging/admin-unread";
 
 export async function GET(request: Request) {
-  const unauthorized = requireAdminAccess(request);
-  if (unauthorized) return unauthorized;
+  const denied = await requireFullAdmin(request);
+  if (denied instanceof Response) return denied;
 
   try {
     const [notifications, messageUnread] = await Promise.all([getAdminNotifications(), superAdminUnreadMessages()]);

@@ -1,10 +1,10 @@
-import { requireAdminAccess } from "@/lib/auth/admin";
+import { requireFullAdmin } from "@/lib/auth/admin-actor";
 import { prisma } from "@/lib/prisma";
 import { presignPrivateAttachment } from "@/lib/sirah/direct-upload";
 
 export async function GET(request: Request) {
-  const denied = requireAdminAccess(request);
-  if (denied) return denied;
+  const denied = await requireFullAdmin(request);
+  if (denied instanceof Response) return denied;
   const registrationId = new URL(request.url).searchParams.get("id") || "";
   const payment = await prisma.payment.findUnique({ where: { registrationId }, select: { manualSubmission: { select: { screenshotUrl: true } } } });
   const key = payment?.manualSubmission?.screenshotUrl;

@@ -7,7 +7,7 @@ import { ComingSoon } from "@/components/app/coming-soon";
 import { featureOpen, isLearnerOnly } from "@/lib/app/launch-flags";
 import { AccountNameForm } from "@/components/app/account-name-form";
 import { Card } from "@/components/ui/card";
-import { ACCOUNT_NAME_MAX, VIEW_LABELS, type AppView } from "@/lib/app/nav";
+import { ACCOUNT_NAME_MAX, viewLabel, type AppView, type ViewLabels } from "@/lib/app/nav";
 import { MajlisClosed } from "@/components/majlis/majlis-closed";
 import { ProfileForm } from "@/components/majlis/profile-form";
 import { majlisActor } from "@/lib/majlis/access";
@@ -28,7 +28,7 @@ export default async function ProfilePage() {
   if (!shell) redirect("/login?next=/account/profile");
   const team = !isLearnerOnly(shell.viewer.views);
   const majlisOpen = featureOpen("majlis", shell.viewer.views);
-  const account = team ? <TeamAccount name={shell.viewer.name} email={shell.viewer.email} views={shell.viewer.views} editable={Boolean(shell.userId)} /> : null;
+  const account = team ? <TeamAccount name={shell.viewer.name} email={shell.viewer.email} views={shell.viewer.views} editable={Boolean(shell.userId)} labels={shell.viewer.viewLabels} /> : null;
   // Launch gate (lib/app/launch-flags): Coming soon for students; teachers and the team still get their account.
   if (!majlisOpen) {
     return (
@@ -62,10 +62,10 @@ export default async function ProfilePage() {
 }
 
 /** Roles shown on the account page: the views the server granted, minus the learner ones. */
-const roleLabels = (views: AppView[]) => views.filter((view) => view !== "student" && view !== "sponsor").map((view) => VIEW_LABELS[view]);
+const roleLabels = (views: AppView[], labels?: ViewLabels) => views.filter((view) => view !== "student" && view !== "sponsor").map((view) => viewLabel(view, labels));
 
-function TeamAccount({ name, email, views, editable }: { name: string; email: string; views: AppView[]; editable: boolean }) {
-  const roles = roleLabels(views);
+function TeamAccount({ name, email, views, editable, labels }: { name: string; email: string; views: AppView[]; editable: boolean; labels?: ViewLabels }) {
+  const roles = roleLabels(views, labels);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
       <div>

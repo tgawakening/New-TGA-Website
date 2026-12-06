@@ -65,8 +65,18 @@ mock.module(file("../lib/auth/admin-session.ts"), { namedExports: { getCurrentAd
 mock.module(file("../lib/auth/sirah-workspace.ts"), {
   namedExports: {
     getSirahWorkspaceAccess: async () =>
-      access && { ...access, readOnly: access.role !== "SUPER_ADMIN", canManageEnrolments: access.role !== "COMMUNITY_LEAD" },
+      access && {
+        ...access,
+        readOnly: access.role !== "SUPER_ADMIN",
+        canManageEnrolments: access.role !== "COMMUNITY_LEAD",
+        superAdmin: access.role === "SUPER_ADMIN",
+        // The acting staff member, as the real helper returns it.
+        actor: access.role === "SUPER_ADMIN"
+          ? { role: "SUPER_ADMIN", id: "env:super-admin", email: "admin@example.test", userId: null, label: "admin:admin@example.test" }
+          : { role: access.role, id: identity?.id ?? "staff", email: identity?.email ?? null, userId: identity?.id ?? null, label: `staff:${identity?.email ?? ""}` },
+      },
     SIRAH_ROLE_LABELS: { SUPER_ADMIN: "Super Admin", MANAGER: "Manager", COMMUNITY_LEAD: "Community Lead" },
+    STAFF_ACTOR_LABELS: { SUPER_ADMIN: "Super Admin", ADMIN: "Admin", MANAGER: "Manager", COMMUNITY_LEAD: "Community Lead" },
   },
 });
 

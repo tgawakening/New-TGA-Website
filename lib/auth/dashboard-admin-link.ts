@@ -10,7 +10,10 @@
 export function canSeeDashboardAdminLink(
   user: { email: string; role: string },
   adminSessionEmail: string | null | undefined,
+  /** The signed-in account holds the delegated Admin role (ADMIN_FULL grant). */
+  delegatedAdmin = false,
 ) {
+  if (delegatedAdmin) return true;
   if (user.role === "SIRAH_VIEWER" || user.role === "SIRAH_REVIEWER") return true;
   return (
     !!adminSessionEmail &&

@@ -25,9 +25,11 @@ export async function teacherEarningsAccess(identity: { email: string } | null) 
   const partnerHosts = async (where: Prisma.ZoomHostWhereInput) => (await teacherRevenueSchemaAvailable())
     ? prisma.zoomHost.findMany({ where, select: { id: true, email: true, revenueSharePercent: true }, orderBy: { email: "asc" } })
     : prisma.zoomHost.findMany({ where, select: { id: true, email: true }, orderBy: { email: "asc" } });
-  if ((await getSirahWorkspaceAccess())?.role === "SUPER_ADMIN") {
+  const workspace = await getSirahWorkspaceAccess();
+  if (workspace?.role === "SUPER_ADMIN") {
     const hosts = await partnerHosts({ active: true, revenuePartner: true });
-    return { allowed: true as const, viewer: "SUPER_ADMIN" as const, hosts: hosts.map(toHost) };
+    // viewerLabel: "Admin" for a delegated Admin, never "Super Admin".
+    return { allowed: true as const, viewer: "SUPER_ADMIN" as const, viewerLabel: workspace.actor?.role === "ADMIN" ? "Admin" : "Super Admin", hosts: hosts.map(toHost) };
   }
   const own = await hostsForIdentity(identity);
   if (!own.length) return { allowed: false as const, viewer: null, hosts: [] };

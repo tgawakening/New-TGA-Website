@@ -9,7 +9,7 @@ export async function appShellFor(prefer: AppView[]) {
   if (!viewer) return null;
   const view = prefer.find((v) => viewer.views.includes(v)) ?? null;
   if (!view) return null;
-  return { viewer: { name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings }, view, userId: viewer.userId };
+  return { viewer: { name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings, viewLabels: viewer.viewLabels }, view, userId: viewer.userId };
 }
 
 export const MEMBER_VIEWS: AppView[] = ["super_admin", "manager", "community_lead", "teacher", "student"];

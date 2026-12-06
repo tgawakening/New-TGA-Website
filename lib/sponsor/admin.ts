@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getSessionIdentity } from "@/lib/auth/session";
+import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { taskAdminRole } from "@/lib/lms/task-admin-access";
 import { listEnrolledStudents } from "@/services/sirah-classroom-email.service";
 import { audit } from "@/lib/majlis/access";
@@ -16,8 +17,10 @@ export class SponsorAdminError extends Error {}
 export async function sponsorAdmin() {
   const role = await taskAdminRole();
   if (!role) return null;
-  const identity = await getSessionIdentity();
-  return { role, actorId: identity?.id ?? "super-admin", label: identity?.fullName ?? "Super Admin" };
+  const [identity, access] = await Promise.all([getSessionIdentity(), getSirahWorkspaceAccess()]);
+  // The role that actually acts (Super Admin, Admin or Manager), for the audit log.
+  const actor = access?.actor ?? null;
+  return { role, actorId: identity?.id ?? "super-admin", label: identity?.fullName ?? "Super Admin", actorRole: actor?.role ?? null, auditId: actor?.id ?? identity?.id ?? null, email: actor?.email ?? identity?.email ?? null };
 }
 type Admin = NonNullable<Awaited<ReturnType<typeof sponsorAdmin>>>;
 
@@ -87,7 +90,7 @@ export async function grantSponsor(admin: Admin | null, email: string) {
   const existing = await prisma.roleGrant.findFirst({ where: { userId: user.id, role: SPONSOR_ROLE, revokedAt: null }, select: { id: true } });
   if (existing) return user.id;
   await prisma.roleGrant.create({ data: { userId: user.id, role: SPONSOR_ROLE, grantedBy: admin.actorId } });
-  await audit({ principalId: null, label: admin.label }, "SPONSOR_ROLE_GRANTED", "user", user.id);
+  await audit({ principalId: admin.auditId, label: admin.label, email: admin.email, role: admin.actorRole }, "SPONSOR_ROLE_GRANTED", "user", user.id);
   return user.id;
 }
 
@@ -99,7 +102,7 @@ export async function revokeSponsor(admin: Admin | null, userId: string, now = n
     prisma.roleGrant.updateMany({ where: { userId, role: SPONSOR_ROLE, revokedAt: null }, data: { revokedAt: now, revokedBy: admin.actorId } }),
     prisma.sponsorLink.updateMany({ where: { sponsorUserId: userId, status: "ACTIVE" }, data: { status: "ENDED", endedAt: now, endedBy: admin.actorId } }),
   ]);
-  await audit({ principalId: null, label: admin.label }, "SPONSOR_ROLE_REVOKED", "user", userId);
+  await audit({ principalId: admin.auditId, label: admin.label, email: admin.email, role: admin.actorRole }, "SPONSOR_ROLE_REVOKED", "user", userId);
 }
 
 /** Link a sponsor to one or more enrolled students. Existing active links are kept. */
@@ -119,7 +122,7 @@ export async function linkStudents(admin: Admin | null, sponsorUserId: string, s
   const cleanNote = note.trim().slice(0, 500) || null;
   for (const studentUserId of fresh) {
     const link = await prisma.sponsorLink.create({ data: { sponsorUserId, studentUserId, status: "ACTIVE", note: cleanNote, createdBy: admin.actorId } });
-    await audit({ principalId: null, label: admin.label }, "SPONSOR_LINK_CREATED", "sponsor_link", link.id, { sponsorUserId, studentUserId });
+    await audit({ principalId: admin.auditId, label: admin.label, email: admin.email, role: admin.actorRole }, "SPONSOR_LINK_CREATED", "sponsor_link", link.id, { sponsorUserId, studentUserId });
   }
   return fresh.length;
 }
@@ -128,5 +131,5 @@ export async function endLink(admin: Admin | null, linkId: string, now = new Dat
   if (!admin) throw new SponsorAdminError("Not available.");
   if (!ID.test(linkId)) throw new SponsorAdminError("That link could not be found.");
   const ended = await prisma.sponsorLink.updateMany({ where: { id: linkId, status: "ACTIVE" }, data: { status: "ENDED", endedAt: now, endedBy: admin.actorId } });
-  if (ended.count) await audit({ principalId: null, label: admin.label }, "SPONSOR_LINK_ENDED", "sponsor_link", linkId);
+  if (ended.count) await audit({ principalId: admin.auditId, label: admin.label, email: admin.email, role: admin.actorRole }, "SPONSOR_LINK_ENDED", "sponsor_link", linkId);
 }

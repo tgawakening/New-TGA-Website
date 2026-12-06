@@ -34,10 +34,11 @@ test("workspace navigation follows role access", async () => {
   const { SirahAdminShell } = await import("../components/sirah/admin-shell");
   for (const current of ["SUPER_ADMIN", "MANAGER", "COMMUNITY_LEAD"] as const) {
     const canManage = current !== "COMMUNITY_LEAD";
-    const html = renderToStaticMarkup(<SirahAdminShell access={{ role: current, roleLabel: current, canCreateDiscountCodes: canManage, canManageEnrolments: canManage, canManageAccess: current === "SUPER_ADMIN" }} signedInAs="test">content</SirahAdminShell>);
+    const html = renderToStaticMarkup(<SirahAdminShell access={{ role: current, roleLabel: current, canCreateDiscountCodes: canManage, canManageEnrolments: canManage, canManageAccess: current === "SUPER_ADMIN", canViewActivity: current === "SUPER_ADMIN" }} signedInAs="test">content</SirahAdminShell>);
     assert.equal(html.includes(">Students<"), canManage);
     assert.equal(html.includes("Payments and reviews"), canManage);
     assert.equal(html.includes("Main dashboard"), current === "SUPER_ADMIN");
+    assert.equal(html.includes("Activity log"), current === "SUPER_ADMIN");
     assert.ok(html.includes("Live sessions"));
     assert.ok(html.includes("Resources and notices"));
   }

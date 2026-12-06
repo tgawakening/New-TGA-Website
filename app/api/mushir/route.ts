@@ -85,7 +85,7 @@ export async function POST(request: Request) {
   const ask = (onText?: (text: string) => void) =>
     askMushir(
       { question, topicId, history },
-      { principalKey: key, views: viewer.views },
+      { principalKey: key, views: viewer.views, labels: viewer.viewLabels },
       {
         docs: KNOWLEDGE,
         llm: { enabled: config.llm, model: config.model, perUserDaily: config.perUserDaily, globalDaily: config.globalDaily, maxOutputTokens: config.maxOutputTokens, temperature: config.temperature },

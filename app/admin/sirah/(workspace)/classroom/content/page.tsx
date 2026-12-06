@@ -247,7 +247,7 @@ export default async function LmsContentAdminPage({
                 Newest first. Students open files through a short-lived signed link after their enrolment is checked; the storage bucket stays private.
               </p>
             </div>
-            {canEditExisting && <ResourceRows resources={data.resources} cohortId={cohortId} canDeleteRecording={access.role === "SUPER_ADMIN"} />}
+            {canEditExisting && <ResourceRows resources={data.resources} cohortId={cohortId} canDeleteRecording={access.superAdmin} />}
 
             <form action={addResource} className={styles.inlineForm} id="new-resource">
               <input type="hidden" name="cohortId" value={cohortId} />

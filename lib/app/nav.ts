@@ -20,6 +20,12 @@ export const VIEW_LABELS: Record<AppView, string> = {
   community_lead: "Community Lead",
 };
 
+/** Per-viewer label overrides. A delegated Admin holds the super_admin view
+ * but must never be shown as "Super Admin": their viewer carries
+ * { super_admin: "Admin" }. */
+export type ViewLabels = Partial<Record<AppView, string>>;
+export const viewLabel = (view: AppView, labels?: ViewLabels) => labels?.[view] ?? VIEW_LABELS[view];
+
 export type NavIcon =
   | "today"
   | "classroom"

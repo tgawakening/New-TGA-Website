@@ -10,7 +10,12 @@ type TeamRow = {
   roleLabel: string;
   status: string;
   createdAt: string;
+  /** Holds the Admin role (ADMIN_FULL grant). */
+  isAdmin?: boolean;
+  /** The signed-in caller's own account. */
+  isSelf?: boolean;
 };
+type AdminRow = { userId: string; email: string; fullName: string; status: string; grantedAt: string };
 type Change = "PROMOTE" | "DEMOTE" | "REVOKE";
 type AccessLogRow = {
   id: string;
@@ -39,7 +44,12 @@ const ROLE_SUMMARY = [
   {
     role: "Super Admin",
     who: "Environment admin login",
-    can: "Everything, including refunds and managing access. Cannot be demoted or revoked.",
+    can: "Everything. Only the Super Admin grants or removes the Admin role, issues refunds, deletes records permanently and removes recorded payments. Cannot be demoted or revoked.",
+  },
+  {
+    role: "Admin",
+    who: "Granted by the Super Admin to an existing account",
+    can: "The same as the Super Admin across the admin panel, including managing Managers and Community Leads, except: granting or removing Admin, refunds, permanent record deletion and removing recorded payments. Cannot change their own access or another Admin's. Every action is recorded in the Activity log as Admin.",
   },
   {
     role: "Manager",
@@ -62,9 +72,13 @@ const confirmText: Record<Change, (row: TeamRow) => string> = {
     `Revoke all workspace access for ${row.fullName} (${row.email})? The account is suspended and signed out everywhere.`,
 };
 
-/** Super Admin only (the API enforces this): manage Sīrah team access. */
+/** Super Admin and Admin (the API enforces this): manage Sīrah team access.
+ * The Admin role itself: Super Admin only. */
 export function SirahAdminAccess() {
   const [rows, setRows] = useState<TeamRow[] | null>(null);
+  const [admins, setAdmins] = useState<AdminRow[]>([]);
+  const [canManageAdmins, setCanManageAdmins] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
   const [changes, setChanges] = useState<AccessLogRow[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -80,6 +94,8 @@ export function SirahAdminAccess() {
       if (!response.ok) throw Error(result.error || "Could not load team accounts.");
       setRows(result.rows);
       setChanges(result.changes || []);
+      setAdmins(result.admins || []);
+      setCanManageAdmins(result.canManageAdmins === true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load team accounts.");
     }
@@ -166,13 +182,64 @@ export function SirahAdminAccess() {
     }
   }
 
+  async function grantAdmin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formEl = event.currentTarget;
+    const email = String(new FormData(formEl).get("adminEmail") || "").trim();
+    if (
+      !(await confirmDialog({
+        title: "Grant the Admin role?",
+        message: `Make ${email} an Admin? They get the same access as the Super Admin, except granting or removing Admin, refunds, permanent record deletion and removing recorded payments. Every action they take is recorded as Admin.`,
+        confirmLabel: "Grant Admin",
+      }))
+    )
+      return;
+    setAdminBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await send({ action: "GRANT_ADMIN", email });
+      setNotice(result.changed ? `${result.email} is now an Admin.` : `${result.email} is already an Admin.`);
+      formEl.reset();
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not grant Admin.");
+    } finally {
+      setAdminBusy(false);
+    }
+  }
+
+  async function revokeAdmin(row: AdminRow) {
+    if (
+      !(await confirmDialog({
+        title: "Remove the Admin role?",
+        message: `Remove the Admin role from ${row.fullName} (${row.email})? This applies at once; their account and any Manager or Community Lead role stay as they are.`,
+        confirmLabel: "Remove Admin",
+        tone: "danger",
+      }))
+    )
+      return;
+    setPending(`${row.userId}:REVOKE_ADMIN`);
+    setError("");
+    setNotice("");
+    try {
+      await send({ action: "REVOKE_ADMIN", userId: row.userId });
+      setNotice(`${row.fullName} is no longer an Admin.`);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove Admin.");
+    } finally {
+      setPending("");
+    }
+  }
+
   const labelStyle = { color: "var(--ai-fg-3d668f, #3d668f)" };
   return (
     <div className="ga-admin-shell">
       <section className="ga-admin-workspace-card">
         <div className="ga-admin-workspace-head">
           <div>
-            <p className="ga-admin-kicker">Super Admin only</p>
+            <p className="ga-admin-kicker">Super Admin and Admin</p>
             <h2>Access and roles</h2>
             <p>Who can use the Sīrah workspace, and what each role can do.</p>
           </div>
@@ -191,6 +258,56 @@ export function SirahAdminAccess() {
             </div>
           ))}
         </div>
+
+        <div className="ga-admin-workspace-head" style={{ marginTop: "2rem" }}>
+          <div>
+            <p className="ga-admin-kicker">{canManageAdmins ? "Super Admin only" : "Managed by the Super Admin"}</p>
+            <h2 style={{ fontSize: "1.2rem" }}>Admins</h2>
+            <p>
+              Full access, except granting or removing Admin, refunds, permanent record deletion and removing recorded payments.
+              {canManageAdmins ? " Grant it to an existing account: if the person has no account yet, ask them to sign in once first." : " Only the Super Admin can grant or remove it."}
+            </p>
+          </div>
+        </div>
+        {canManageAdmins && (
+          <form className="ga-admin-filter-row ga-admin-field-grid" onSubmit={grantAdmin} aria-busy={adminBusy}>
+            <label>
+              <span className="ga-admin-label" style={labelStyle}>Account email</span>
+              <input className="ga-admin-search" name="adminEmail" type="email" required maxLength={254} autoComplete="off" />
+            </label>
+            <div className="ga-admin-actions">
+              <button className="ga-admin-primary-btn" type="submit" disabled={adminBusy}>
+                {adminBusy ? "Granting…" : "Grant Admin"}
+              </button>
+            </div>
+          </form>
+        )}
+        {rows !== null && admins.length === 0 && <p className="ga-admin-empty-state">No Admins yet.</p>}
+        {admins.length > 0 && (
+          <div className="ga-admin-data-table">
+            {admins.map((row) => (
+              <article key={row.userId} className="ga-admin-table-row" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem 1.25rem" }}>
+                <div style={{ flex: "1 1 14rem", minWidth: 0, overflowWrap: "anywhere" }}>
+                  <strong>{row.fullName}</strong>
+                  <p>{row.email}</p>
+                </div>
+                <div>
+                  <span className={`ga-admin-status is-${row.status === "ACTIVE" ? "completed" : "cancelled"}`}>
+                    {row.status === "ACTIVE" ? "Admin" : "Admin · account suspended"}
+                  </span>
+                  <p style={{ fontSize: "0.8rem" }}>Since {new Date(row.grantedAt).toLocaleDateString("en-GB", { dateStyle: "medium" })}</p>
+                </div>
+                {canManageAdmins && (
+                  <div className="ga-admin-actions ga-admin-actions-inline">
+                    <button type="button" className="ga-admin-ghost-btn" style={{ color: "var(--ai-fg-a3332b, #a3332b)" }} disabled={!!pending} onClick={() => revokeAdmin(row)}>
+                      {pending === `${row.userId}:REVOKE_ADMIN` ? "Removing…" : "Remove Admin"}
+                    </button>
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
 
         <div className="ga-admin-workspace-head" style={{ marginTop: "2rem" }}>
           <div>
@@ -252,6 +369,8 @@ export function SirahAdminAccess() {
           <div className="ga-admin-data-table">
             {rows.map((row) => {
               const active = row.status === "ACTIVE";
+              // An Admin may not change their own account or another Admin's (the API refuses it too).
+              const locked = !canManageAdmins && (row.isSelf || row.isAdmin);
               return (
                 <article key={row.id} className="ga-admin-table-row" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem 1.25rem" }}>
                   <div style={{ flex: "1 1 14rem", minWidth: 0, overflowWrap: "anywhere" }}>
@@ -262,19 +381,21 @@ export function SirahAdminAccess() {
                     <span className={`ga-admin-status is-${active ? (row.role === "SIRAH_REVIEWER" ? "completed" : "pending") : "cancelled"}`}>
                       {active ? row.roleLabel : `${row.roleLabel} · revoked`}
                     </span>
+                    {row.isAdmin && <span className="ga-admin-status is-completed" style={{ marginLeft: "0.4rem" }}>Admin</span>}
                   </div>
                   <div className="ga-admin-actions ga-admin-actions-inline">
-                    {active && row.role === "SIRAH_VIEWER" && (
+                    {locked && <span style={{ color: "var(--ai-fg-667c92, #667c92)" }}>{row.isSelf ? "Your own account" : "Holds Admin: only the Super Admin can change it"}</span>}
+                    {!locked && active && row.role === "SIRAH_VIEWER" && (
                       <button type="button" className="ga-admin-outline-btn" disabled={!!pending} onClick={() => change(row, "PROMOTE")}>
                         {pending === `${row.id}:PROMOTE` ? "Promoting…" : "Promote to Manager"}
                       </button>
                     )}
-                    {active && row.role === "SIRAH_REVIEWER" && (
+                    {!locked && active && row.role === "SIRAH_REVIEWER" && (
                       <button type="button" className="ga-admin-outline-btn" disabled={!!pending} onClick={() => change(row, "DEMOTE")}>
                         {pending === `${row.id}:DEMOTE` ? "Demoting…" : "Demote to Community Lead"}
                       </button>
                     )}
-                    {active && (
+                    {!locked && active && (
                       <button type="button" className="ga-admin-ghost-btn" style={{ color: "var(--ai-fg-a3332b, #a3332b)" }} disabled={!!pending} onClick={() => change(row, "REVOKE")}>
                         {pending === `${row.id}:REVOKE` ? "Revoking…" : "Revoke access"}
                       </button>
@@ -291,7 +412,10 @@ export function SirahAdminAccess() {
           <div>
             <p className="ga-admin-kicker">Audit log</p>
             <h2 style={{ fontSize: "1.2rem" }}>Recent access changes</h2>
-            <p>Who changed whose access, and when. Newest first; this record cannot be edited.</p>
+            <p>
+              Who changed whose Manager or Community Lead access, and when. Newest first; this record cannot be edited. Admin grants and every other admin action are in the{" "}
+              <a href="/admin/sirah/activity">Activity log</a>.
+            </p>
           </div>
         </div>
         {rows !== null && changes.length === 0 && (

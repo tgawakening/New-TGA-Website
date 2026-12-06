@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { getCurrentAdmin } from "@/lib/auth/admin-session";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
+import type { StaffActorRole } from "@/lib/auth/admin-actor";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { teacherProgressCohorts } from "@/lib/lms/student-progress";
 import { sirahStudentCohortAccess } from "@/lib/lms/access";
 import { listEnrolledStudents } from "@/services/sirah-classroom-email.service";
@@ -18,7 +20,10 @@ import { MAJLIS_CONTEXT, MAJLIS_TYPE, SpaceKind } from "./types";
  * account itself). */
 
 const SUPER_ADMIN_KEY = "system:super-admin";
-export type MajlisActor = Actor & { name: string; email: string };
+/** actorRole: the staff role that actually acts (Admin is distinct from the
+ * env Super Admin even though both hold the SUPER_ADMIN staff tier), for the
+ * audit log. Null for teachers and students. */
+export type MajlisActor = Actor & { name: string; email: string; actorRole?: StaffActorRole | null };
 
 export class MajlisError extends Error {
   constructor(message: string, public readonly status = 400) {
@@ -49,12 +54,16 @@ export async function sanctionsFor(principalId: string, now = new Date()): Promi
 export async function majlisActor(now = new Date()): Promise<MajlisActor | null> {
   const [identity, admin, access] = await Promise.all([getSessionIdentity(), getCurrentAdmin(), getSirahWorkspaceAccess()]);
   // The env Super Admin, when no conflicting user is signed in (as Phase 1 messaging).
-  if (access?.role === "SUPER_ADMIN" && admin && (!identity || identity.email.trim().toLowerCase() === admin.email.trim().toLowerCase())) {
+  if (access?.superAdmin && admin && (!identity || identity.email.trim().toLowerCase() === admin.email.trim().toLowerCase())) {
     const principal = await principalFor(identity?.id ?? null);
-    return { principalId: principal.id, userId: identity?.id ?? null, name: identity?.fullName ?? "The Global Awakening team", email: admin.email, staff: "SUPER_ADMIN", teacher: false, cohortId: null, teaches: [], sanctions: { banned: false, mutedUntil: null } };
+    return { principalId: principal.id, userId: identity?.id ?? null, name: identity?.fullName ?? "The Global Awakening team", email: admin.email, staff: "SUPER_ADMIN", actorRole: "SUPER_ADMIN", teacher: false, cohortId: null, teaches: [], sanctions: { banned: false, mutedUntil: null } };
   }
   if (!identity) return null;
-  const staff = access && access.role !== "SUPER_ADMIN" ? access.role : null;
+  // A delegated Admin holds the SUPER_ADMIN staff tier as their own account
+  // (own principal, never the env Super Admin's). The env Super Admin cookie
+  // beside a different signed-in account grants that account nothing.
+  const staff = access && !access.superAdmin ? access.role : null;
+  const actorRole = access && !access.superAdmin ? access.actor.role : null;
   const [teaches, student] = await Promise.all([teacherProgressCohorts(identity), staff ? null : sirahStudentCohortAccess(identity.id, now)]);
   if (!staff && !teaches.length && !student?.allowed) return null;
   const principal = await principalFor(identity.id);
@@ -66,6 +75,7 @@ export async function majlisActor(now = new Date()): Promise<MajlisActor | null>
     name: identity.fullName,
     email: identity.email,
     staff,
+    actorRole,
     teacher: teaches.length > 0,
     cohortId: student?.cohortId ?? null,
     teaches,
@@ -218,7 +228,15 @@ export async function restrictionsFor(userId: string | null) {
 }
 
 /** Append-only audit trail (ModerationAuditLog). Nothing ever updates or deletes it. */
-export async function audit(actor: { principalId: string | null; label: string }, action: string, subjectType: string, subjectId: string, detail?: Record<string, unknown>) {
+export async function audit(actor: { principalId: string | null; label: string; email?: string | null; role?: StaffActorRole | null }, action: string, subjectType: string, subjectId: string, detail?: Record<string, unknown>) {
+  // Staff actions also carry the actor's role and email (admin activity log).
+  if (actor.role) {
+    await recordAdminAction(
+      { role: actor.role, id: actor.principalId ?? "-", email: actor.email ?? null, userId: null, label: actor.label },
+      { action, targetType: subjectType, targetId: subjectId, details: detail, actorLabel: actor.label },
+    );
+    return;
+  }
   await prisma.moderationAuditLog.create({
     data: { actorPrincipalId: actor.principalId, actorLabel: actor.label.slice(0, 191), action, subjectType, subjectId, detail: detail ? JSON.stringify(detail).slice(0, 4000) : null },
   });

@@ -157,7 +157,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
             ) : null}
             {access.viewer === "SUPER_ADMIN" ? (
               <p className={t.small}>
-                You are viewing as Super Admin. Teachers see this page once you mark them as a revenue partner on <Link href="/admin/sirah/classroom/live#revenue-partners">Live classes</Link>, where you also set each teacher&apos;s share and record advances.{access.hosts.length ? "" : " No teacher is marked as a revenue partner yet, so the course default share is shown with no advances."}
+                You are viewing as {access.viewerLabel}. Teachers see this page once you mark them as a revenue partner on <Link href="/admin/sirah/classroom/live#revenue-partners">Live classes</Link>, where you also set each teacher&apos;s share and record advances.{access.hosts.length ? "" : " No teacher is marked as a revenue partner yet, so the course default share is shown with no advances."}
               </p>
             ) : null}
           </div>

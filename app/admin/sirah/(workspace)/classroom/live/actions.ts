@@ -1,8 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { getCurrentAdmin } from "@/lib/auth/admin-session";
-import { getSessionIdentity } from "@/lib/auth/session";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { LmsContentError } from "@/lib/lms/content";
 import { addExternalRecording, bunnyVideoForAdminPreview, deleteStandaloneRecording, saveStandaloneRecording, setExternalRecordingVisibility, updateExternalRecording, type RecordingSource } from "@/lib/lms/external-recordings";
 import { BunnyConfigError, createBunnyUpload, signedBunnyEmbed, type BunnyUploadTicket } from "@/lib/lms/bunny";
@@ -79,7 +78,7 @@ function readSchedule(form: FormData): { startsAt: Date; durationMin: number } |
 }
 
 export async function createLiveSession(form: FormData) {
-  await requireSessionCreator();
+  const access = await requireSessionCreator();
   const cohort = text(form, "cohortId");
   const schedule = readSchedule(form);
   if (typeof schedule === "string") back({ error: schedule, cohort, anchor: "new-session" });
@@ -93,11 +92,12 @@ export async function createLiveSession(form: FormData) {
   }
   if (error) back({ error, cohort, anchor: "new-session" });
   if (form.get("notifyStudents") === "on") notifyLater(() => notifySessionScheduled(id));
+  await recordAdminAction(access.actor, { action: "LIVE_SESSION_CREATED", targetType: "lms_session", targetId: id, details: { cohort, title: text(form, "title") } });
   done("Session scheduled. The Zoom meeting was created.", cohort, `live-${id}`);
 }
 
 export async function updateLiveSession(form: FormData) {
-  await requireSessionEditor();
+  const access = await requireSessionEditor();
   const id = text(form, "id");
   const cohort = text(form, "cohortId");
   const schedule = readSchedule(form);
@@ -113,12 +113,14 @@ export async function updateLiveSession(form: FormData) {
   if (error) back({ error, cohort, anchor: `live-${id}` });
   // Only a moved start notifies; a title or duration edit does not.
   if (before && before.startsAt.getTime() !== schedule.startsAt.getTime()) notifyLater(() => notifySessionTimeChanged(id, before.startsAt));
+  await recordAdminAction(access.actor, { action: "LIVE_SESSION_UPDATED", targetType: "lms_session", targetId: id, details: { startsAt: schedule.startsAt.toISOString(), durationMin: schedule.durationMin } });
   done("Session saved. The Zoom meeting was updated.", cohort, `live-${id}`);
 }
 
 export async function cancelLiveSession(form: FormData) {
   const access = await requireSessionEditor();
-  // Cancelling deletes the Zoom meeting, so it follows the session-delete gate.
+  // Cancelling keeps the session (status CANCELLED) and removes its Zoom
+  // meeting: full admins (Super Admin or Admin), not Managers.
   if (access.role !== "SUPER_ADMIN") redirect("/admin/sirah/overview");
   const id = text(form, "id");
   const cohort = text(form, "cohortId");
@@ -129,12 +131,13 @@ export async function cancelLiveSession(form: FormData) {
     error = describe(failure);
   }
   if (error) back({ error, cohort, anchor: `live-${id}` });
+  await recordAdminAction(access.actor, { action: "LIVE_SESSION_CANCELLED", targetType: "lms_session", targetId: id });
   done("Session cancelled. The Zoom meeting was deleted.", cohort, `live-${id}`);
 }
 
 /** Recordings (Phase 4): a failed file goes back to the copy queue. */
 export async function retryRecordingFile(form: FormData) {
-  await requireSessionEditor();
+  const access = await requireSessionEditor();
   const sessionId = text(form, "sessionId");
   const cohort = text(form, "cohortId");
   let error = "";
@@ -144,12 +147,13 @@ export async function retryRecordingFile(form: FormData) {
     error = failure instanceof RecordingActionError ? failure.message : describe(failure);
   }
   if (error) back({ error, cohort, anchor: `live-${sessionId}` });
+  await recordAdminAction(access.actor, { action: "RECORDING_COPY_RETRIED", targetType: "recording_asset", targetId: text(form, "assetId"), details: { sessionId } });
   done("Queued again. The next copy run picks it up.", cohort, `live-${sessionId}`);
 }
 
 /** Recordings (Phase 4): publish to enrolled students, or hide again. */
 export async function setRecordingPublished(form: FormData) {
-  await requireSessionEditor();
+  const access = await requireSessionEditor();
   const sessionId = text(form, "sessionId");
   const cohort = text(form, "cohortId");
   const publish = text(form, "publish") === "1";
@@ -160,6 +164,7 @@ export async function setRecordingPublished(form: FormData) {
     error = failure instanceof RecordingActionError ? failure.message : describe(failure);
   }
   if (error) back({ error, cohort, anchor: `live-${sessionId}` });
+  await recordAdminAction(access.actor, { action: publish ? "RECORDING_PUBLISHED" : "RECORDING_HIDDEN", targetType: "lms_recording", targetId: text(form, "recordingId"), details: { sessionId } });
   done(publish ? "Recording published to enrolled students." : "Recording hidden from students.", cohort, `live-${sessionId}`);
 }
 
@@ -168,18 +173,19 @@ export async function saveExternalRecording(form: FormData) {
   const access = await requireSessionEditor();
   const cohort = text(form, "cohortId");
   const sessionId = text(form, "sessionId");
-  const actor = access.role === "SUPER_ADMIN" ? (await getCurrentAdmin())?.email || "Super Admin" : (await getSessionIdentity())?.email || "Manager";
+  const actor = access.actor.email || (access.role === "SUPER_ADMIN" ? "Super Admin" : "Manager");
   try {
     await addExternalRecording({ sessionId, title: text(form, "title"), source: sourceOf(form), url: text(form, "url"), bunnyVideoId: text(form, "bunnyVideoId"), published: form.get("publish") === "on", actor });
   } catch (failure) {
     back({ error: failure instanceof LmsContentError ? failure.message : describe(failure), cohort, anchor: `live-${sessionId}` });
   }
+  await recordAdminAction(access.actor, { action: "EXTERNAL_RECORDING_ADDED", targetType: "lms_session", targetId: sessionId, details: { title: text(form, "title"), source: sourceOf(form) } });
   done("External recording saved.", cohort, `live-${sessionId}`);
 }
 
 /** Change a session-linked recording's title or source (e.g. public link -> protected Bunny). */
 export async function updateExternalRecordingAction(form: FormData) {
-  await requireSessionEditor();
+  const access = await requireSessionEditor();
   const cohort = text(form, "cohortId");
   const sessionId = text(form, "sessionId");
   try {
@@ -187,6 +193,7 @@ export async function updateExternalRecordingAction(form: FormData) {
   } catch (failure) {
     back({ error: failure instanceof LmsContentError ? failure.message : describe(failure), cohort, anchor: `live-${sessionId}` });
   }
+  await recordAdminAction(access.actor, { action: "EXTERNAL_RECORDING_UPDATED", targetType: "lms_resource", targetId: text(form, "resourceId"), details: { sessionId, source: sourceOf(form) } });
   done("External recording updated.", cohort, `live-${sessionId}`);
 }
 
@@ -220,7 +227,7 @@ export async function adminBunnyPreview(resourceId: string): Promise<{ ok: true;
 }
 
 export async function changeExternalRecordingVisibility(form: FormData) {
-  await requireSessionEditor();
+  const access = await requireSessionEditor();
   const cohort = text(form, "cohortId");
   const sessionId = text(form, "sessionId");
   const publish = text(form, "publish") === "1";
@@ -229,37 +236,42 @@ export async function changeExternalRecordingVisibility(form: FormData) {
   } catch (failure) {
     back({ error: failure instanceof LmsContentError ? failure.message : describe(failure), cohort, anchor: `live-${sessionId}` });
   }
+  await recordAdminAction(access.actor, { action: publish ? "EXTERNAL_RECORDING_PUBLISHED" : "EXTERNAL_RECORDING_HIDDEN", targetType: "lms_resource", targetId: text(form, "resourceId"), details: { sessionId } });
   done(publish ? "External recording published." : "External recording hidden.", cohort, `live-${sessionId}`);
 }
 
 export async function saveStandaloneRecordingAction(form: FormData) {
   const access = await requireSessionEditor();
   const cohort = text(form, "cohortId");
-  const actor = access.role === "SUPER_ADMIN" ? (await getCurrentAdmin())?.email || "Super Admin" : (await getSessionIdentity())?.email || "Manager";
+  const actor = access.actor.email || (access.role === "SUPER_ADMIN" ? "Super Admin" : "Manager");
   try {
     await saveStandaloneRecording({ id: text(form, "id") || undefined, title: text(form, "title"), source: sourceOf(form), url: text(form, "url"), bunnyVideoId: text(form, "bunnyVideoId"), description: text(form, "description"), published: form.get("publish") === "on", actor });
   } catch (failure) {
     back({ error: failure instanceof LmsContentError ? failure.message : describe(failure), cohort, anchor: "manual-recordings" });
   }
+  await recordAdminAction(access.actor, { action: text(form, "id") ? "STANDALONE_RECORDING_UPDATED" : "STANDALONE_RECORDING_ADDED", targetType: "lms_resource", targetId: text(form, "id") || "-", details: { title: text(form, "title"), source: sourceOf(form) } });
   done("Recording saved.", cohort, "manual-recordings");
 }
 
 export async function deleteStandaloneRecordingAction(form: FormData) {
   const access = await requireSessionEditor();
-  if (access.role !== "SUPER_ADMIN") redirect("/admin/sirah/overview");
+  // A hard delete: env Super Admin only (an Admin can edit or hide it).
+  if (!access.superAdmin) redirect("/admin/sirah/overview");
   const cohort = text(form, "cohortId");
   try {
     await deleteStandaloneRecording(text(form, "id"));
   } catch (failure) {
     back({ error: failure instanceof LmsContentError ? failure.message : describe(failure), cohort, anchor: "manual-recordings" });
   }
+  await recordAdminAction(access.actor, { action: "STANDALONE_RECORDING_DELETED", targetType: "lms_resource", targetId: text(form, "id") });
   done("Recording deleted.", cohort, "manual-recordings");
 }
 
-/** Delete one session and its dependent database rows through existing cascades. */
+/** Delete one session and its dependent database rows through existing cascades.
+ * A hard delete: env Super Admin only (an Admin can cancel it instead). */
 export async function deleteLiveSession(form: FormData) {
   const access = await requireSessionEditor();
-  if (access.role !== "SUPER_ADMIN") redirect("/admin/sirah");
+  if (!access.superAdmin) redirect("/admin/sirah");
   const id = safe(text(form, "id"));
   const cohort = safe(text(form, "cohortId"));
   if (!id || !cohort) back({ error: "Choose a session to delete.", cohort });
@@ -267,6 +279,7 @@ export async function deleteLiveSession(form: FormData) {
     await prisma.$transaction(async (tx) => {
       const result = await tx.lmsSession.deleteMany({ where: { id, cohortId: cohort } });
       if (result.count !== 1) throw new LmsSessionError("That session no longer exists.", "NOT_FOUND", 404);
+      await recordAdminAction(access.actor, { action: "LIVE_SESSION_DELETED", targetType: "lms_session", targetId: id, details: { cohort } }, tx);
     });
   } catch (failure) {
     back({ error: describe(failure), cohort, anchor: `live-${id}` });
@@ -280,12 +293,13 @@ export async function setRevenuePartner(form: FormData) {
   if (!access || access.role !== "SUPER_ADMIN") redirect("/admin/sirah");
   const hostId = safe(text(form, "hostId"));
   const enable = text(form, "enabled") === "1";
-  const admin = await getCurrentAdmin();
+  const actorEmail = access.actor.email || "Super Admin";
   const host = hostId ? await prisma.zoomHost.findFirst({ where: { id: hostId, active: true }, select: { id: true, email: true, revenuePartner: true } }) : null;
   if (!host) back({ error: "That active host no longer exists.", anchor: "revenue-partners" });
   await prisma.$transaction(async tx => {
     await tx.zoomHost.update({ where: { id: host.id }, data: { revenuePartner: enable } });
-    await tx.sirahAccessAudit.create({ data: { actor: admin?.email || "Super Admin", action: enable ? "REVENUE_PARTNER_GRANTED" : "REVENUE_PARTNER_REVOKED", targetEmail: host.email, fromStatus: host.revenuePartner ? "ENABLED" : "DISABLED", toStatus: enable ? "ENABLED" : "DISABLED" } });
+    await tx.sirahAccessAudit.create({ data: { actor: actorEmail, action: enable ? "REVENUE_PARTNER_GRANTED" : "REVENUE_PARTNER_REVOKED", targetEmail: host.email, fromStatus: host.revenuePartner ? "ENABLED" : "DISABLED", toStatus: enable ? "ENABLED" : "DISABLED" } });
+    await recordAdminAction(access.actor, { action: enable ? "REVENUE_PARTNER_GRANTED" : "REVENUE_PARTNER_REVOKED", targetType: "zoom_host", targetId: host.id, details: { email: host.email } }, tx);
   });
   done(enable ? "Revenue access granted." : "Revenue access revoked.", "", "revenue-partners");
 }
@@ -295,10 +309,10 @@ export async function setRevenueSharePercent(form: FormData) {
   const access = await getSirahWorkspaceAccess();
   if (!access || access.role !== "SUPER_ADMIN") redirect("/admin/sirah");
   const hostId = safe(text(form, "hostId"));
-  const admin = await getCurrentAdmin();
   let result: { changed: boolean; value: string | null };
-  try { result = await setHostSharePercent(hostId, text(form, "share"), admin?.email || "Super Admin"); }
+  try { result = await setHostSharePercent(hostId, text(form, "share"), access.actor.email || "Super Admin"); }
   catch (failure) { back({ error: failure instanceof TeacherRevenueError ? failure.message : describe(failure), anchor: "revenue-partners" }); }
+  if (result.changed) await recordAdminAction(access.actor, { action: "REVENUE_SHARE_SET", targetType: "zoom_host", targetId: hostId, details: { value: result.value } });
   revalidatePath("/seerah/classroom/teaching/revenue");
   done(!result.changed ? "Share unchanged." : result.value === null ? "Share cleared; the course default applies." : `Share set to ${Number(result.value)}%.`, "", "revenue-partners");
 }
@@ -308,13 +322,13 @@ export async function recordTeacherAdvanceAction(form: FormData) {
   const access = await getSirahWorkspaceAccess();
   if (!access || access.role !== "SUPER_ADMIN") redirect("/admin/sirah");
   const hostId = safe(text(form, "hostId"));
-  const admin = await getCurrentAdmin();
   const kind = text(form, "kind") === "REDUCTION" ? "REDUCTION" : "ADVANCE";
   try {
-    await recordTeacherAdvance(hostId, { kind, amount: text(form, "amount"), currency: text(form, "currency"), reason: text(form, "reason"), date: text(form, "date") }, admin?.email || "Super Admin");
+    await recordTeacherAdvance(hostId, { kind, amount: text(form, "amount"), currency: text(form, "currency"), reason: text(form, "reason"), date: text(form, "date") }, access.actor.email || "Super Admin");
   } catch (failure) {
     back({ error: failure instanceof TeacherRevenueError ? failure.message : describe(failure), anchor: "revenue-partners" });
   }
+  await recordAdminAction(access.actor, { action: kind === "ADVANCE" ? "TEACHER_ADVANCE_RECORDED" : "TEACHER_ADVANCE_REDUCED", targetType: "zoom_host", targetId: hostId, details: { amount: text(form, "amount"), currency: text(form, "currency") } });
   revalidatePath("/seerah/classroom/teaching/revenue");
   done(kind === "ADVANCE" ? "Advance recorded." : "Advance reduced.", "", "revenue-partners");
 }

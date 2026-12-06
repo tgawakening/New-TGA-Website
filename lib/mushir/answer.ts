@@ -1,4 +1,4 @@
-import { VIEW_LABELS, type AppView } from "@/lib/app/nav";
+import { viewLabel, type AppView, type ViewLabels } from "@/lib/app/nav";
 import { guestDocs, visibleDocs } from "./audience";
 import { DEFERRAL_REPLY, GUEST_DEFERRAL_REPLY, GUEST_UNKNOWN_REPLY, LIMIT_REPLY, UNKNOWN_REPLY, isDeenQuestion } from "./guardrails";
 import { retrieve } from "./retrieve";
@@ -15,7 +15,8 @@ import { MUSHIR_LIMITS, type MushirDoc, type MushirLink, type MushirReply, type 
  *  5. Model off, burst or daily cap reached, or the model failing: guided help.
  *  6. Otherwise one small, capped model call grounded in those few docs. */
 
-export type MushirContext = { principalKey: string; views: readonly AppView[] };
+/** labels: per-viewer view labels (an Admin is "Admin", never "Super Admin"). */
+export type MushirContext = { principalKey: string; views: readonly AppView[]; labels?: ViewLabels };
 
 export type MushirDeps = {
   docs: readonly MushirDoc[];
@@ -68,11 +69,11 @@ function guided(doc: MushirDoc, related: MushirDoc[], visible: readonly MushirDo
   };
 }
 
-function roleLine(views: readonly AppView[]) {
-  return views.map((v) => VIEW_LABELS[v]).join(", ");
+function roleLine(views: readonly AppView[], labels?: ViewLabels) {
+  return views.map((v) => viewLabel(v, labels)).join(", ");
 }
 
-export function systemPrompt(views: readonly AppView[], sources: MushirDoc[]): string {
+export function systemPrompt(views: readonly AppView[], sources: MushirDoc[], labels?: ViewLabels): string {
   const blocks = sources
     .map((d, i) => {
       const links = d.links?.length ? `\nLinks: ${d.links.map((l) => `${l.label} (${l.href})`).join("; ")}` : "";
@@ -81,7 +82,7 @@ export function systemPrompt(views: readonly AppView[], sources: MushirDoc[]): s
     .join("\n\n");
   return [
     "You are Mushir (مشير), the in-app help guide of The Global Awakening (TGA), an Islamic learning platform for adult professionals.",
-    `The person you are helping is signed in with these roles: ${roleLine(views)}.`,
+    `The person you are helping is signed in with these roles: ${roleLine(views, labels)}.`,
     "Rules:",
     "- Answer ONLY from the SOURCES below. Never invent features, pages, buttons, dates, prices or policies.",
     "- If the sources do not answer the question, your whole reply must be the single word NO_ANSWER and nothing else. Never write NO_ANSWER together with an answer: either answer from the sources, or reply NO_ANSWER alone.",
@@ -149,7 +150,7 @@ export async function askMushir(input: MushirQuestion, ctx: MushirContext, deps:
   }
 
   // 6. One small, grounded model call.
-  const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(ctx.views, docs) }, ...history, { role: "user", content: question }];
+  const messages: ChatMessage[] = [{ role: "system", content: systemPrompt(ctx.views, docs, ctx.labels) }, ...history, { role: "user", content: question }];
   const started = Date.now();
   let text: string;
   let usage: ChatUsage;

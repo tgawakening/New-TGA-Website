@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   checkSirahOrigin,
   sirahAdmin,
+  sirahFullAdmin,
   privateJson,
   sirahResponseError,
 } from "@/lib/sirah/http";
@@ -10,6 +11,7 @@ import {
   updateSirahCohort,
 } from "@/services/sirah-cohort.service";
 import { SirahError } from "@/services/sirah-registration.service";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 export async function GET(request: Request) {
   try {
     await sirahAdmin(request);
@@ -21,7 +23,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
-    const actor = await sirahAdmin(request);
+    const actor = await sirahFullAdmin(request);
     const input = z
       .object({
         revision: z.number().int().nonnegative(),
@@ -36,7 +38,9 @@ export async function POST(request: Request) {
       throw new SirahError(
         "Check the date, confirmation reference and reason.",
       );
-    return privateJson(await updateSirahCohort(input.data, actor));
+    const result = await updateSirahCohort(input.data, actor.label);
+    await recordAdminAction(actor, { action: "COHORT_SCHEDULE_UPDATED", targetType: "sirah_cohort", targetId: "current", details: { commencementDate: input.data.commencementDate, ownerConfirmed: input.data.ownerConfirmed, reason: input.data.reason } });
+    return privateJson(result);
   } catch (error) {
     return sirahResponseError(error);
   }

@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   checkSirahOrigin,
-  sirahAdmin,
   sirahResponseError,
   privateJson,
 } from "@/lib/sirah/http";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
-import { getSessionIdentity } from "@/lib/auth/session";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import {
   setSirahGroupAdded,
   sirahGroupStatusSchema,
@@ -30,11 +29,9 @@ export async function POST(request: Request) {
         { error: "Choose a registration and whether the student was added." },
         { status: 400 },
       );
-    const actor =
-      access.role === "SUPER_ADMIN"
-        ? await sirahAdmin(request)
-        : `${access.role === "MANAGER" ? "reviewer" : "lead"}:${(await getSessionIdentity(request))?.email ?? "unknown"}`;
-    return privateJson(await setSirahGroupAdded(parsed.data, actor));
+    const result = await setSirahGroupAdded(parsed.data, access.actor.label);
+    await recordAdminAction(access.actor, { action: "GROUP_STATUS_SET", targetType: "sirah_order", targetId: parsed.data.orderId, details: { added: parsed.data.added } });
+    return privateJson(result);
   } catch (error) {
     return sirahResponseError(error);
   }

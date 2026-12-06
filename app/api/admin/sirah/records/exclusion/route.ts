@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import {
   checkSirahOrigin,
-  sirahExclusionActor,
+  sirahExclusionStaff,
   sirahResponseError,
   privateJson,
 } from "@/lib/sirah/http";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { sirahBulkExclusionSchema } from "@/lib/sirah/admin-records";
 import { applySirahBulkExclusion } from "@/services/sirah-records.service";
 
@@ -15,7 +16,7 @@ import { applySirahBulkExclusion } from "@/services/sirah-records.service";
 export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
-    const actor = await sirahExclusionActor(request);
+    const staff = await sirahExclusionStaff(request);
     const parsed = sirahBulkExclusionSchema.safeParse(await request.json());
     if (!parsed.success)
       return NextResponse.json(
@@ -25,7 +26,9 @@ export async function POST(request: Request) {
         },
         { status: 400 },
       );
-    return privateJson(await applySirahBulkExclusion(parsed.data, actor));
+    const result = await applySirahBulkExclusion(parsed.data, staff.label);
+    await recordAdminAction(staff, { action: `RECORDS_BULK_${parsed.data.action}`, targetType: "sirah_order", targetId: parsed.data.orderIds.length === 1 ? parsed.data.orderIds[0] : `${parsed.data.orderIds.length} records`, details: { orderIds: parsed.data.orderIds } });
+    return privateJson(result);
   } catch (error) {
     return sirahResponseError(error);
   }

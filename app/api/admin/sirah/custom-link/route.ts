@@ -1,18 +1,16 @@
 import { NextResponse } from "next/server";
 import {
   checkSirahOrigin,
-  sirahAdmin,
   sirahResponseError,
   privateJson,
 } from "@/lib/sirah/http";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
-import { requireAdminAccess } from "@/lib/auth/admin";
-import { getSessionIdentity } from "@/lib/auth/session";
+import { recordAdminAction } from "@/lib/audit/admin-log";
 import { sirahAdminCustomLinkSchema } from "@/lib/sirah/admin-custom";
 import { createSirahAdminCustomLink } from "@/services/sirah-admin-custom-link.service";
 import { SirahError } from "@/services/sirah-registration.service";
 
-// Same gate as enrolment actions: env super-admin or a DB SIRAH_REVIEWER.
+// Same gate as enrolment actions: a full admin (Super Admin or Admin) or a DB SIRAH_REVIEWER.
 export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
@@ -28,11 +26,9 @@ export async function POST(request: Request) {
         },
         { status: 400 },
       );
-    const isSuperAdmin = requireAdminAccess(request) === null;
-    const actor = isSuperAdmin
-      ? await sirahAdmin(request)
-      : `reviewer:${(await getSessionIdentity(request))?.email ?? "unknown"}`;
-    return privateJson(await createSirahAdminCustomLink(parsed.data, actor));
+    const result = await createSirahAdminCustomLink(parsed.data, access.actor.label);
+    await recordAdminAction(access.actor, { action: "CUSTOM_LINK_CREATED", targetType: "student_email", targetId: parsed.data.email, details: { plan: parsed.data.plan } });
+    return privateJson(result);
   } catch (error) {
     return sirahResponseError(error);
   }

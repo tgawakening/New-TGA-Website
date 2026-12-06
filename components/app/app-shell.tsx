@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { CommandIcon } from "lucide-react";
 import { MushirLanternIcon } from "@/components/mushir/lantern-icon";
-import { navFor, TEACHER_ACCOUNT_HREF, todayHref, VIEW_LABELS, type AppView, type NavItem } from "@/lib/app/nav";
+import { navFor, TEACHER_ACCOUNT_HREF, todayHref, viewLabel, type AppView, type NavItem, type ViewLabels } from "@/lib/app/nav";
 import { applyLaunchGates, featureOpen, isStaffViewer } from "@/lib/app/launch-flags";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
@@ -26,6 +26,8 @@ export type ShellViewer = {
   views: AppView[];
   defaultView: AppView;
   earnings: boolean;
+  /** Label overrides: a delegated Admin's super_admin view reads "Admin". */
+  viewLabels?: ViewLabels;
 };
 
 
@@ -80,9 +82,9 @@ export function AppShell({
         setOptimisticView(next);
         router.push(todayHref(next, viewer.defaultView, base), { scroll: false });
       });
-      toast.success(`Now viewing as ${VIEW_LABELS[next]}`);
+      toast.success(`Now viewing as ${viewLabel(next, viewer.viewLabels)}`);
     },
-    [base, router, setOptimisticView, view, viewer.defaultView],
+    [base, router, setOptimisticView, view, viewer.defaultView, viewer.viewLabels],
   );
 
   // Launch gates: features not open to this viewer yet are listed apart as "Coming soon".
@@ -124,7 +126,7 @@ export function AppShell({
           </div>
           {canSwitch && (
             <div className="px-4 pb-4">
-              <RoleSwitcher views={viewer.views} />
+              <RoleSwitcher views={viewer.views} labels={viewer.viewLabels} />
             </div>
           )}
           <nav aria-label="Main" className="flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
@@ -162,7 +164,7 @@ export function AppShell({
             <AppLogo className={cn("w-28", (canSwitch || staff) && "max-sm:w-24")} sizes="112px" />
           </Link>
           <div className="flex items-center gap-1">
-            {canSwitch && <RoleSwitcher views={viewer.views} compact />}
+            {canSwitch && <RoleSwitcher views={viewer.views} labels={viewer.viewLabels} compact />}
             {staff && (
               <button
                 type="button"
@@ -205,7 +207,7 @@ export function AppShell({
 
         <BottomTabs items={nav} activeId={activeId} />
         <Toaster />
-        {staff && <CommandMenu nav={nav} views={canSwitch ? viewer.views : []} />}
+        {staff && <CommandMenu nav={nav} views={canSwitch ? viewer.views : []} labels={viewer.viewLabels} />}
         {showMushir && <Mushir floating={mushirFloating} {...(mushir || {})} />}
       </div>
     </ActiveView.Provider>

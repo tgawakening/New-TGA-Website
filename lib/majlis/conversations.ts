@@ -137,7 +137,7 @@ export async function createGroup(actor: MajlisActor, input: { title: string; de
     data: { type: MAJLIS_TYPE.space, contextType: MAJLIS_CONTEXT, contextId: cohortId, kind: "group", title, description, createdByPrincipalId: actor.principalId, participants: { create: [{ principalId: actor.principalId, role: "STAFF" }] } },
     select: { id: true },
   });
-  await audit({ principalId: actor.principalId, label: actor.name }, "GROUP_CREATED", "conversation", group.id, { title, cohortId });
+  await audit({ principalId: actor.principalId, label: actor.name, email: actor.email, role: actor.actorRole }, "GROUP_CREATED", "conversation", group.id, { title, cohortId });
   return group.id;
 }
 
@@ -147,7 +147,7 @@ export async function setSlowMode(actor: MajlisActor, conversationId: string, se
   const conversation = await loadConversation(conversationId);
   if (!conversation || conversation.kind === "dm") throw new MajlisError("That space could not be found.", 404);
   await prisma.conversation.update({ where: { id: conversation.id }, data: { slowModeSeconds: seconds || null } });
-  await audit({ principalId: actor.principalId, label: actor.name }, "SLOW_MODE", "conversation", conversation.id, { from: conversation.slowModeSeconds, to: seconds || null });
+  await audit({ principalId: actor.principalId, label: actor.name, email: actor.email, role: actor.actorRole }, "SLOW_MODE", "conversation", conversation.id, { from: conversation.slowModeSeconds, to: seconds || null });
 }
 
 /** Open (or find) the DM between the actor and another member. */

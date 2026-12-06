@@ -1,46 +1,72 @@
 import "server-only";
-import { getCurrentAdmin } from "./admin-session";
-import { requireAdminAccess } from "./admin";
 import { getSessionIdentity } from "./session";
+import { delegatedAdminActor, envSuperAdminActor, type StaffActor } from "./admin-actor";
 
-/** Display roles over the existing access model (no new auth):
- * SUPER_ADMIN = env admin, MANAGER = SIRAH_REVIEWER, COMMUNITY_LEAD = SIRAH_VIEWER. */
+/** Display roles over the existing access model:
+ * SUPER_ADMIN = full-admin tier, MANAGER = SIRAH_REVIEWER, COMMUNITY_LEAD = SIRAH_VIEWER.
+ *
+ * The SUPER_ADMIN tier is held by the env Super Admin AND by a delegated Admin
+ * (active ADMIN_FULL RoleGrant), so every capability gated on this role is
+ * the same for both. Who actually acted is `actor.role` (SUPER_ADMIN or
+ * ADMIN); `superAdmin` is true only for the env Super Admin and gates the few
+ * powers kept for it alone (granting/removing Admin, refunds, permanent
+ * deletion). */
 export type SirahWorkspaceRole = "SUPER_ADMIN" | "MANAGER" | "COMMUNITY_LEAD";
 export const SIRAH_ROLE_LABELS: Record<SirahWorkspaceRole, string> = {
   SUPER_ADMIN: "Super Admin",
   MANAGER: "Manager",
   COMMUNITY_LEAD: "Community Lead",
 };
+/** Label for the role that actually acted (Admin shows as "Admin"). */
+export const STAFF_ACTOR_LABELS: Record<StaffActor["role"], string> = {
+  SUPER_ADMIN: "Super Admin",
+  ADMIN: "Admin",
+  MANAGER: "Manager",
+  COMMUNITY_LEAD: "Community Lead",
+};
+
+const FULL_ADMIN = {
+  role: "SUPER_ADMIN" as SirahWorkspaceRole,
+  readOnly: false,
+  canApproveScholarships: true,
+  canCreateDiscountCodes: true,
+  canManageEnrolments: true,
+  // Super Admin and Admin manage Managers and Community Leads; only the env
+  // Super Admin grants or removes the Admin role (canManageAdmins).
+  canManageAccess: true,
+  canMarkGroupAdded: true,
+};
 
 export async function getSirahWorkspaceAccess(request?: Request) {
-  if (request ? !requireAdminAccess(request) : await getCurrentAdmin())
-    return {
-      role: "SUPER_ADMIN" as SirahWorkspaceRole,
-      readOnly: false,
-      canApproveScholarships: true,
-      canCreateDiscountCodes: true,
-      canManageEnrolments: true,
-      // Only the env super admin manages who has workspace access.
-      canManageAccess: true,
-      canMarkGroupAdded: true,
-    };
+  const env = await envSuperAdminActor(request);
+  if (env) return { ...FULL_ADMIN, actor: env as StaffActor, superAdmin: true, canManageAdmins: true };
   const user = await getSessionIdentity(request);
-  return user && ["SIRAH_VIEWER", "SIRAH_REVIEWER"].includes(user.role)
-    ? {
-        role: (user.role === "SIRAH_REVIEWER"
-          ? "MANAGER"
-          : "COMMUNITY_LEAD") as SirahWorkspaceRole,
-        readOnly: true,
-        canApproveScholarships: user.role === "SIRAH_REVIEWER",
-        // Reviewers may issue discount codes; pure viewers stay read-only.
-        canCreateDiscountCodes: user.role === "SIRAH_REVIEWER",
-        // Reviewers may run enrolment actions (approve/complete/cancel/reject);
-        // refunds remain env super-admin only, gated separately at the endpoint.
-        canManageEnrolments: user.role === "SIRAH_REVIEWER",
-        canManageAccess: false,
-        // The single write a Community Lead (SIRAH_VIEWER) may make: the
-        // "added to course group" toggle, via its own dedicated endpoint.
-        canMarkGroupAdded: true,
-      }
-    : null;
+  const delegated = await delegatedAdminActor(user);
+  if (delegated) return { ...FULL_ADMIN, actor: delegated as StaffActor, superAdmin: false, canManageAdmins: false };
+  if (!user || !["SIRAH_VIEWER", "SIRAH_REVIEWER"].includes(user.role)) return null;
+  const manager = user.role === "SIRAH_REVIEWER";
+  const actor: StaffActor = {
+    role: manager ? "MANAGER" : "COMMUNITY_LEAD",
+    id: user.id,
+    email: user.email,
+    userId: user.id,
+    label: `${manager ? "reviewer" : "lead"}:${user.email}`,
+  };
+  return {
+    role: (manager ? "MANAGER" : "COMMUNITY_LEAD") as SirahWorkspaceRole,
+    actor,
+    superAdmin: false,
+    canManageAdmins: false,
+    readOnly: true,
+    canApproveScholarships: manager,
+    // Reviewers may issue discount codes; pure viewers stay read-only.
+    canCreateDiscountCodes: manager,
+    // Reviewers may run enrolment actions (approve/complete/cancel/reject);
+    // refunds remain env super-admin only, gated separately at the endpoint.
+    canManageEnrolments: manager,
+    canManageAccess: false,
+    // The single write a Community Lead (SIRAH_VIEWER) may make: the
+    // "added to course group" toggle, via its own dedicated endpoint.
+    canMarkGroupAdded: true,
+  };
 }

@@ -30,7 +30,12 @@ mock.module("server-only", { namedExports: {} });
 mock.module(file("../lib/auth/session.ts"), { namedExports: { getSessionIdentity: async () => identity } });
 mock.module(file("../lib/auth/admin-session.ts"), { namedExports: { getCurrentAdmin: async () => null } });
 mock.module(file("../lib/auth/sirah-workspace.ts"), {
-  namedExports: { getSirahWorkspaceAccess: async () => (identity?.role === "SIRAH_VIEWER" ? { role: "COMMUNITY_LEAD" } : identity?.role === "SIRAH_REVIEWER" ? { role: "MANAGER" } : null) },
+  namedExports: {
+    getSirahWorkspaceAccess: async () => {
+      const role = identity?.role === "SIRAH_VIEWER" ? "COMMUNITY_LEAD" : identity?.role === "SIRAH_REVIEWER" ? "MANAGER" : null;
+      return role && identity ? { role, superAdmin: false, actor: { role, id: identity.id, email: identity.email, userId: identity.id, label: identity.email } } : null;
+    },
+  },
 });
 mock.module(file("../lib/lms/student-progress.ts"), { namedExports: { teacherProgressCohorts: async (who: { email: string } | null) => (who ? (teaches[who.email] ?? []) : []) } });
 mock.module(file("../lib/lms/access.ts"), {

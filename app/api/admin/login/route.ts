@@ -3,6 +3,7 @@ import { adminLoginSchema } from "@/lib/validations/admin";
 import { attachAdminSessionCookie, authenticateAdminCredentials, clearAdminSessionCookie } from "@/lib/auth/admin-session";
 import { attachSessionCookie } from "@/lib/auth/session";
 import { authenticateSirahViewer } from "@/services/sirah-team.service";
+import { authenticateDelegatedAdmin } from "@/services/admin-grants.service";
 import { checkSirahOrigin, sirahResponseError } from "@/lib/sirah/http";
 
 export async function POST(request: Request) {
@@ -17,7 +18,10 @@ export async function POST(request: Request) {
 
     const authenticated = await authenticateAdminCredentials(parsed.data.email, parsed.data.password);
     if (!authenticated) {
-      const viewer = await authenticateSirahViewer(parsed.data.email, parsed.data.password);
+      // A Sīrah team account, else a delegated Admin (own account + ADMIN_FULL grant).
+      const viewer =
+        (await authenticateSirahViewer(parsed.data.email, parsed.data.password)) ??
+        (await authenticateDelegatedAdmin(parsed.data.email, parsed.data.password));
       if (!viewer) return NextResponse.json({ error: "Invalid admin credentials." }, { status: 401 });
       const response = NextResponse.json({ message: "Sīrah team logged in.", next: "/admin/sirah" });
       clearAdminSessionCookie(response);

@@ -1,4 +1,5 @@
 import "server-only";
+import { hasActiveAdminGrant } from "@/lib/auth/admin-actor";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { audit, authorizeConversation, loadConversation, MajlisError, type MajlisActor } from "./access";
@@ -132,13 +133,14 @@ export async function moderate(actor: MajlisActor, input: unknown, now = new Dat
   const report = await prisma.contentReport.findUnique({ where: { id: reportId } });
   if (!report) throw new MajlisError("That report could not be found.", 404);
   if (report.status !== "OPEN") throw new MajlisError("That report has already been handled.", 409);
-  const me = { principalId: actor.principalId, label: actor.name };
+  const me = { principalId: actor.principalId, label: actor.name, email: actor.email, role: actor.actorRole };
 
   if (action === "MUTE_USER" || action === "BAN_USER") {
     // Staff cannot be muted or banned through the queue.
     const target = await prisma.messagingPrincipal.findUnique({ where: { id: report.subjectPrincipalId }, select: { userId: true } });
     const user = target?.userId ? await prisma.user.findUnique({ where: { id: target.userId }, select: { role: true } }) : null;
-    if (!target?.userId || user?.role === "SIRAH_REVIEWER" || user?.role === "SIRAH_VIEWER") throw new MajlisError("Team members can't be muted or banned here.");
+    // A delegated Admin (active ADMIN_FULL grant) is team too.
+    if (!target?.userId || user?.role === "SIRAH_REVIEWER" || user?.role === "SIRAH_VIEWER" || (await hasActiveAdminGrant(target.userId))) throw new MajlisError("Team members can't be muted or banned here.");
   }
 
   await prisma.$transaction(async (tx) => {
@@ -165,7 +167,7 @@ export async function liftSanctions(actor: MajlisActor, principalId: string, now
   const lifted = await prisma.moderationAction.updateMany({ where: { targetPrincipalId: principalId, action: { in: ["MUTE_USER", "BAN_USER"] }, liftedAt: null }, data: { liftedAt: now } });
   if (!lifted.count) return;
   await prisma.moderationAction.create({ data: { action: "LIFT", targetPrincipalId: principalId, actorPrincipalId: actor.principalId } });
-  await audit({ principalId: actor.principalId, label: actor.name }, "SANCTIONS_LIFTED", "principal", principalId, { count: lifted.count });
+  await audit({ principalId: actor.principalId, label: actor.name, email: actor.email, role: actor.actorRole }, "SANCTIONS_LIFTED", "principal", principalId, { count: lifted.count });
 }
 
 /** A moderator removes a message directly (outside a report), e.g. from a space. */
@@ -178,11 +180,18 @@ export async function removeMessage(actor: MajlisActor, messageId: string, now =
     prisma.moderationAction.create({ data: { action: "REMOVE_MESSAGE", messageId, targetPrincipalId: message.senderPrincipalId, actorPrincipalId: actor.principalId } }),
     prisma.contentReport.updateMany({ where: { messageId, status: "OPEN" }, data: { status: "ACTIONED", resolvedAt: now, resolvedByPrincipalId: actor.principalId } }),
   ]);
-  await audit({ principalId: actor.principalId, label: actor.name }, "MESSAGE_REMOVED", "message", messageId, { subject: message.senderPrincipalId });
+  await audit({ principalId: actor.principalId, label: actor.name, email: actor.email, role: actor.actorRole }, "MESSAGE_REMOVED", "message", messageId, { subject: message.senderPrincipalId });
 }
 
 export async function recentAudit(actor: MajlisActor, take = 40) {
   if (!mayModerate(actor)) throw new MajlisError("Not available.", 404);
-  const rows = await prisma.moderationAuditLog.findMany({ orderBy: { createdAt: "desc" }, take });
+  // The table also holds the admin activity log (lib/audit/admin-log.ts):
+  // show only the moderation and sponsor rows this page always showed.
+  const rows = await prisma.moderationAuditLog.findMany({
+    where: { OR: [{ action: { startsWith: "REPORT_" } }, { action: { startsWith: "SPONSOR_" } }, { action: { in: ["SANCTIONS_LIFTED", "MESSAGE_REMOVED", "GROUP_CREATED", "SLOW_MODE"] } }] },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: { id: true, actorLabel: true, action: true, subjectType: true, createdAt: true },
+  });
   return rows.map((r) => ({ id: r.id, actor: r.actorLabel, action: r.action, subjectType: r.subjectType, createdAt: r.createdAt.toISOString() }));
 }
