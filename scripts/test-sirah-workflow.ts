@@ -3105,6 +3105,55 @@ test("manual monthly early payment: the next cycle's receipt before it is due, o
   await rejectsWith(early(next.toISOString(), "#060606"), 400);
 });
 
+test("renewal sweep: no payment-due notice for a cycle already paid early and in review; an ordinary due order still gets one", async (t) => {
+  // Due today (Pakistan midnight, already passed), still PAID: the sweep has
+  // not run yet, so an early receipt for this cycle is accepted.
+  const today = Number(new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "Asia/Karachi" }).format(new Date()));
+  if (today > 27) return t.skip("needs a later grace day in the current month");
+  enableManual();
+  const cycle = { billingDay: today, graceDay: today + 1 };
+  const due = dueInMonthOf(new Date(), cycle);
+  const paidOnCycle = async (reference: string) => {
+    const saved = await create();
+    let order = await repriceSirah(saved.orderId, saved.userId, 0, "PK", "MONTHLY", "BANK_TRANSFER");
+    order = await evidence(order, saved.userId);
+    await approve(order, reference);
+    await prisma.sirahOrder.update({
+      where: { id: order.id },
+      data: { cycleBillingDay: cycle.billingDay, cycleGraceDay: cycle.graceDay, cycleFirstDueAt: due, nextBillingAt: due, accessEndsAt: graceEndFor(due, cycle) },
+    });
+    return { saved, orderId: order.id };
+  };
+  const paidEarly = await paidOnCycle("sweep-early-first");
+  const ordinary = await paidOnCycle("sweep-ordinary-first");
+  const live = await publicSirahOrder(paidEarly.orderId, paidEarly.saved.userId);
+  await submitSirahEvidence(
+    paidEarly.orderId,
+    paidEarly.saved.userId,
+    {
+      revision: live.revision,
+      method: "BANK_TRANSFER",
+      route: "UPLOAD",
+      payerName: "Synthetic Payer",
+      transactionReference: "sweep-early-second",
+      cycleDueAt: due.toISOString(),
+    },
+    { data: await sharp({ create: { width: 2, height: 2, channels: 3, background: "#070707" } }).png().toBuffer(), name: "receipt.png" },
+    String(live.terms?.version || approvedTestTerms.version),
+  );
+  assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: paidEarly.orderId } })).paymentState, "AWAITING_REVIEW");
+
+  await maintainSirahOrders();
+
+  const early = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: paidEarly.orderId } });
+  assert.equal(early.paymentState, "AWAITING_REVIEW", "the receipt stays in review");
+  assert.equal(early.enrolmentState, "ACTIVE");
+  assert.equal(await prisma.sirahNotification.count({ where: { orderId: paidEarly.orderId, kind: "RENEWAL_DUE" } }), 0);
+  const plain = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: ordinary.orderId } });
+  assert.equal(plain.paymentState, "UNPAID", "an ordinary due order is marked due as before");
+  assert.ok((await prisma.sirahNotification.count({ where: { orderId: ordinary.orderId, kind: "RENEWAL_DUE" } })) >= 1);
+});
+
 test("manual annual entitlement and cancelled manual monthly dates survive later confirmations", async () => {
   enableManual();
   const saved = await create("PK", "ANNUAL");
