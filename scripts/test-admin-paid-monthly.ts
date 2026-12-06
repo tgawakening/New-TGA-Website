@@ -8,7 +8,7 @@ const file = (relative: string) => pathToFileURL(path.resolve(__dirname, relativ
 class TestError extends Error { constructor(message: string, public status = 400) { super(message); } }
 type Payment = { id: string; orderId: string; periodId: string | null; amountMinor: number; currency: string; receivedAt: Date; method: string };
 type Period = { id: string; planId: string; periodMonth: string; dueAt: Date; amountMinor: number; arrearsPartMinor: number };
-let order: Record<string, unknown>, plan: Record<string, unknown> | null, payments: Payment[], periods: Period[];
+let order: Record<string, unknown>, plan: Record<string, unknown> | null, payments: Payment[], periods: Period[], confirmed: Record<string, unknown> | null;
 const tx = {
   sirahCohort: { findUnique: async () => null },
   user: { findUnique: async () => null, create: async () => ({ id: "user", status: "ACTIVE" }) },
@@ -31,10 +31,11 @@ mock.module(file("../services/sirah-registration.service.ts"), { namedExports: {
   SirahError: TestError, ensureSirahCourse: async () => ({ id: "course" }),
   createSirahOrderRecord: async (_tx: unknown, data: Record<string, unknown>) => { order = { id: "order", reference: "REF", ...data }; return order; },
   auditSirah: async () => {},
+  jsonValue: (value: unknown) => value,
 } });
 mock.module(file("../services/sirah-confirmation.service.ts"), { namedExports: {
   serializable: async (work: (arg: typeof tx) => unknown) => work(tx),
-  confirmSirahPaymentInTransaction: async () => { order.paymentState = "PAID"; order.enrolmentState = "ACTIVE"; },
+  confirmSirahPaymentInTransaction: async (_tx: unknown, input: Record<string, unknown>) => { confirmed = input; order.paymentState = "PAID"; order.enrolmentState = "ACTIVE"; },
 } });
 mock.module(file("../lib/sirah/direct-upload.ts"), { namedExports: { readDirectUpload: async () => { throw new Error("unexpected upload"); }, verifyDirectUpload: async () => { throw new Error("unexpected upload"); } } });
 mock.module(file("../services/sirah-receipts.service.ts"), { namedExports: { validateSirahReceipt: async () => { throw new Error("unexpected receipt"); } } });
@@ -42,7 +43,7 @@ let create: typeof import("../services/sirah-admin-paid-registration.service").c
 let snapshot: typeof import("../services/sirah-payment-plan.service").planSnapshot;
 let savePlan: typeof import("../services/sirah-payment-plan.service").savePaymentPlan;
 before(async () => { ({ createAdminPaidRegistration: create } = await import("../services/sirah-admin-paid-registration.service")); ({ planSnapshot: snapshot, savePaymentPlan: savePlan } = await import("../services/sirah-payment-plan.service")); });
-beforeEach(() => { order = {}; plan = null; payments = []; periods = []; });
+beforeEach(() => { order = {}; plan = null; payments = []; periods = []; confirmed = null; });
 const localDate = new Date(Date.now() - 40 * 86400000).toISOString().slice(0, 10);
 const base = { fullName: "Test Student", email: "student@example.test", phone: "03001234567", country: "PK", cohort: "beyond-chronology-2026", amount: "1500", method: "CASH" as const, paymentDate: localDate, scope: "00000000-0000-4000-8000-000000000000" };
 test("monthly add-registration makes a plan and links its received payment to month one", async () => {
@@ -98,4 +99,34 @@ test("an oversized payment does not prevent a later fitting payment from coverin
   const saved = await savePlan(tx as unknown as Prisma.TransactionClient, "order", "PKR", { monthly: "1500", arrearsPart: "0", billingDay: 1, firstDue, openingArrears: "0" });
   assert.equal(payments[0].periodId, null); assert.equal(payments[1].periodId, periods[0].id);
   assert.deepEqual(saved.reconciliation, { linkedCount: 1, unlinkedCount: 1 });
+});
+
+const monthlyTerms = { version: "TEST-MONTHLY-TERMS", commitment: "c", cancellation: "c", refund: "r", access: "a", tax: "t", cancellationTiming: "IMMEDIATE", failedPaymentAccess: "KEEP", refundAccess: "REVOKE", refundBilling: "CANCEL" };
+test("standard monthly add-registration (catalogue fee, bank transfer / JazzCash) has no plan, locks the monthly terms and starts the cycle on the payment date", async (t) => {
+  process.env.SIRAH_MONTHLY_TERMS_JSON = JSON.stringify(monthlyTerms);
+  t.after(() => { delete process.env.SIRAH_MONTHLY_TERMS_JSON; });
+  for (const method of ["BANK_TRANSFER", "JAZZCASH"] as const) {
+    order = {}; plan = null; payments = []; periods = []; confirmed = null;
+    await create({ ...base, plan: "MONTHLY", method, amount: "3500" }, "admin:test");
+    assert.equal(plan, null, method); assert.equal(periods.length, 0);
+    assert.equal(payments.length, 1); assert.equal(payments[0].periodId, null); assert.equal(payments[0].amountMinor, 350000);
+    assert.equal(order.pricingVersion, "admin-paid-registration-v1");
+    assert.equal((order.terms as { version: string }).version, "TEST-MONTHLY-TERMS");
+    const input = confirmed as Record<string, unknown> | null;
+    assert.equal((input?.cycleAnchorAt as Date).toISOString(), `${localDate}T12:00:00.000Z`);
+    assert.equal((input?.receivedAt as Date).toISOString(), `${localDate}T12:00:00.000Z`);
+  }
+});
+
+test("a bank transfer monthly student at another amount is bespoke and keeps the plan", async () => {
+  await create({ ...base, plan: "MONTHLY", method: "BANK_TRANSFER", amount: "3000" }, "admin:test");
+  assert.ok(plan); assert.equal((plan as { monthlyMinor: number }).monthlyMinor, 300000);
+  assert.equal(payments[0].periodId, periods[0].id);
+});
+
+test("a standard fee without configured monthly terms keeps the plan: the student could not pay in the LMS", async () => {
+  delete process.env.SIRAH_MONTHLY_TERMS_JSON;
+  await create({ ...base, plan: "MONTHLY", method: "BANK_TRANSFER", amount: "3500" }, "admin:test");
+  assert.ok(plan); assert.equal(order.terms, undefined);
+  assert.equal(payments[0].periodId, periods[0].id);
 });

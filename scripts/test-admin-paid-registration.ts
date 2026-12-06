@@ -66,17 +66,20 @@ test("an existing account is reused without changing its password or profile", a
   assert.equal(table("sirahOrder")[0].userId, existing.id);
 });
 test("each supported payment method records its real provider and active course access", async () => {
+  // Paid recently: a manual student's cycle starts on the payment date, so an
+  // old payment date would (correctly) have run out by now.
+  const paymentDate = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
   for (const method of ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "STRIPE", "CASH", "OTHER"] as const) {
     tables.clear();
-    await service.createAdminPaidRegistration({ ...input(method), plan: "MONTHLY" }, "reviewer:test");
+    await service.createAdminPaidRegistration({ ...input(method), plan: "MONTHLY", paymentDate }, "reviewer:test");
     assert.equal(table("sirahOrder")[0].method, method);
     assert.equal(table("sirahLedgerPayment")[0].method, method);
     assert.equal(table("sirahPaymentEvent")[0].provider, method);
     assert.equal(table("sirahOrder")[0].ledgerFeeMinor, null);
     assert.equal(table("sirahPaymentPlan").length, 1);
     assert.equal(table("sirahPaymentPlan")[0].monthlyMinor, 1200000);
-    assert.equal(table("sirahPaymentPlan")[0].billingDay, 20);
-    assert.equal((table("sirahPaymentPlan")[0].firstDueAt as Date).toISOString().slice(0, 10), "2026-01-20");
+    assert.equal(table("sirahPaymentPlan")[0].billingDay, Number(paymentDate.slice(-2)));
+    assert.equal((table("sirahPaymentPlan")[0].firstDueAt as Date).toISOString().slice(0, 10), paymentDate);
     assert.equal(table("sirahLedgerPayment")[0].periodId, table("sirahPaymentPeriod")[0].id);
     assert.equal(confirmation.canAccessSirah(table("sirahOrder")[0] as Parameters<typeof confirmation.canAccessSirah>[0]), true);
   }

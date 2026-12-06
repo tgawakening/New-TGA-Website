@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_BATCH } from "@/lib/sirah/catalog";
-import type { SirahTerms } from "@/lib/sirah/config";
+import { termsFor, type SirahTerms } from "@/lib/sirah/config";
 import { serializable } from "./sirah-confirmation.service";
 import { SirahError } from "./sirah-registration.service";
 
@@ -64,6 +64,15 @@ export function snapshotSirahCohort(
         }
       : {}),
   };
+}
+/** The monthly payment terms a standard student's order locks, exactly as a
+ * self-registration does (current terms with the confirmed cohort dates), or
+ * null when they are not configured or the cohort cannot take payment yet. */
+export async function standardMonthlyTerms(
+  db: Pick<Prisma.TransactionClient, "sirahCohort">,
+  countryCode: string,
+) {
+  return snapshotSirahCohort(termsFor("MONTHLY", countryCode), await publicSirahCohort(db));
 }
 export async function updateSirahCohort(
   input: {

@@ -23,7 +23,8 @@ import { TEACHER_ACCOUNT_HREF } from "@/lib/app/nav";
 import { resolveTodayViewer } from "@/lib/today/viewer";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import { currentCycle, shownDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
-import { isPaidManualMonthly, PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
+import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
+import { readBespokeSignals } from "@/services/sirah-bespoke-signals.service";
 import { planSnapshot } from "@/services/sirah-payment-plan.service";
 import {
   processDueManualSubscriptions,
@@ -87,8 +88,7 @@ export default async function DashboardPage() {
           providerSubscriptionId: true,
           paymentPlan: { select: { id: true } },
           programmeEnd: true,
-          // Early payment is never offered to an order approved from a plan.
-          audits: { where: { action: PLAN_ACTIVATION_ACTION }, select: { id: true }, take: 1 },
+          pricingVersion: true,
         },
         orderBy: { createdAt: "desc" },
       })
@@ -124,7 +124,8 @@ export default async function DashboardPage() {
         ledger,
         early: {
           hasPaymentPlan: !!order.paymentPlan,
-          planActivated: order.audits.length > 0,
+          // Bespoke arrangements stay with staff: never offered early payment.
+          bespoke: await readBespokeSignals(prisma, { id: order.id, userId: refreshedUser.id, pricingVersion: order.pricingVersion }),
           nextBillingAt: order.nextBillingAt,
           programmeEnd: order.programmeEnd,
         },
@@ -224,12 +225,12 @@ export default async function DashboardPage() {
           ({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt, cancelledAt, nextBillingAt, accessEndsAt, ...row }) => {
             // Server-only: which registration row the order wrote and its
             // provider and plan links (not sent to the page).
-            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, audits, ...order } = row;
+            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, pricingVersion, ...order } = row;
             void registrationId;
             void providerSubscriptionId;
             void paymentPlan;
             void programmeEnd;
-            void audits;
+            void pricingVersion;
             return {
             ...order,
             createdAt: order.createdAt.toISOString(),

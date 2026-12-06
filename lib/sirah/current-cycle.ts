@@ -13,6 +13,7 @@
  * (lib/sirah/billing-cycle.ts): the cycle due on 7 December is "December 2026". */
 
 import { addCycles, CYCLE_PAYMENTS, cycleGraceEnd, dueAfterPayments, orderCycle, type CycleFields } from "./billing-cycle";
+import { bespokeSignalReason, type BespokeSignals } from "./standard-monthly";
 
 const MANUAL = ["BANK_TRANSFER", "JAZZCASH"];
 const CARD = ["STRIPE", "PAYPAL"];
@@ -41,8 +42,9 @@ export type EarlyPayInput = {
   hasBillingProfile: boolean;
   /** The order has a staff ledger plan (those pay through payment support). */
   hasPaymentPlan: boolean;
-  /** The order was approved from a monthly plan (MONTHLY_PLAN_ACCESS_APPROVED). */
-  planActivated: boolean;
+  /** Bespoke arrangements (lib/sirah/standard-monthly.ts): fee reduction,
+   * plan approval, agreement, settlement, scholarship, sponsor. */
+  bespoke: BespokeSignals;
   /** The stored SirahOrder.nextBillingAt. */
   nextBillingAt: Date | null;
   programmeEnd?: Date | null;
@@ -56,12 +58,13 @@ export type EarlyPay = { upcomingMonth: string; upcomingDueAt: string };
  * the due date, and also once it has passed while the order still reads PAID.
  * Shared by the card (what to offer) and submitSirahEvidence (what to accept).
  * Never for a card / PayPal order or one with a provider subscription: those
- * renew on their own, so a manual payment could charge the month twice. */
+ * renew on their own, so a manual payment could charge the month twice. Never
+ * for a ledger plan or a bespoke arrangement: those stay with staff. */
 export function earlyPayEligible(order: EarlyPayInput, now: Date): EarlyPay | null {
   if (!MANUAL.includes(order.method || "") || order.hasBillingProfile) return null;
   if (order.plan !== "MONTHLY" || order.paymentState !== "PAID" || order.enrolmentState !== "ACTIVE" || order.cancelled) return null;
   if (order.paidCount < 1 || order.paidCount >= CYCLE_PAYMENTS) return null;
-  if (order.hasPaymentPlan || order.planActivated) return null;
+  if (order.hasPaymentPlan || bespokeSignalReason(order.bespoke)) return null;
   const due = order.nextBillingAt;
   if (!due) return null;
   if (order.programmeEnd && order.programmeEnd <= now) return null;
@@ -93,7 +96,7 @@ export type CurrentCycleInput = {
   /** Ledger plan periods, when staff manage this order's months on a plan. */
   ledger?: LedgerPeriod[] | null;
   /** For early payment (earlyPayEligible); absent means not offered. */
-  early?: Pick<EarlyPayInput, "hasPaymentPlan" | "planActivated" | "nextBillingAt" | "programmeEnd">;
+  early?: Pick<EarlyPayInput, "hasPaymentPlan" | "bespoke" | "nextBillingAt" | "programmeEnd">;
 };
 
 type Money = { amountMinor: number; currency: string };
