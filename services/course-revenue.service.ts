@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { currencyScale, SIRAH_SLUG } from "@/lib/sirah/catalog";
-import { addMoney, moneyGroups, planNextDueTotals, revenueProgram, type CourseIdentity } from "@/lib/sirah/course-revenue";
+import { addMoney, moneyGroups, planNextDueTotals, revenueProgram, sirahOrderReceivedMoney, type CourseIdentity, type RevenueEvent, type RevenueLedger } from "@/lib/sirah/course-revenue";
 import type { BillingCycle } from "@/lib/sirah/billing-cycle";
 import { sirahBillingCycle } from "./sirah-billing-cycle.service";
 import type { PlanTerms, StoredPeriod } from "@/lib/sirah/payment-plan";
@@ -9,17 +9,11 @@ import { inRevenuePeriod, reportPeriod, type RevenuePeriod } from "@/lib/sirah/c
 
 type Payment = { id: string; amount: number; currency: string; provider: string; status: string; paidAt: Date | null; createdAt: Date; rawPayloadJson: unknown };
 type Legacy = { id: string; paymentReference: string | null; pricingSnapshot: unknown; course: CourseIdentity; status: string; finalAmount: number; selectedCurrency: string; payment: Payment | null };
-type Event = { id: string; provider: string; amountMinor: number; currency: string; createdAt: Date; kind?: string };
-type Ledger = { id: string; method: string; amountMinor: number; currency: string; receivedAt: Date };
+type Event = RevenueEvent;
+type Ledger = RevenueLedger;
 type Order = { reference: string; course: CourseIdentity; currency: string; amountMinor: number; paymentState: string; enrolmentState: string; events: Event[]; audits?: { detail: unknown; createdAt: Date }[]; ledgerPayments: Ledger[]; paymentPlan: (PlanTerms & { periods: StoredPeriod[] }) | null };
 type Bucket = { id: string; title: string; received: Map<string, number>; refunds: Map<string, number>; undatedRefunds: number; methods: Map<string, number>; pending: Map<string, number>; due: Map<string, number>; upcoming: Map<string, number>; ambiguous: Map<string, number>; pendingCount: number; review: { id: string; reference: string; amountMinor: number; currency: string; method: string; receivedAt: Date }[]; latest: Date | null };
 const method = (value: string) => value === "BANK" ? "BANK_TRANSFER" : value;
-const DAY = 24 * 60 * 60 * 1000;
-
-/** Conservative comparison: candidates are reviewed separately, never silently doubled. */
-function couldMatch(entry: Ledger, event: Event) {
-  return entry.currency === event.currency && entry.amountMinor === event.amountMinor && method(entry.method) === method(event.provider) && Math.abs(entry.receivedAt.getTime() - event.createdAt.getTime()) < 2 * DAY;
-}
 // Legacy GBP values are pence; other legacy currency values are whole units.
 function legacyMinor(amount: number, currency: string) {
   const result = currency === "GBP" ? amount : amount * 10 ** currencyScale(currency);
@@ -61,26 +55,16 @@ export function aggregateCourseRevenue(courses: CourseIdentity[], registrations:
   }
   for (const order of orders) {
     const b = bucket(order.course, "sirah");
-    const receivedEvents = order.events.filter(event => event.kind !== "REFUND");
-    for (const event of receivedEvents) {
-      const matches = order.ledgerPayments.filter(entry => couldMatch(entry, event));
-      const recordedAt = event.id.startsWith("admin-paid:") && matches.length === 1 && receivedEvents.filter(other => couldMatch(matches[0], other)).length === 1 ? matches[0].receivedAt : event.createdAt;
-      received(b, event.currency, event.provider, event.amountMinor, recordedAt);
-    }
+    // Received money and review candidates: lib/sirah/course-revenue.ts.
+    const money = sirahOrderReceivedMoney(order.events, order.ledgerPayments);
+    for (const item of money.received) received(b, item.currency, item.provider, item.amountMinor, item.at);
     for (const event of order.events.filter(item => item.kind === "REFUND")) {
       const audit = order.audits?.find(item => item.detail && typeof item.detail === "object" && !Array.isArray(item.detail) && (item.detail as { refundId?: unknown }).refundId === event.id);
       if (period.key !== "all" && !audit) { b.undatedRefunds++; continue; }
       if (inRevenuePeriod(audit?.createdAt ?? event.createdAt, period)) addMoney(b.refunds, event.currency, event.amountMinor);
     }
-    for (const entry of order.ledgerPayments) {
-      const matches = receivedEvents.filter(event => couldMatch(entry, event));
-      // Staff-created paid registrations write both records atomically; a
-      // unique match is a known duplicate, not additional revenue.
-      if (matches.length === 1 && matches[0].id.startsWith("admin-paid:") && order.ledgerPayments.filter(other => couldMatch(other, matches[0])).length === 1) continue;
-      // The legacy ledger has no link proving whether other entries on this
-      // order are the same money as an event. Keep them visible for review.
-      if (receivedEvents.length) { if (inRevenuePeriod(entry.receivedAt, period)) { b.review.push({ id: entry.id, reference: order.reference, amountMinor: entry.amountMinor, currency: entry.currency, method: entry.method, receivedAt: entry.receivedAt }); addMoney(b.ambiguous, entry.currency, entry.amountMinor); } continue; }
-      received(b, entry.currency, entry.method, entry.amountMinor, entry.receivedAt);
+    for (const entry of money.ambiguous) {
+      if (inRevenuePeriod(entry.receivedAt, period)) { b.review.push({ id: entry.id, reference: order.reference, amountMinor: entry.amountMinor, currency: entry.currency, method: entry.method, receivedAt: entry.receivedAt }); addMoney(b.ambiguous, entry.currency, entry.amountMinor); }
     }
     const pending = ["UNPAID", "PROCESSING", "AWAITING_REVIEW"].includes(order.paymentState) && !["CANCELLED", "COMPLETED"].includes(order.enrolmentState);
     if (pending) { b.pendingCount++; if (!order.paymentPlan) addMoney(b.pending, order.currency, order.amountMinor); }

@@ -10,9 +10,11 @@ import { normalizeSirahPhone } from "@/lib/sirah/phone";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { readDirectUpload, verifyDirectUpload } from "@/lib/sirah/direct-upload";
 import { validateSirahReceipt } from "./sirah-receipts.service";
-import { auditSirah, createSirahOrderRecord, ensureSirahCourse, SirahError } from "./sirah-registration.service";
+import { auditSirah, createSirahOrderRecord, ensureSirahCourse, jsonValue, SirahError } from "./sirah-registration.service";
+import { standardMonthlyTerms } from "./sirah-cohort.service";
 import { confirmSirahPaymentInTransaction, serializable } from "./sirah-confirmation.service";
 import { savePaymentPlan } from "./sirah-payment-plan.service";
+import { ADMIN_PAID_PRICING_VERSION, isStandardMonthlyFee } from "@/lib/sirah/standard-monthly";
 
 export const adminPaidRegistrationSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
@@ -69,18 +71,29 @@ export async function createAdminPaidRegistration(input: z.infer<typeof adminPai
     } else {
       user = await tx.user.create({ data: { fullName: input.fullName, email: input.email, passwordHash, phoneCountryCode: phone.phoneCountryCode, phoneNumber: phone.phoneNumber, studentProfile: { create: { countryCode: input.country, countryName } } }, select: { id: true, status: true } });
     }
+    // A standard monthly student (catalogue fee, bank transfer / JazzCash) has
+    // no ledger plan: like a self-registered student, the cohort cycle set by
+    // the confirmation below tracks their months and they pay in the LMS, under
+    // the monthly terms locked here as registration does. Any other method or
+    // amount is a bespoke arrangement and keeps its plan, and so does a student
+    // whose terms cannot be locked (they could not pay in the LMS).
+    const terms = input.plan === "MONTHLY" && isStandardMonthlyFee({ countryCode: input.country, method: input.method, currency: price.currency, amountMinor })
+      ? await standardMonthlyTerms(tx, input.country)
+      : null;
+    const standard = !!terms;
     const order = await createSirahOrderRecord(tx, {
       userId: user.id, courseId: course.id, batchCode: input.cohort, requestKey: `admin-paid:${input.scope}`,
       phoneCountry: phone.phoneCountry, phoneE164: phone.phoneE164, countryCode: input.country, countryName, marketCode: price.market,
       plan: input.plan, method: input.method, currency: price.currency, amountMinor,
       totalMinor: input.plan === "MONTHLY" ? amountMinor * SIRAH_MONTHS : amountMinor,
-      pricingVersion: "admin-paid-registration-v1", ledgerFeeMinor: input.plan === "ANNUAL" ? amountMinor : null, ledgerFeeCurrency: input.plan === "ANNUAL" ? price.currency : null,
+      pricingVersion: ADMIN_PAID_PRICING_VERSION, ledgerFeeMinor: input.plan === "ANNUAL" ? amountMinor : null, ledgerFeeCurrency: input.plan === "ANNUAL" ? price.currency : null,
+      ...(terms ? { terms: jsonValue(terms) } : {}),
     });
     if (receipt) await tx.sirahReceipt.create({ data: { orderId: order.id, revision: 1, ...receipt } });
     await tx.sirahLedgerPayment.create({ data: { orderId: order.id, amountMinor, currency: price.currency, method: input.method, receivedAt, note: input.note || null, createdBy: actor } });
-    if (input.plan === "MONTHLY") await savePaymentPlan(tx, order.id, price.currency, { monthly: input.amount, arrearsPart: "0", billingDay: receivedAt.getUTCDate(), firstDue: input.paymentDate, openingArrears: "0", changeAt: "" });
-    await auditSirah(tx, order.id, actor, "ADMIN_PAID_REGISTRATION_CREATED", { method: input.method, paymentDate: input.paymentDate, amountMinor, currency: price.currency, note: input.note || null, receipt: !!receipt });
-    await confirmSirahPaymentInTransaction(tx, { orderId: order.id, eventId: `admin-paid:${randomUUID()}`, provider: input.method, amountMinor, currency: price.currency, actor, note: input.note, receivedAt, suppressNotices: true });
+    if (input.plan === "MONTHLY" && !standard) await savePaymentPlan(tx, order.id, price.currency, { monthly: input.amount, arrearsPart: "0", billingDay: receivedAt.getUTCDate(), firstDue: input.paymentDate, openingArrears: "0", changeAt: "" });
+    await auditSirah(tx, order.id, actor, "ADMIN_PAID_REGISTRATION_CREATED", { method: input.method, paymentDate: input.paymentDate, amountMinor, currency: price.currency, note: input.note || null, receipt: !!receipt, ledgerPlan: input.plan === "MONTHLY" && !standard });
+    await confirmSirahPaymentInTransaction(tx, { orderId: order.id, eventId: `admin-paid:${randomUUID()}`, provider: input.method, amountMinor, currency: price.currency, actor, note: input.note, receivedAt, cycleAnchorAt: receivedAt, suppressNotices: true });
     return { id: order.id, reference: order.reference, newAccount };
   });
 }

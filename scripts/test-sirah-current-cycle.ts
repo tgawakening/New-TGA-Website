@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dueAfterPayments } from "../lib/sirah/billing-cycle";
 import { currentCycle, earlyPayEligible, EARLY_PAY_WINDOW_DAYS, type CurrentCycleInput, type EarlyPayInput } from "../lib/sirah/current-cycle";
+import { NO_BESPOKE_SIGNALS, type BespokeSignals } from "../lib/sirah/standard-monthly";
 
 const pkt = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d) - 5 * 3600 * 1000);
 const cycle = { cycleBillingDay: 7, cycleGraceDay: 15, cycleFirstDueAt: pkt(2026, 12, 7) };
@@ -112,7 +113,7 @@ function early(over: Partial<EarlyPayInput> = {}): EarlyPayInput {
     cancelled: false,
     hasBillingProfile: false,
     hasPaymentPlan: false,
-    planActivated: false,
+    bespoke: NO_BESPOKE_SIGNALS,
     nextBillingAt: dec7,
     programmeEnd: null,
     cycle,
@@ -122,7 +123,7 @@ function early(over: Partial<EarlyPayInput> = {}): EarlyPayInput {
 const withEarly = (over: Partial<CurrentCycleInput> = {}, e: Partial<EarlyPayInput> = {}) =>
   order({
     method: "JAZZCASH",
-    early: { hasPaymentPlan: false, planActivated: false, nextBillingAt: dec7, programmeEnd: null, ...e },
+    early: { hasPaymentPlan: false, bespoke: NO_BESPOKE_SIGNALS, nextBillingAt: dec7, programmeEnd: null, ...e },
     ...over,
   });
 
@@ -168,7 +169,7 @@ test("early pay: Stripe, PayPal and any provider subscription are never offered 
 test("early pay: ledger-plan and plan-approved students stay on payment support", () => {
   const today = pkt(2026, 12, 6);
   assert.equal(earlyPayEligible(early({ hasPaymentPlan: true }), today), null);
-  assert.equal(earlyPayEligible(early({ planActivated: true }), today), null);
+  assert.equal(earlyPayEligible(early({ bespoke: { ...NO_BESPOKE_SIGNALS, planActivated: true } }), today), null);
   const ledger = currentCycle(
     withEarly(
       { ledger: [{ periodMonth: "2026-11", dueAt: new Date(Date.UTC(2026, 10, 7)), amountMinor: 350000, paidMinor: 350000 }] },
@@ -199,4 +200,15 @@ test("early pay: only a paid, active, uncancelled monthly order", () => {
   // Without the early inputs the card never offers it.
   const r = currentCycle(order({ method: "JAZZCASH" }), today);
   assert.ok(r?.state === "PAID" && r.earlyPay === null);
+});
+
+test("early pay: every bespoke arrangement stays with staff", () => {
+  const today = pkt(2026, 12, 6);
+  assert.ok(earlyPayEligible(early(), today), "standard student is offered it");
+  for (const signal of Object.keys(NO_BESPOKE_SIGNALS) as (keyof BespokeSignals)[]) {
+    const bespoke = { ...NO_BESPOKE_SIGNALS, [signal]: true };
+    assert.equal(earlyPayEligible(early({ bespoke }), today), null, signal);
+    const card = currentCycle(withEarly({}, { bespoke }), today);
+    assert.ok(card?.state === "PAID" && card.earlyPay === null, signal);
+  }
 });

@@ -73,6 +73,10 @@ export type VerifiedSirahPayment = {
   allowUnsubmittedManual?: boolean;
   receivedAt?: Date;
   suppressNotices?: boolean;
+  /** Manual first monthly payment only: when the money was paid, which the
+   * cohort cycle starts from instead of the moment it is recorded (staff
+   * entering a payment days later must not move the student's renewal). */
+  cycleAnchorAt?: Date;
 };
 export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionClient, input: VerifiedSirahPayment) {
     if (input.eventId.startsWith("manual:") && await tx.sirahAudit.findUnique({ where: { id: planReferenceAuditId(input.eventId) }, select: { id: true } }))
@@ -158,7 +162,7 @@ export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionCli
       order.plan === "MONTHLY" && order.paidCount === 0 && !terminal;
     const joinCycle =
       firstMonthly && ["BANK_TRANSFER", "JAZZCASH"].includes(method || "")
-        ? startCycle(start, await sirahBillingCycle(tx))
+        ? startCycle(input.cycleAnchorAt ?? start, await sirahBillingCycle(tx))
         : null;
     const leaveCycle = firstMonthly && method === "PAYPAL" && !!orderCycle(order);
     const effective = joinCycle
