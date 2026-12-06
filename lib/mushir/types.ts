@@ -8,7 +8,11 @@ export type MushirAudience =
   | "sponsor"
   | "staff" // Super Admin, Manager, Community Lead
   | "staff-manager" // Super Admin and Manager (review, students, payments)
-  | "super-admin";
+  | "super-admin"
+  /** A visitor who is not signed in (the login and password pages). Guest
+   * docs are public: never about a role, never about anyone's data. Only
+   * guests see them, and guests see nothing else. */
+  | "guest";
 
 export type MushirLink = { label: string; href: string };
 
@@ -58,6 +62,8 @@ export type MushirConfigResponse = {
   llm: boolean;
   firstName: string;
   topics: MushirTopic[];
+  /** Not signed in: public help only, always guided (never a model answer). */
+  guest?: boolean;
 };
 
 export const MUSHIR_LIMITS = {

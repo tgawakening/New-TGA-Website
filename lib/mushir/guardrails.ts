@@ -41,6 +41,13 @@ export const DEFERRAL_REPLY =
 export const UNKNOWN_REPLY =
   "I'm sorry, I don't have help notes on that, and I'd rather not guess. Your teachers can help with anything about the course itself, and the TGA team can help with your account or payments.";
 
+/** For a guest (not signed in): there are no teachers or account to point to yet. */
+export const GUEST_UNKNOWN_REPLY =
+  "I'm sorry, I don't have a note on that, and I'd rather not guess. Please contact the TGA team and they'll help you.";
+
+export const GUEST_DEFERRAL_REPLY =
+  "That's a question for people of knowledge, and I'm only a guide to the TGA platform, so I won't attempt an answer. Once you're enrolled, please ask your teachers, and they and the TGA scholars will guide you properly. May Allah make it easy for you.";
+
 export const LIMIT_REPLY =
   "I've reached my limit for written answers today, so please try again tomorrow, in shā' Allāh. In the meantime, here's the closest help I have:";
 

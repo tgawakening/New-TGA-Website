@@ -53,6 +53,58 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     body: "Open the account menu (your name at the foot of the sidebar on a computer, or the round button at the top right on a phone). From there you can switch between Light, Dark and System appearance, and sign out.",
   },
 
+  /* ── Guests (not signed in: the login and password pages) ──
+   * Public help only. These are answered word for word (a guest never gets a
+   * model answer), so each one must stand on its own. */
+  {
+    id: "guest-sign-in",
+    title: "Signing in",
+    audiences: ["guest"],
+    chip: "How do I sign in?",
+    keywords: "login log in log on sign in signin cannot log in access account dashboard student portal email password",
+    body: "Sign in on the login page with the email and password you created when you registered. Students sign in there and land in the student portal. Teachers use the \"Teacher portal sign in\" link under the form instead.",
+    links: [
+      { label: "Sign in", href: "/login" },
+      { label: "Teacher portal sign in", href: "/login?next=/seerah/classroom/teaching" },
+    ],
+  },
+  {
+    id: "guest-forgot-password",
+    title: "Forgot your password",
+    audiences: ["guest"],
+    chip: "I forgot my password",
+    keywords: "forgot password reset password change password lost password locked out wrong password reset link email not arrive",
+    body: "Choose \"Forgot password?\" under the sign-in form and enter the email you registered with. We'll email you a link to set a new password; it works once and expires after a short while. If it doesn't arrive within a few minutes, check your spam folder, then contact the TGA team.",
+    links: [{ label: "Forgot password", href: "/forgot-password" }],
+  },
+  {
+    id: "guest-register",
+    title: "Haven't registered yet",
+    audiences: ["guest"],
+    chip: "I haven't registered yet",
+    keywords: "register registration enrol enroll sign up signup create account new student join course no account",
+    body: "If you don't have an account yet, start with the registration page. You'll create your email and password there as you enrol, and can sign in with them afterwards.",
+    links: [{ label: "Register", href: "/seerah/register" }],
+  },
+  {
+    id: "guest-teacher-sign-in",
+    title: "Where teachers sign in",
+    audiences: ["guest"],
+    chip: "I'm a teacher",
+    keywords: "teacher teaching host instructor portal teacher sign in teacher login where do teachers",
+    body: "Teachers sign in through the teacher portal: use the \"Teacher portal sign in\" link under the sign-in form, with the same email and password as your account. You'll land in the teacher portal once signed in.",
+    links: [{ label: "Teacher portal sign in", href: "/login?next=/seerah/classroom/teaching" }],
+  },
+  {
+    id: "guest-contact",
+    title: "Contact the TGA team",
+    audiences: ["guest"],
+    chip: "Contact the TGA team",
+    keywords: "contact human person support team email problem issue help speak someone admin",
+    body: `For anything I can't help with, email the TGA team at ${TEAM_EMAIL}. Please include the email you registered with, if you have one.`,
+    links: [{ label: "Email the TGA team", href: `mailto:${TEAM_EMAIL}` }],
+  },
+
   /* ── Students ───────────────────────────────────────────── */
   {
     id: "student-today",
@@ -247,9 +299,18 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     id: "teacher-messages",
     title: "Answering students' messages",
     audiences: ["teacher"],
+    requiresFeature: "messages",
     keywords: "messages student questions reply inbox answer",
     body: "Messages collects your students' questions to you. Open a conversation to reply.",
     links: [{ label: "Open Messages", href: "/seerah/classroom/teaching/messages" }],
+  },
+  {
+    id: "teacher-messages-soon",
+    title: "Messages (coming soon)",
+    audiences: ["teacher"],
+    unlessFeature: "messages",
+    keywords: "messages student questions reply inbox answer chat",
+    body: "Messages, for private conversations with your students, is coming soon. It's listed under \"Coming soon\" in the menu. Until then, please take students' questions in class.",
   },
   {
     id: "teacher-earnings",

@@ -8,12 +8,11 @@ import { STAFF_VIEWS, type AppView, type NavItem } from "@/lib/app/nav";
  *
  * Who gets a feature before it launches is decided here, per feature, and the
  * same rule applies to every role (see PRELAUNCH_AUDIENCE):
- *   - "staff": The Majlis and Members are not launched yet, so only the team
- *     (Super Admin, Manager, Community Lead), who set up and moderate them,
- *     get the real thing. Teachers see Coming soon, like students.
- *   - "team": Messages and the sponsor area are already in use by teachers
- *     and staff (Messages is the teachers' inbox), so only students and
- *     sponsors see Coming soon.
+ *   - "staff": The Majlis, Members and Messages are not launched yet, so only
+ *     the team (Super Admin, Manager, Community Lead), who set up and moderate
+ *     them, get the real thing. Teachers see Coming soon, like students.
+ *   - "team": the sponsor area is already in use by teachers and staff, so
+ *     only students and sponsors see Coming soon.
  *
  * This is presentation only. It hides doors in the nav and puts a Coming-soon
  * page in front of these routes; it changes no permission, API route or server
@@ -65,7 +64,7 @@ export function isStaffViewer(views: readonly AppView[]) {
 export const PRELAUNCH_AUDIENCE: Record<GatedFeature, "staff" | "team"> = {
   majlis: "staff",
   members: "staff",
-  messages: "team",
+  messages: "staff",
   sponsor: "team",
 };
 

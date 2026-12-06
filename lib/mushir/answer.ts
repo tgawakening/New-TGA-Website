@@ -1,6 +1,6 @@
 import { VIEW_LABELS, type AppView } from "@/lib/app/nav";
-import { visibleDocs } from "./audience";
-import { DEFERRAL_REPLY, LIMIT_REPLY, UNKNOWN_REPLY, isDeenQuestion } from "./guardrails";
+import { guestDocs, visibleDocs } from "./audience";
+import { DEFERRAL_REPLY, GUEST_DEFERRAL_REPLY, GUEST_UNKNOWN_REPLY, LIMIT_REPLY, UNKNOWN_REPLY, isDeenQuestion } from "./guardrails";
 import { retrieve } from "./retrieve";
 import type { ChatMessage, ChatProvider, ChatUsage } from "./provider";
 import { reserve, type UsageStore } from "./usage";
@@ -191,4 +191,33 @@ export async function askMushir(input: MushirQuestion, ctx: MushirContext, deps:
   const used = cited.length ? cited : [docs[0]];
   const reply = stripCitations(result.text);
   return { reply, mode: "llm", sources: used.map(sourceOf), links: linksOf(used) };
+}
+
+/** Mushir for a guest (not signed in, e.g. on the login page). Guided only:
+ * this function has no provider, store or usage record, so it can never call
+ * the model or read anyone's data, whatever MUSHIR_ENABLED says. It answers
+ * from the public guest docs alone: a chip, the deen deferral, the closest
+ * guest note, or "contact the team". */
+export function askMushirGuest(input: MushirQuestion, docs: readonly MushirDoc[]): MushirReply {
+  const visible = guestDocs(docs);
+  const contact = visible.find((d) => d.id === "guest-contact");
+  const unknown = (): MushirReply => ({ reply: GUEST_UNKNOWN_REPLY, mode: "unknown", sources: [], links: contact?.links, suggestions: topicsFor(visible).slice(0, 4) });
+
+  if (input.topicId) {
+    const doc = visible.find((d) => d.id === input.topicId);
+    return doc ? guided(doc, [], visible) : unknown();
+  }
+
+  const question = (input.question ?? "").trim().slice(0, MUSHIR_LIMITS.questionChars);
+  if (!question) return unknown();
+  if (isDeenQuestion(question)) return { reply: GUEST_DEFERRAL_REPLY, mode: "deferral", sources: [] };
+
+  let hits = retrieve(question, visible);
+  if (!hits.length) {
+    const lastUser = [...cleanHistory(input.history)].reverse().find((t) => t.role === "user")?.content;
+    if (lastUser) hits = retrieve(`${question} ${lastUser}`, visible);
+  }
+  if (!hits.length) return unknown();
+  const found = hits.map((h) => h.doc);
+  return guided(found[0], found, visible);
 }

@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { Experience } from "@/components/indigo/motion/experience";
+import { Mushir } from "@/components/mushir/mushir";
 import { Wordmark } from "@/components/indigo/nav";
 import { indigoFontVariables } from "@/lib/fonts";
 import s from "./login.module.css";
@@ -29,6 +30,8 @@ export function AuthShell({ labelledBy, children }: { labelledBy: string; childr
         </section>
       </main>
       <Experience />
+      {/* Mushir for visitors: public, guided help with signing in (no model, no account data). */}
+      <Mushir guest island />
     </div>
   );
 }

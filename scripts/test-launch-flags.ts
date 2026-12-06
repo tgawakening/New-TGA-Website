@@ -5,9 +5,9 @@ import { applyLaunchGates, featureOpen, isLearnerOnly } from "../lib/app/launch-
 
 /* The launch gate is presentation only: with NEXT_PUBLIC_TGA_OPEN_FEATURES
  * unset, students and sponsors see Coming soon for The Majlis, Members,
- * Messages and the sponsor area. The Majlis and Members are not launched yet,
- * so teachers see Coming soon for them too; only the team (Super Admin,
- * Manager, Community Lead) gets them. Teachers keep Messages and Sponsorship. */
+ * Messages and the sponsor area. The Majlis, Members and Messages are not
+ * launched yet, so teachers see Coming soon for them too; only the team (Super
+ * Admin, Manager, Community Lead) gets them. Teachers keep Sponsorship. */
 
 test("learners (students and sponsors) are gated by default", () => {
   delete process.env.NEXT_PUBLIC_TGA_OPEN_FEATURES;
@@ -29,11 +29,11 @@ test("the team keeps every feature, even when viewing as a student", () => {
   }
 });
 
-test("a teacher sees The Majlis and Members as Coming soon, like students, but keeps Messages", () => {
+test("a teacher sees The Majlis, Members and Messages as Coming soon, like students", () => {
   for (const views of [["teacher"], ["teacher", "sponsor"]] as const) {
     assert.equal(featureOpen("majlis", views), false);
     assert.equal(featureOpen("members", views), false);
-    assert.equal(featureOpen("messages", views), true);
+    assert.equal(featureOpen("messages", views), false);
     assert.equal(featureOpen("sponsor", views), true);
   }
 });
@@ -56,10 +56,11 @@ test("a staff member's nav is unchanged", () => {
   assert.deepEqual(applyLaunchGates(nav, ["super_admin", "student"]), nav);
 });
 
-test("a teacher's nav: Messages stays open, The Majlis and Members are Coming soon", () => {
+test("a teacher's nav: The Majlis, Messages and Members are Coming soon", () => {
   const nav = applyLaunchGates(navFor("teacher", "teacher"), ["teacher"]);
-  assert.equal(nav.find((item) => item.id === "messages")?.soon, undefined);
-  assert.deepEqual(nav.filter((item) => item.soon).map((item) => item.id), ["majlis", "members"]);
+  assert.equal(nav.find((item) => item.id === "messages")?.soon, true);
+  assert.equal(nav.find((item) => item.id === "messages")?.primary, false);
+  assert.deepEqual(nav.filter((item) => item.soon).map((item) => item.id).sort(), ["majlis", "members", "messages"]);
   assert.equal(nav.find((item) => item.id === "majlis")?.primary, false);
   assert.equal(nav.find((item) => item.id === "account")?.href, "/account/profile");
 });

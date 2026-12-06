@@ -32,3 +32,10 @@ export function visibleDocs(docs: readonly MushirDoc[], views: readonly AppView[
   const audiences = audiencesFor(views);
   return docs.filter((doc) => docVisible(doc, audiences, views));
 }
+
+/** A guest (not signed in) sees only the public guest docs, and nothing else:
+ * no role, no launch gate, no data. Signed-in viewers never get these
+ * (audiencesFor never adds "guest"). */
+export function guestDocs(docs: readonly MushirDoc[]): MushirDoc[] {
+  return docs.filter((doc) => doc.audiences.includes("guest"));
+}

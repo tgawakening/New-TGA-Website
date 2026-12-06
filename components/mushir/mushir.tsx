@@ -34,53 +34,61 @@ const COULD_NOT_ANSWER = "Mushir couldn't answer just now.";
 
 type StreamEvent = { type: "delta"; text: string } | { type: "text"; text: string } | { type: "done"; reply: MushirReply } | { type: "error"; error: string };
 
-export const fetchTransport: MushirTransport = {
-  async config() {
-    const res = await fetch("/api/mushir", { cache: "no-store" });
-    if (!res.ok) throw new AskError(res.status === 401 ? "Please sign in again to use Mushir." : "Mushir couldn't load just now.");
-    return res.json();
-  },
-  async ask(body, options) {
-    const res = await fetch("/api/mushir", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" }, body: JSON.stringify(body) });
-    if (!res.ok) {
-      const data = await res.json().catch(() => null);
-      throw new AskError((data && typeof data.error === "string" && data.error) || COULD_NOT_ANSWER);
-    }
-    if (!(res.headers.get("content-type") ?? "").includes("ndjson") || !res.body) return (await res.json()) as MushirReply;
-
-    // Streamed: one JSON event a line (see app/api/mushir/route.ts).
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let text = "";
-    let reply: MushirReply | null = null;
-    const handle = (line: string) => {
-      if (!line.trim()) return;
-      let event: StreamEvent;
-      try {
-        event = JSON.parse(line) as StreamEvent;
-      } catch {
-        return;
+function apiTransport(url: string): MushirTransport {
+  return {
+    async config() {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new AskError(res.status === 401 ? "Please sign in again to use Mushir." : "Mushir couldn't load just now.");
+      return res.json();
+    },
+    async ask(body, options) {
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" }, body: JSON.stringify(body) });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new AskError((data && typeof data.error === "string" && data.error) || COULD_NOT_ANSWER);
       }
-      if (event.type === "delta" || event.type === "text") {
-        text = event.type === "delta" ? text + event.text : event.text;
-        options?.onText?.(text);
-      } else if (event.type === "done") reply = event.reply;
-      else if (event.type === "error") throw new AskError(event.error || COULD_NOT_ANSWER);
-    };
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      lines.forEach(handle);
-    }
-    handle(buffer + decoder.decode());
-    if (!reply) throw new AskError(COULD_NOT_ANSWER);
-    return reply;
-  },
-};
+      if (!(res.headers.get("content-type") ?? "").includes("ndjson") || !res.body) return (await res.json()) as MushirReply;
+
+      // Streamed: one JSON event a line (see app/api/mushir/route.ts).
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let text = "";
+      let reply: MushirReply | null = null;
+      const handle = (line: string) => {
+        if (!line.trim()) return;
+        let event: StreamEvent;
+        try {
+          event = JSON.parse(line) as StreamEvent;
+        } catch {
+          return;
+        }
+        if (event.type === "delta" || event.type === "text") {
+          text = event.type === "delta" ? text + event.text : event.text;
+          options?.onText?.(text);
+        } else if (event.type === "done") reply = event.reply;
+        else if (event.type === "error") throw new AskError(event.error || COULD_NOT_ANSWER);
+      };
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        lines.forEach(handle);
+      }
+      handle(buffer + decoder.decode());
+      if (!reply) throw new AskError(COULD_NOT_ANSWER);
+      return reply;
+    },
+  };
+}
+
+export const fetchTransport: MushirTransport = apiTransport("/api/mushir");
+
+/** For visitors who are not signed in (the login and password pages): public,
+ * guided help only. The server decides what a guest gets (app/api/mushir). */
+export const guestTransport: MushirTransport = apiTransport("/api/mushir?mode=guest");
 
 type Entry =
   | { id: string; role: "user"; text: string; topicId?: string; status: "sending" | "sent" | "failed"; error?: string }
@@ -101,6 +109,8 @@ type Entry =
 type LanternState = "idle" | "thinking" | "speaking" | "settle" | "still";
 
 const STORE_KEY = "tga-mushir-v1";
+/** A guest's conversation is kept apart, so it never mixes with a signed-in one. */
+const GUEST_STORE_KEY = "tga-mushir-guest-v1";
 const OPEN_EVENT = "tga:mushir-open";
 /** How long Mushir may stay silent: before the first word, and between words. */
 const SEND_TIMEOUT_MS = 25_000;
@@ -115,9 +125,9 @@ const uid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? cry
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const glide = (): ScrollBehavior => (reducedMotion() ? "auto" : "smooth");
 
-function load(): Entry[] {
+function load(key: string): Entry[] {
   try {
-    const raw = sessionStorage.getItem(STORE_KEY);
+    const raw = sessionStorage.getItem(key);
     const list = raw ? (JSON.parse(raw) as Entry[]) : [];
     if (!Array.isArray(list)) return [];
     // A send that was in flight when the tab reloaded did not finish.
@@ -152,12 +162,15 @@ function withIdleTimeout<T>(run: (bump: () => void) => Promise<T>) {
 }
 
 export function Mushir({
-  transport = fetchTransport,
+  guest = false,
+  transport = guest ? guestTransport : fetchTransport,
   island = false,
   floating = true,
   defaultOpen = false,
   initialEntries,
 }: {
+  /** Not signed in (the login and password pages): public, guided help only. */
+  guest?: boolean;
   transport?: MushirTransport;
   /** Outside the app shell (the admin workspace): carry the app tokens on this element. */
   island?: boolean;
@@ -182,23 +195,24 @@ export function Mushir({
   const scroller = React.useRef<HTMLDivElement>(null);
   const nearBottom = React.useRef(true);
   const titleId = React.useId();
+  const storeKey = guest ? GUEST_STORE_KEY : STORE_KEY;
 
   // Restore this tab's conversation after hydration (no server/client mismatch).
   React.useEffect(() => {
     if (restored) return;
-    setEntries(load());
+    setEntries(load(storeKey));
     setRestored(true);
-  }, [restored]);
+  }, [restored, storeKey]);
 
   React.useEffect(() => {
     if (!restored || initialEntries) return;
     try {
       const keep = entries.filter((e) => !(e.role === "assistant" && e.streaming)).map((e) => (e.role === "assistant" ? { ...e, live: undefined } : e));
-      sessionStorage.setItem(STORE_KEY, JSON.stringify(keep.slice(-30)));
+      sessionStorage.setItem(storeKey, JSON.stringify(keep.slice(-30)));
     } catch {
       /* storage full or blocked: the conversation simply isn't kept */
     }
-  }, [entries, restored, initialEntries]);
+  }, [entries, restored, initialEntries, storeKey]);
 
   React.useEffect(() => {
     const onOpen = () => {
@@ -456,7 +470,7 @@ export function Mushir({
             {/* While an answer is written, screen readers wait for the whole of it rather than every word. */}
             <ol className="flex flex-col gap-5" aria-live="polite" aria-relevant="additions" aria-busy={streaming || undefined}>
               <li>
-                <Welcome firstName={firstName} />
+                <Welcome firstName={firstName} guest={guest} />
                 <div className="mt-4">
                   {config ? (
                     <Chips topics={config.topics} onPick={(t) => send(t.label, t.id)} disabled={busy} label="Help topics" heading={entries.length ? undefined : "Popular topics"} />
@@ -582,7 +596,7 @@ function MushirMark({ className, onPrimary = false, state = "still" }: { classNa
   );
 }
 
-function Welcome({ firstName }: { firstName: string | null }) {
+function Welcome({ firstName, guest = false }: { firstName: string | null; guest?: boolean }) {
   return (
     <div className="mushir-rise flex flex-col items-center px-2 text-center">
       <MushirMark className="size-16" state="still" />
@@ -590,7 +604,9 @@ function Welcome({ firstName }: { firstName: string | null }) {
         As-salāmu ʿalaykum{firstName ? `, ${firstName}` : ""}
       </p>
       <p className="mt-2 max-w-[19rem] text-[0.92rem] leading-relaxed text-muted-foreground">
-        I&apos;m Mushir, your guide to TGA. Ask me anything about using the platform, or start with a topic below.
+        {guest
+          ? "I'm Mushir, your guide to TGA. I can help with signing in, resetting your password or registering. Start with a topic below."
+          : "I'm Mushir, your guide to TGA. Ask me anything about using the platform, or start with a topic below."}
       </p>
     </div>
   );

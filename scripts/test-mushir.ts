@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KNOWLEDGE } from "../lib/mushir/knowledge";
-import { audiencesFor, visibleDocs } from "../lib/mushir/audience";
+import { audiencesFor, guestDocs, visibleDocs } from "../lib/mushir/audience";
 import { retrieve } from "../lib/mushir/retrieve";
-import { isDeenQuestion, DEFERRAL_REPLY, UNKNOWN_REPLY } from "../lib/mushir/guardrails";
-import { askMushir, systemPrompt, topicsFor, type MushirDeps } from "../lib/mushir/answer";
+import { isDeenQuestion, DEFERRAL_REPLY, GUEST_DEFERRAL_REPLY, GUEST_UNKNOWN_REPLY, UNKNOWN_REPLY } from "../lib/mushir/guardrails";
+import { askMushir, askMushirGuest, systemPrompt, topicsFor, type MushirDeps } from "../lib/mushir/answer";
 import { reserve, type UsageStore } from "../lib/mushir/usage";
 import { openAICompatibleProvider, type ChatProvider, type ChatRequest } from "../lib/mushir/provider";
 import { mushirConfig } from "../lib/mushir/config";
@@ -574,4 +574,53 @@ test("markdown: only app paths, https and mailto links render; anything else sta
   assert.deepEqual(p, { t: "p", c: [{ t: "text", v: "Try this <b>now</b>" }] });
   // Underscores in words and maths are not emphasis.
   assert.deepEqual(parseMarkdown("snake_case 2*3*4"), [{ t: "p", c: [{ t: "text", v: "snake_case 2*3*4" }] }]);
+});
+
+/* ── guest mode (login and password pages) ─────────────── */
+
+test("guests see only the public guest notes, and signed-in viewers never get them", () => {
+  const guest = guestDocs(KNOWLEDGE);
+  assert.deepEqual(guest.map((d) => d.id).sort(), ["guest-contact", "guest-forgot-password", "guest-register", "guest-sign-in", "guest-teacher-sign-in"]);
+  for (const doc of guest) assert.deepEqual(doc.audiences, ["guest"]);
+  const allViews: AppView[] = ["student", "teacher", "sponsor", "super_admin", "manager", "community_lead"];
+  assert.equal(visibleDocs(KNOWLEDGE, allViews).some((d) => d.audiences.includes("guest")), false);
+  const contact = guest.find((d) => d.id === "guest-contact");
+  assert.ok(contact?.links?.some((l) => l.href === "mailto:globalawakeningchannel@gmail.com"));
+});
+
+test("a guest gets guided answers only: chips, retrieval, deferral and fallback", () => {
+  assert.equal(askMushirGuest({ topicId: "guest-forgot-password" }, KNOWLEDGE).mode, "guided");
+  const signIn = askMushirGuest({ question: "how do I log in?" }, KNOWLEDGE);
+  assert.equal(signIn.mode, "guided");
+  assert.equal(signIn.sources[0]?.id, "guest-sign-in");
+  assert.equal(askMushirGuest({ question: "I forgot my password" }, KNOWLEDGE).sources[0]?.id, "guest-forgot-password");
+  assert.equal(askMushirGuest({ question: "where do teachers sign in?" }, KNOWLEDGE).sources[0]?.id, "guest-teacher-sign-in");
+  assert.equal(askMushirGuest({ question: "I don't have an account, how do I register?" }, KNOWLEDGE).sources[0]?.id, "guest-register");
+  const deen = askMushirGuest({ question: "Is it haram to listen to music?" }, KNOWLEDGE);
+  assert.equal(deen.reply, GUEST_DEFERRAL_REPLY);
+  const unknown = askMushirGuest({ question: "write me a poem about the moon" }, KNOWLEDGE);
+  assert.equal(unknown.reply, GUEST_UNKNOWN_REPLY);
+  assert.equal(unknown.links?.[0]?.href, "mailto:globalawakeningchannel@gmail.com");
+});
+
+test("a guest can never reach a signed-in topic, even by id", () => {
+  for (const id of ["student-payments", "teacher-earnings", "staff-payments", "super-access", "sign-in"]) {
+    const reply = askMushirGuest({ topicId: id }, KNOWLEDGE);
+    assert.equal(reply.mode, "unknown");
+    assert.equal(reply.sources.length, 0);
+  }
+  const reply = askMushirGuest({ question: "how do I see my payments and receipts?" }, KNOWLEDGE);
+  assert.ok(reply.sources.every((s) => s.id.startsWith("guest-")));
+});
+
+test("askMushirGuest takes no provider: it cannot call the model, even with MUSHIR_ENABLED", () => {
+  // Its signature is (input, docs): there is no provider, store or viewer to pass.
+  assert.equal(askMushirGuest.length, 2);
+  process.env.MUSHIR_ENABLED = "true";
+  try {
+    const reply = askMushirGuest({ question: "how do I sign in?" }, KNOWLEDGE);
+    assert.notEqual(reply.mode, "llm");
+  } finally {
+    delete process.env.MUSHIR_ENABLED;
+  }
 });

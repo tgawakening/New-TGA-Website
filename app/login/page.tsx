@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { IndigoLoginForm } from "@/components/indigo/auth/login-form";
 import s from "@/components/indigo/auth/login.module.css";
 import { Experience } from "@/components/indigo/motion/experience";
+import { Mushir } from "@/components/mushir/mushir";
 import { Wordmark } from "@/components/indigo/nav";
 import { SirahNotice } from "@/components/sirah/sirah-notice";
 import { getCurrentUser } from "@/lib/auth/session";
@@ -102,6 +103,8 @@ export default async function LoginPage({
         </section>
       </main>
       <Experience />
+      {/* Mushir for visitors: public, guided help with signing in (no model, no account data). */}
+      <Mushir guest island />
     </div>
   );
 }
