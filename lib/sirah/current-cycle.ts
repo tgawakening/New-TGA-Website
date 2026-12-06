@@ -12,10 +12,65 @@
  * Months are named by the cycle's due date in the Pakistan calendar
  * (lib/sirah/billing-cycle.ts): the cycle due on 7 December is "December 2026". */
 
-import { addCycles, cycleGraceEnd, orderCycle, type CycleFields } from "./billing-cycle";
+import { addCycles, CYCLE_PAYMENTS, cycleGraceEnd, dueAfterPayments, orderCycle, type CycleFields } from "./billing-cycle";
 
 const MANUAL = ["BANK_TRANSFER", "JAZZCASH"];
 const CARD = ["STRIPE", "PAYPAL"];
+
+/** How far ahead of its due date a manual monthly cycle may be paid. */
+export const EARLY_PAY_WINDOW_DAYS = 10;
+
+/** The due date the card shows for a monthly order: on the cohort cycle it
+ * follows from the verified payment count, otherwise the stored next billing
+ * date (app/dashboard/page.tsx shows this; the early-pay check compares it). */
+export function shownDueDate(order: { plan: string; paidCount: number; cancelled: boolean; nextBillingAt: Date | null; cycle: CycleFields }) {
+  if (order.plan !== "MONTHLY" || order.cancelled) return order.nextBillingAt;
+  if (!orderCycle(order.cycle)) return order.nextBillingAt;
+  if (order.paidCount < 1 || order.paidCount >= CYCLE_PAYMENTS) return order.paidCount < 1 ? order.nextBillingAt : null;
+  return dueAfterPayments(order.cycle, order.paidCount);
+}
+
+export type EarlyPayInput = {
+  plan: string;
+  method: string | null;
+  paymentState: string;
+  enrolmentState: string;
+  paidCount: number;
+  cancelled: boolean;
+  /** The order has a provider subscription (card / PayPal auto-renewal). */
+  hasBillingProfile: boolean;
+  /** The order has a staff ledger plan (those pay through payment support). */
+  hasPaymentPlan: boolean;
+  /** The order was approved from a monthly plan (MONTHLY_PLAN_ACCESS_APPROVED). */
+  planActivated: boolean;
+  /** The stored SirahOrder.nextBillingAt. */
+  nextBillingAt: Date | null;
+  programmeEnd?: Date | null;
+  cycle: CycleFields;
+};
+
+export type EarlyPay = { upcomingMonth: string; upcomingDueAt: string };
+
+/** Whether a paid manual monthly student may send the receipt for their next
+ * cycle now, before the sweep marks it due: from EARLY_PAY_WINDOW_DAYS before
+ * the due date, and also once it has passed while the order still reads PAID.
+ * Shared by the card (what to offer) and submitSirahEvidence (what to accept).
+ * Never for a card / PayPal order or one with a provider subscription: those
+ * renew on their own, so a manual payment could charge the month twice. */
+export function earlyPayEligible(order: EarlyPayInput, now: Date): EarlyPay | null {
+  if (!MANUAL.includes(order.method || "") || order.hasBillingProfile) return null;
+  if (order.plan !== "MONTHLY" || order.paymentState !== "PAID" || order.enrolmentState !== "ACTIVE" || order.cancelled) return null;
+  if (order.paidCount < 1 || order.paidCount >= CYCLE_PAYMENTS) return null;
+  if (order.hasPaymentPlan || order.planActivated) return null;
+  const due = order.nextBillingAt;
+  if (!due) return null;
+  if (order.programmeEnd && order.programmeEnd <= now) return null;
+  // The cycle the student is offered must be the one the card shows.
+  const shown = shownDueDate({ ...order, nextBillingAt: due });
+  if (!shown || shown.getTime() !== due.getTime()) return null;
+  if (due.getTime() > now.getTime() + EARLY_PAY_WINDOW_DAYS * 86_400_000) return null;
+  return { upcomingMonth: cycleMonthLabel(due), upcomingDueAt: due.toISOString() };
+}
 
 export type LedgerPeriod = { periodMonth: string; dueAt: Date; amountMinor: number; paidMinor: number };
 
@@ -37,6 +92,8 @@ export type CurrentCycleInput = {
   cycle: CycleFields;
   /** Ledger plan periods, when staff manage this order's months on a plan. */
   ledger?: LedgerPeriod[] | null;
+  /** For early payment (earlyPayEligible); absent means not offered. */
+  early?: Pick<EarlyPayInput, "hasPaymentPlan" | "planActivated" | "nextBillingAt" | "programmeEnd">;
 };
 
 type Money = { amountMinor: number; currency: string };
@@ -62,6 +119,8 @@ export type CurrentCycle = { orderId: string; method: string | null } & (
       nextDueAt: string | null;
       /** A card / PayPal subscription charges the next cycle by itself. */
       autoCharge: boolean;
+      /** The next cycle may be paid now by receipt (manual payers only). */
+      earlyPay: EarlyPay | null;
     }
   | { state: "PAID_IN_FULL" }
   | { state: "PROGRAMME_PAID" }
@@ -127,6 +186,7 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
       month: paid ? ledgerMonthLabel(paid.periodMonth) : null,
       nextDueAt: iso(upcoming?.dueAt ?? order.nextDueAt),
       autoCharge: false,
+      earlyPay: null,
     };
   }
 
@@ -136,12 +196,16 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
 
   if (order.paymentState === "PAID") {
     if (!due) return { ...base, state: "PROGRAMME_PAID" };
+    const autoCharge = CARD.includes(order.method || "") && order.hasBillingProfile;
+    const earlyPay = !autoCharge && order.early ? earlyPayEligible({ ...order, ...order.early }, now) : null;
     return {
       ...base,
       state: "PAID",
       month: cycleMonthLabel(previousCycleStart(due, order.cycle)),
       nextDueAt: iso(due),
-      autoCharge: CARD.includes(order.method || "") && order.hasBillingProfile,
+      autoCharge,
+      // Only the cycle the card shows as next due, never a later one.
+      earlyPay: earlyPay && earlyPay.upcomingDueAt === iso(due) ? earlyPay : null,
     };
   }
   if (order.paymentState === "AWAITING_REVIEW")

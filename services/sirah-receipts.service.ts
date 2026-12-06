@@ -12,6 +12,8 @@ import { prisma } from "@/lib/prisma";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 
 import { sirahEvidenceSchema } from "@/lib/sirah/validation";
+import { earlyPayEligible } from "@/lib/sirah/current-cycle";
+import { PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
 import { z } from "zod";
 import {
   ownedSirahOrder,
@@ -184,22 +186,95 @@ export async function submitSirahEvidence(
   const claimedAmount = input.amount
     ? decimalToMinor(input.amount, order.currency)
     : null;
+  // Early payment: the receipt for the next cycle while the order still reads
+  // PAID (lib/sirah/current-cycle.ts earlyPayEligible). Only with a receipt.
+  const early = input.cycleDueAt !== undefined;
+  if (early && !receipt)
+    throw new SirahError("Please attach your payment receipt to continue.");
+  let earlyMonth = null as string | null;
   await serializable(async (tx) => {
-    const updated = await tx.sirahOrder.updateMany({
-      where: {
-        id: orderId,
-        userId,
-        revision: input.revision,
-        paymentState: { in: ["UNPAID", "REJECTED", "FAILED"] },
-        enrolmentState: { in: ["PENDING", "ACTIVE"] },
-      },
-      data: { paymentState: "AWAITING_REVIEW", revision: { increment: 1 } },
-    });
-    if (updated.count !== 1)
-      throw new SirahError(
-        "This submission has changed or is already being reviewed. Reload before resubmitting.",
-        409,
+    if (early) {
+      const current = await tx.sirahOrder.findFirst({
+        where: { id: orderId, userId },
+        include: { paymentPlan: { select: { id: true } } },
+      });
+      if (!current || current.revision !== input.revision || current.paymentState !== "PAID")
+        throw new SirahError(
+          "This submission has changed or is already being reviewed. Reload before resubmitting.",
+          409,
+        );
+      if (current.nextBillingAt?.getTime() !== Date.parse(input.cycleDueAt!))
+        throw new SirahError(
+          "This month's payment has changed. Reload the page to see what is due now.",
+          409,
+        );
+      const planActivated = await tx.sirahAudit.count({
+        where: { orderId, action: PLAN_ACTIVATION_ACTION },
+      });
+      const eligible = earlyPayEligible(
+        {
+          plan: current.plan,
+          method: current.method,
+          paymentState: current.paymentState,
+          enrolmentState: current.enrolmentState,
+          paidCount: current.paidCount,
+          cancelled: !!current.cancelledAt,
+          hasBillingProfile: !!current.providerSubscriptionId,
+          hasPaymentPlan: !!current.paymentPlan,
+          planActivated: planActivated > 0,
+          nextBillingAt: current.nextBillingAt,
+          programmeEnd: current.programmeEnd,
+          cycle: current,
+        },
+        new Date(),
       );
+      if (!eligible)
+        throw new SirahError(
+          "This month can't be paid early here. Reload the page, or contact payment support.",
+        );
+      if (
+        await tx.sirahReceipt.findFirst({
+          where: { orderId, sha256: receipt!.sha256 },
+          select: { id: true },
+        })
+      )
+        throw new SirahError(
+          "This receipt was already submitted for an earlier month. Upload the receipt for this payment.",
+          409,
+        );
+      const updated = await tx.sirahOrder.updateMany({
+        where: {
+          id: orderId,
+          userId,
+          revision: input.revision,
+          paymentState: "PAID",
+          nextBillingAt: current.nextBillingAt,
+        },
+        data: { paymentState: "AWAITING_REVIEW", revision: { increment: 1 } },
+      });
+      if (updated.count !== 1)
+        throw new SirahError(
+          "This submission has changed or is already being reviewed. Reload before resubmitting.",
+          409,
+        );
+      earlyMonth = eligible.upcomingMonth;
+    } else {
+      const updated = await tx.sirahOrder.updateMany({
+        where: {
+          id: orderId,
+          userId,
+          revision: input.revision,
+          paymentState: { in: ["UNPAID", "REJECTED", "FAILED"] },
+          enrolmentState: { in: ["PENDING", "ACTIVE"] },
+        },
+        data: { paymentState: "AWAITING_REVIEW", revision: { increment: 1 } },
+      });
+      if (updated.count !== 1)
+        throw new SirahError(
+          "This submission has changed or is already being reviewed. Reload before resubmitting.",
+          409,
+        );
+    }
     if (receipt)
       await tx.sirahReceipt.create({
         data: { orderId, revision: input.revision + 1, ...receipt },
@@ -222,6 +297,9 @@ export async function submitSirahEvidence(
       currency: order.currency,
       note: input.note || null,
       receiptHash: receipt?.sha256 || null,
+      // Same action, so admin approval reads it as usual; marks a payment
+      // sent before the sweep made its cycle due.
+      ...(early ? { early: true, cycleDueAt: input.cycleDueAt } : {}),
     });
     await queueSirahNotice(
       tx,
@@ -231,6 +309,10 @@ export async function submitSirahEvidence(
     );
   });
   await dispatchSirahNotifications(orderId).catch(() => {});
+  if (earlyMonth)
+    return {
+      message: `Your payment for ${earlyMonth} has been received. The TGA team verifies it before it counts as paid.`,
+    };
   return {
     message:
       "Your payment submission has been received. Enrolment confirmation follows admin approval.",

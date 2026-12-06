@@ -104,6 +104,20 @@ async function reconcileProcessingSirahOrders(now: Date, stripe?: Stripe) {
   }
   return { scanned: processing.length, paid, cleared, retained };
 }
+/** The order's receipt under review was sent early (submitSirahEvidence with
+ * cycleDueAt) for the cycle now due: the latest submission is marked early
+ * and names this same next billing date. */
+async function earlyReceiptInReview(order: { id: string; paymentState: string; nextBillingAt: Date | null }) {
+  if (order.paymentState !== "AWAITING_REVIEW" || !order.nextBillingAt) return false;
+  const latest = await prisma.sirahAudit.findFirst({
+    where: { orderId: order.id, action: "EVIDENCE_SUBMITTED" },
+    orderBy: { createdAt: "desc" },
+    select: { detail: true },
+  });
+  const detail = latest?.detail as { early?: unknown; cycleDueAt?: unknown } | null | undefined;
+  return detail?.early === true && typeof detail.cycleDueAt === "string" &&
+    Date.parse(detail.cycleDueAt) === order.nextBillingAt.getTime();
+}
 /** `options.stripe` is a test seam; production callers pass nothing and the
  * sweep uses the configured Sīrah Stripe client exactly as before. */
 export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
@@ -263,6 +277,9 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
     take: 100,
   });
   for (const order of due) {
+    // Paid early: this cycle's receipt is already with the team, so no
+    // "payment due" reminder. Ordinary due and overdue orders are unaffected.
+    if (await earlyReceiptInReview(order)) continue;
     const onLedgerPlan = !!order.paymentPlan && isPaidManualMonthly(order);
     if (onLedgerPlan) {
       const month = pakistanCalendarDate(order.nextBillingAt!).slice(0, 7);

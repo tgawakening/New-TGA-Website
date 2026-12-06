@@ -1,5 +1,5 @@
 import { sirahSchemaAvailable } from "@/lib/sirah/readiness";
-import { CYCLE_PAYMENTS, dueAfterPayments, orderCycle } from "@/lib/sirah/billing-cycle";
+import { orderCycle } from "@/lib/sirah/billing-cycle";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_PRICING_VERSION, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { redirect } from "next/navigation";
@@ -22,8 +22,8 @@ import { featureOpen } from "@/lib/app/launch-flags";
 import { TEACHER_ACCOUNT_HREF } from "@/lib/app/nav";
 import { resolveTodayViewer } from "@/lib/today/viewer";
 import { classroomClock } from "@/components/indigo/classroom/clock";
-import { currentCycle, type CurrentCycle } from "@/lib/sirah/current-cycle";
-import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
+import { currentCycle, shownDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
+import { isPaidManualMonthly, PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
 import { planSnapshot } from "@/services/sirah-payment-plan.service";
 import {
   processDueManualSubscriptions,
@@ -86,6 +86,9 @@ export default async function DashboardPage() {
           registrationId: true,
           providerSubscriptionId: true,
           paymentPlan: { select: { id: true } },
+          programmeEnd: true,
+          // Early payment is never offered to an order approved from a plan.
+          audits: { where: { action: PLAN_ACTIVATION_ACTION }, select: { id: true }, take: 1 },
         },
         orderBy: { createdAt: "desc" },
       })
@@ -119,6 +122,12 @@ export default async function DashboardPage() {
         accessEndsAt: order.accessEndsAt,
         cycle,
         ledger,
+        early: {
+          hasPaymentPlan: !!order.paymentPlan,
+          planActivated: order.audits.length > 0,
+          nextBillingAt: order.nextBillingAt,
+          programmeEnd: order.programmeEnd,
+        },
       },
       cycleNow,
     );
@@ -215,10 +224,12 @@ export default async function DashboardPage() {
           ({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt, cancelledAt, nextBillingAt, accessEndsAt, ...row }) => {
             // Server-only: which registration row the order wrote and its
             // provider and plan links (not sent to the page).
-            const { registrationId, providerSubscriptionId, paymentPlan, ...order } = row;
+            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, audits, ...order } = row;
             void registrationId;
             void providerSubscriptionId;
             void paymentPlan;
+            void programmeEnd;
+            void audits;
             return {
             ...order,
             createdAt: order.createdAt.toISOString(),
@@ -304,10 +315,5 @@ export default async function DashboardPage() {
  * confirmation uses when it stores nextBillingAt). A stored date written later
  * by a provider sync can drift from that anchor, so it is not used for cycle
  * orders. Orders on the legacy anniversary schedule (no cycle) keep their
- * stored provider date. */
-function nextDue(order: { plan: string; paidCount: number; cancelled: boolean; nextBillingAt: Date | null; cycle: Parameters<typeof orderCycle>[0] }) {
-  if (order.plan !== "MONTHLY" || order.cancelled) return order.nextBillingAt;
-  if (!orderCycle(order.cycle)) return order.nextBillingAt;
-  if (order.paidCount < 1 || order.paidCount >= CYCLE_PAYMENTS) return order.paidCount < 1 ? order.nextBillingAt : null;
-  return dueAfterPayments(order.cycle, order.paidCount);
-}
+ * stored provider date. Shared with the early-payment check. */
+const nextDue = shownDueDate;
