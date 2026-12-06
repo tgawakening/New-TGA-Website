@@ -101,7 +101,7 @@ export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionCli
     });
     const recovery = input.allowUnsubmittedManual === true &&
       input.expectedRevision !== undefined && !!input.note?.trim() &&
-      ["BANK_TRANSFER", "JAZZCASH"].includes(input.provider) &&
+      isManualMonthlyMethod(input.provider) &&
       canRecoverSirahManualPayment(order);
     const method = order.method || (recovery ? input.provider : null);
     if (

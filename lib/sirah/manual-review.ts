@@ -1,3 +1,5 @@
+import { isManualMonthlyMethod } from "./standard-monthly";
+
 /** Staff may recover a first manual payment without fabricating student evidence. */
 export function canRecoverSirahManualPayment(order: {
   method: string | null;
@@ -11,7 +13,7 @@ export function canRecoverSirahManualPayment(order: {
   providerOrderId?: string | null;
   providerSubscriptionId?: string | null;
 }) {
-  const manual = order.method === "BANK_TRANSFER" || order.method === "JAZZCASH";
+  const manual = isManualMonthlyMethod(order.method);
   const missingPakistanMethod = !order.method && order.countryCode === "PK" && order.currency === "PKR";
   return (manual || missingPakistanMethod) &&
     (["UNPAID", "REJECTED", "FAILED"].includes(order.paymentState) ||

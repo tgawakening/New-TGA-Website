@@ -8,6 +8,7 @@ import { isPaidManualMonthly, PERIOD_CORRECTED_ACTION, PLAN_ACTIVATION_ACTION } 
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { sirahBillingCycle } from "./sirah-billing-cycle.service";
 import { canAccessSirah } from "./sirah-confirmation.service";
+import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
 
 /** Whether staff approved this student from a paid period of the plan, and that
  * payment is still on record (moving it between periods keeps the approval). */
@@ -17,7 +18,7 @@ async function approvedFromPlan(order: SirahOrder, now: Date) {
   const detail = approval?.detail;
   if (!detail || typeof detail !== "object" || Array.isArray(detail) || typeof detail.paymentId !== "string" ||
       typeof detail.periodId !== "string" || typeof detail.amountMinor !== "number" || detail.currency !== order.currency ||
-      (detail.method !== "JAZZCASH" && detail.method !== "BANK_TRANSFER") || detail.fundsConfirmed !== true) return false;
+      typeof detail.method !== "string" || !isManualMonthlyMethod(detail.method) || detail.fundsConfirmed !== true) return false;
   const evidence = await prisma.sirahLedgerPayment.findUnique({ where: { id: detail.paymentId } });
   if (!evidence || evidence.orderId !== order.id || evidence.currency !== order.currency ||
       evidence.amountMinor !== detail.amountMinor || evidence.method !== (detail.method === "BANK_TRANSFER" ? "BANK" : detail.method)) return false;

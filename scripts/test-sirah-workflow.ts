@@ -19,6 +19,7 @@ import { migrateStandardMonthlyPlans, restoreStandardPlan } from "../services/si
 import { freezePeriods, savePaymentPlan } from "../services/sirah-payment-plan.service";
 import { readFlatAgreedFacts } from "../services/sirah-bespoke-signals.service";
 import { PLAN_ACTIVATION_ACTION } from "../lib/sirah/plan-activation";
+import { planCycleMove } from "../lib/sirah/billing-cycle-move";
 import test, { beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -4899,4 +4900,68 @@ test("the maintenance sweep never closes an open admin custom link early, and cl
   assert.equal(cleared.method, "STRIPE");
   assert.deepEqual(cleared.terms, issued.terms);
   assert.deepEqual(stub.expired, []);
+});
+
+test("EasyPaisa end to end: groups A and B migrate as flat agreed (never unknown method), pay in the LMS at their amount, approved once with no ledger row, and see their own EasyPaisa card", async () => {
+  const groupA = await legacyStudent(1, "2250", "EASYPAISA");
+  const groupB = await planActivatedStudent("2000", "EASYPAISA");
+
+  // The cohort-cycle planner treats EasyPaisa like bank transfer / JazzCash.
+  for (const { order } of [groupA, groupB]) {
+    const moved = planCycleMove({ ...order, cycleFirstDueAt: null }, new Date(), DEFAULT_SIRAH_CYCLE);
+    assert.doesNotMatch(moved.reason, /Unknown method/, order.reference);
+  }
+  assert.equal(planCycleMove({ ...groupA.order, cycleFirstDueAt: null }, new Date(), DEFAULT_SIRAH_CYCLE).outcome, "MOVE");
+
+  const ids = [groupA.order.id, groupB.order.id];
+  const dry = await migrateStandardMonthlyPlans({ orderIds: ids });
+  assert.deepEqual(dry.counts, { flat: 2, staffManaged: 0, needsReview: 0, skipped: 0, applied: 0 });
+  assert.deepEqual(dry.flatByGroup, { A: 1, B: 1 });
+  assert.deepEqual(dry.flatByMethod, { EASYPAISA: 2 });
+  for (const row of dry.rows) {
+    assert.equal(row.classification, "flat", row.reference);
+    assert.doesNotMatch(row.reason ?? "", /Unknown method/);
+  }
+  const applied = await migrateStandardMonthlyPlans({ apply: true, orderIds: ids });
+  assert.equal(applied.counts.applied, 2);
+  const a = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: groupA.order.id } });
+  assert.deepEqual([a.method, a.amountMinor, a.paidCount], ["EASYPAISA", 225000, 1]);
+  assert.deepEqual(await revenueOf(a.id), { received: 225000, ambiguous: 0 });
+
+  // Group B pays its agreed 2,000 in the LMS by EasyPaisa.
+  const b = groupB.order;
+  const due = await bringDueIntoWindow(b.id);
+  await payEarly(b.id, due.toISOString(), "#232323");
+  const review = await publicSirahOrder(b.id, b.userId);
+  assert.equal(review.amountMinor, 200000, "the LMS asks for the agreed amount");
+  await approve(review, "easypaisa-in-app");
+  const after = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: b.id } });
+  assert.deepEqual([after.method, after.paymentState, after.paidCount, after.paidMinor], ["EASYPAISA", "PAID", 3, 600000]);
+  assert.equal(await prisma.sirahLedgerPayment.count({ where: { orderId: b.id } }), 2, "no ledger row for an in-app payment");
+  const renewals = await prisma.sirahPaymentEvent.findMany({ where: { orderId: b.id, kind: "RENEWAL" } });
+  assert.equal(renewals.filter((event) => event.provider === "EASYPAISA" && event.amountMinor === 200000 && !event.id.startsWith("admin-paid:ledger:")).length, 1, "approved once");
+  assert.deepEqual(await revenueOf(b.id), { received: 600000, ambiguous: 0 }, "counted once");
+  await assert.rejects(approve(await publicSirahOrder(b.id, b.userId), "easypaisa-in-app-again"));
+  assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: b.id } })).paidCount, 3);
+
+  // Its own account card: shown only once the EasyPaisa account is configured,
+  // and only to EasyPaisa students.
+  const jazz = await addMonthlyStudent("2000", "JAZZCASH");
+  const methods = async (orderId: string, userId: string) => (await publicSirahOrder(orderId, userId)).manualAccounts.map((account) => account.method);
+  try {
+    delete process.env.SIRAH_EASYPAISA_HOLDER;
+    delete process.env.SIRAH_EASYPAISA_ACCOUNT;
+    assert.ok(!(await methods(b.id, b.userId)).includes("EASYPAISA"), "no EasyPaisa card without configured details");
+    process.env.SIRAH_EASYPAISA_HOLDER = "Synthetic EasyPaisa Holder";
+    process.env.SIRAH_EASYPAISA_ACCOUNT = "03000000000";
+    const card = (await publicSirahOrder(b.id, b.userId)).manualAccounts.find((account) => account.method === "EASYPAISA");
+    assert.deepEqual([card?.service, card?.holder, card?.account], ["EasyPaisa", "Synthetic EasyPaisa Holder", "03000000000"]);
+    assert.ok(!(await methods(jazz.id, jazz.userId)).includes("EASYPAISA"), "JazzCash students do not see the EasyPaisa card");
+    process.env.SIRAH_EASYPAISA_VERIFIED = "false";
+    assert.ok(!(await methods(b.id, b.userId)).includes("EASYPAISA"), "an unverified EasyPaisa account is not shown");
+  } finally {
+    delete process.env.SIRAH_EASYPAISA_HOLDER;
+    delete process.env.SIRAH_EASYPAISA_ACCOUNT;
+    delete process.env.SIRAH_EASYPAISA_VERIFIED;
+  }
 });

@@ -166,6 +166,8 @@ export async function POST(request: Request) {
         v.countryCode === "PK"
           ? manualAccounts().filter(
               (account) =>
+                // EasyPaisa is not a public registration route.
+                account.method !== "EASYPAISA" &&
                 commencementReady &&
                 methodAvailable(
                   account.method,

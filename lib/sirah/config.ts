@@ -97,7 +97,7 @@ export function termsFor(plan: SirahPlan, country?: string): SirahTerms | null {
 // These exact account details exist in the project's previous registration page.
 // Keep them behind explicit verification, not an invented or inferred merchant approval.
 export function manualAccounts() {
-  const verified = (method: "BANK_TRANSFER" | "JAZZCASH") => {
+  const verified = (method: "BANK_TRANSFER" | "JAZZCASH" | "EASYPAISA") => {
     const override = process.env[`SIRAH_${method}_VERIFIED`]?.trim();
     return override
       ? override === "true"
@@ -118,7 +118,16 @@ export function manualAccounts() {
       account: process.env.SIRAH_JAZZCASH_ACCOUNT || "03244517741",
       iban: null,
     },
-  ].filter((account) => verified(account.method));
+    // EasyPaisa has no account on record to fall back to: shown only once its
+    // holder and number are configured and it is verified (SIRAH_EASYPAISA_*).
+    {
+      method: "EASYPAISA" as const,
+      service: "EasyPaisa",
+      holder: process.env.SIRAH_EASYPAISA_HOLDER?.trim() || "",
+      account: process.env.SIRAH_EASYPAISA_ACCOUNT?.trim() || "",
+      iban: null,
+    },
+  ].filter((account) => verified(account.method) && !!account.holder && !!account.account);
 }
 const PAYPAL_CURRENCIES = new Set([
   "GBP",

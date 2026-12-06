@@ -951,11 +951,12 @@ export function SirahAdminStudents({
                 }}
               >
                 <option value="">All payment methods</option>
-                <option value="MANUAL">Manual payments (bank / JazzCash)</option>
+                <option value="MANUAL">Manual payments (bank / JazzCash / EasyPaisa)</option>
                 <option value="STRIPE">Stripe</option>
                 <option value="PAYPAL">PayPal</option>
                 <option value="BANK_TRANSFER">Meezan Bank transfer</option>
                 <option value="JAZZCASH">JazzCash</option>
+                <option value="EASYPAISA">EasyPaisa</option>
                 <option value="UNSELECTED">No method selected</option>
                 <option value="CUSTOM_LINK">Admin custom payment links</option>
               </select>
@@ -1692,6 +1693,7 @@ export function SirahAdminStudents({
                               <option value="" disabled>Select the account that received the funds</option>
                               <option value="BANK_TRANSFER">Meezan Bank transfer</option>
                               <option value="JAZZCASH">JazzCash</option>
+                              <option value="EASYPAISA">EasyPaisa</option>
                             </select>
                           </label>
                         )}
