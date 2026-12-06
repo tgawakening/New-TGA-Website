@@ -16,6 +16,7 @@ import { LMS_JOIN_BEFORE_HOST, LMS_MAX_SESSION_MINUTES, LMS_MEETING_SETTINGS, LM
 import {
   adminSessionsForCohort,
   attendanceForSessions,
+  hostsForIdentity,
   liveBadge,
   listActiveHosts,
   listCohorts,
@@ -343,9 +344,10 @@ function SessionLedger({
   recordings?: Map<string, RecordingAdminView[]>;
   externalRecordings?: Awaited<ReturnType<typeof externalRecordingsForSessions>>;
   now: Date;
-  /** The signed-in account's email: only the session's assigned host may start it. */
+  /** The signed-in account's email, to recognise the session's assigned host. */
   viewerEmail: string | null;
-  /** Super Admin and Managers: "Join as co-host" (own identity) on live classes. */
+  /** Super Admin, Managers and teachers: "Start the class" (as the session's
+   * configured host) before it starts, "Join as co-host" once it has. */
   canCohost: boolean;
   canDelete: boolean;
   editable: boolean;
@@ -358,6 +360,8 @@ function SessionLedger({
         // The badge follows Zoom (meeting.started / meeting.ended), not the clock.
         const badge = liveBadge(session, now);
         const isHost = !!viewerEmail && isAssignedHost({ email: viewerEmail }, session.host);
+        // Started = Zoom reported meeting.started (LIVE), the same rule as the start route.
+        const started = session.status === "LIVE";
         return (
           <li key={session.id} id={anchor} className={styles.ledgerItem}>
             <details className={styles.session}>
@@ -408,12 +412,22 @@ function SessionLedger({
                         <span>{session.host.email}</span>
                         <span className={styles.rowMeta}>
                           {session.host.licensed ? "Licensed Zoom user" : "Not a licensed Zoom user"}
-                          {session.host.active ? "" : " · inactive"} · only the account signed in with this email can start the class
+                          {session.host.active ? "" : " · inactive"} · the class always runs under this Zoom host, whoever on the team starts it
                         </span>
                       </span>
-                      {editable && open && session.zoomMeetingId && (isHost || (canCohost && session.phase === "live")) ? (
+                      {editable && open && session.zoomMeetingId && (isHost || canCohost) ? (
                         <div className={styles.rowActions}>
-                          {isHost ? (
+                          {!started ? (
+                            <a
+                              href={session.startPath}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={styles.secondarySmall}
+                              title={`Starts the class in Zoom as ${session.host.email}.`}
+                            >
+                              Start the class
+                            </a>
+                          ) : isHost ? (
                             <a href={session.startPath} target="_blank" rel="noopener noreferrer" className={styles.secondarySmall}>
                               Start as host
                             </a>
@@ -600,11 +614,13 @@ export default async function LiveSessionsAdminPage({
   const standalone = contentAvailable ? await standaloneRecordings() : [];
   const bunnyReady = bunnyConfigured();
   const uploadReady = bunnyUploadConfigured();
-  // Only the session's assigned host may start it (the start route enforces
-  // this); everyone else on the team joins a live class as co-host.
+  // Super Admin, Managers and teachers (maySupportLiveClass in the start
+  // route) start a class as its configured host before it starts, and join
+  // as co-host once it has, so the single host seat is never bounced.
   const canDelete = access.role === "SUPER_ADMIN";
-  const canCohost = access.role === "SUPER_ADMIN" || access.role === "MANAGER";
-  const viewerEmail = (await getSessionIdentity())?.email ?? null;
+  const viewer = await getSessionIdentity();
+  const viewerEmail = viewer?.email ?? null;
+  const canCohost = access.role === "SUPER_ADMIN" || access.role === "MANAGER" || (await hostsForIdentity(viewer)).length > 0;
   const nextUp = data?.upcoming.find((s) => s.phase !== "cancelled");
 
   return (

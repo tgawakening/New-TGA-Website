@@ -16,10 +16,13 @@ export const LMS_ROUTE_HEADERS = {
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
-export function lmsNotice(status: number, title: string, message: string, link?: { href: string; label: string }) {
+type NoticeLink = { href: string; label: string };
+
+export function lmsNotice(status: number, title: string, message: string, link?: NoticeLink | NoticeLink[]) {
+  const links = link ? (Array.isArray(link) ? link : [link]) : [];
   const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title>
 <style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;color:#1f2937;background:#fff}h1{font-size:1.25rem}a{color:#1d4ed8}</style></head>
-<body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>${link ? `<p><a href="${escapeHtml(link.href)}">${escapeHtml(link.label)}</a></p>` : ""}</body></html>`;
+<body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>${links.map((item) => `<p><a href="${escapeHtml(item.href)}">${escapeHtml(item.label)}</a></p>`).join("")}</body></html>`;
   return new NextResponse(body, { status, headers: { ...LMS_ROUTE_HEADERS, "Content-Type": "text/html; charset=utf-8" } });
 }
 

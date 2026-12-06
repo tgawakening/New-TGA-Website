@@ -266,9 +266,10 @@ describe("admin live sessions", () => {
     assert.match(html, /No Zoom start recorded/, "a past slot Zoom never started is flagged, not assumed to have happened");
     assert.match(html, /Meeting 9000001/);
     assert.match(html, /waiting room off/);
-    // Start as host is for the session's assigned host only (1de0c6e): the
-    // Super Admin is not that host, and gets Join as co-host once a class is live.
-    assert.ok(!html.includes(`/api/sirah/lms/sessions/${up.id}/start`), "Start as host is for the assigned host only");
+    // Before Zoom reports a start, the Super Admin may start the class (as its
+    // configured host); once it is live they get Join as co-host instead.
+    assert.ok(html.includes(`/api/sirah/lms/sessions/${up.id}/start`), "staff can start a class that has not started");
+    assert.match(html, /Start the class/);
     assertNoZoomSecrets(html);
 
     const other = await render(AdminPage({ searchParams: Promise.resolve({ cohort: "other-cohort" }) }));
@@ -281,7 +282,8 @@ describe("admin live sessions", () => {
     access = { role: "MANAGER" };
     const html = await render(AdminPage({ searchParams: Promise.resolve({}) }));
     assert.match(html, /Schedule session/);
-    assert.ok(!html.includes("/start"), "start route admits only the super admin or the host");
+    assert.match(html, /\/api\/sirah\/lms\/sessions\/[^"]+\/start/, "managers can start a class that has not started");
+    assert.match(html, /Start the class/);
     assert.doesNotMatch(html, /Cancel session|Delete session|Delete recording/);
     access = { role: "COMMUNITY_LEAD" };
     const leadHtml = await render(AdminPage({ searchParams: Promise.resolve({}) }));

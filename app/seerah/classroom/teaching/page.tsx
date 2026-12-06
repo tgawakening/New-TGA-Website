@@ -24,8 +24,8 @@ export const metadata: Metadata = {
 };
 
 /* Teacher portal. No role or schema: a teacher is a signed-in account whose
- * email is an ACTIVE ZoomHost's email, exactly the rule the start route
- * (/api/sirah/lms/sessions/[id]/start) enforces. Anyone else gets a 404, so
+ * email is an ACTIVE ZoomHost's email (isAssignedHost, one of the rules the
+ * start route /api/sirah/lms/sessions/[id]/start accepts). Anyone else gets a 404, so
  * the portal is invisible to them. */
 
 const PILL: Record<SessionView["phase"], { text: string; cls: string }> = {
@@ -130,7 +130,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
             <p className={t.eyebrow}>Teaching{firstName ? ` · ${firstName}` : ""}</p>
             <h1 id="teaching-title" className={t.title}>My sessions</h1>
             <p className={t.lede}>
-              Only you can start your classes: Start as host opens Zoom as the Global Awakening host with a fresh link each time. Students join directly, muted, as soon as you start; there is no waiting room. Other team members join as co-host with their own name. Times are your time ({clock.zoneName}).
+              Start as host opens Zoom as the Global Awakening host with a fresh link each time. Another team member may start a class for you if needed; it still runs as the same host. Students join directly, muted, as soon as the class starts; there is no waiting room. Once a class has started, other team members join as co-host with their own name. Times are your time ({clock.zoneName}).
             </p>
           </div>
           {next ? (
