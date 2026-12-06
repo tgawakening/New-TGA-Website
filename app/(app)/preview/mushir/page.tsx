@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app/app-shell";
 import { PreviewTheme } from "@/components/app/preview-theme";
 import { StudentTodayView } from "@/components/app/today/student-today";
 import { TeacherTodayView } from "@/components/app/today/teacher-today";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { OpsTodayView } from "@/components/app/today/ops-today";
 import { opsFixture, studentFixture, teacherFixture } from "@/lib/today/fixtures";
 import { VIEW_LABELS, type AppView } from "@/lib/app/nav";
@@ -78,7 +79,7 @@ export default async function MushirPreviewPage({ searchParams }: { searchParams
     view === "student" ? (
       <StudentTodayView date={date} data={studentFixture(now, clock)} />
     ) : view === "teacher" ? (
-      <TeacherTodayView date={date} data={teacherFixture(now, clock)} />
+      <TeacherTodayView date={date} data={teacherFixture(now, clock)} review={featureOpen("review", ["teacher"])} />
     ) : (
       <OpsTodayView date={date} data={opsFixture(now, clock, VIEW_LABELS[view])} />
     );

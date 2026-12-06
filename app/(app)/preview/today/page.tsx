@@ -7,6 +7,7 @@ import { PreviewTheme } from "@/components/app/preview-theme";
 import { TodaySkeleton } from "@/components/app/today/today-skeleton";
 import { StudentTodayView } from "@/components/app/today/student-today";
 import { TeacherTodayView } from "@/components/app/today/teacher-today";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { OpsTodayView } from "@/components/app/today/ops-today";
 import { SponsorDashboard } from "@/components/sponsor/sponsor-dashboard";
 import { sponsorStudentsFixture } from "@/lib/sponsor/fixtures";
@@ -51,7 +52,7 @@ export default async function TodayPreviewPage({ searchParams }: { searchParams:
     );
   } else if (view === "teacher") {
     const data = teacherFixture(now, clock);
-    content = <TeacherTodayView date={date} data={empty ? { ...data, classesToday: [], recentSubmissions: 0, unreadMessages: 0 } : data} />;
+    content = <TeacherTodayView date={date} data={empty ? { ...data, classesToday: [], recentSubmissions: 0, unreadMessages: 0 } : data} review={featureOpen("review", ["teacher"])} />;
   } else if (view === "sponsor") {
     content = <SponsorDashboard firstName="Khadijah" students={empty ? [] : sponsorStudentsFixture(now)} basePath="/preview/majlis/sponsor" />;
   } else {

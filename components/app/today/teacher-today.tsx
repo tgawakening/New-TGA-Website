@@ -5,7 +5,9 @@ import { SessionCard } from "../session-card";
 import { EmptyState } from "../empty-state";
 import { SectionTitle, StatTile, TodayHeader } from "./parts";
 
-export function TeacherTodayView({ data, date }: { data: TeacherToday; date: string }) {
+/** `review`: whether Review is open to this viewer (lib/app/launch-flags
+ * featureOpen("review")). While it is Coming soon, the "To review" tile is hidden. */
+export function TeacherTodayView({ data, date, review }: { data: TeacherToday; date: string; review: boolean }) {
   const count = data.classesToday.length;
   return (
     <div>
@@ -16,13 +18,15 @@ export function TeacherTodayView({ data, date }: { data: TeacherToday; date: str
       />
 
       <div className="mb-8 grid gap-4 sm:grid-cols-3">
-        <StatTile
-          label="To review"
-          value={data.recentSubmissions}
-          hint={data.recentSubmissions ? "Handed in over the last 7 days" : "Nothing new handed in this week"}
-          href="/review"
-          icon={<ClipboardCheckIcon aria-hidden="true" />}
-        />
+        {review && (
+          <StatTile
+            label="To review"
+            value={data.recentSubmissions}
+            hint={data.recentSubmissions ? "Handed in over the last 7 days" : "Nothing new handed in this week"}
+            href="/review"
+            icon={<ClipboardCheckIcon aria-hidden="true" />}
+          />
+        )}
         {data.unreadMessages !== null && (
           <StatTile
             label="The Majlis"
