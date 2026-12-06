@@ -44,6 +44,7 @@ import {
   queueSirahNotice,
   dispatchSirahNotifications,
 } from "./sirah-notifications.service";
+import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
 export class SirahError extends Error {
   constructor(
     message: string,
@@ -333,7 +334,7 @@ export async function publicSirahOrder(orderId: string, userId: string) {
       (order.terms as SirahTerms | null) ||
       termsFor(order.plan as SirahPlan, order.countryCode),
     manualEvidenceAllowed:
-      ["BANK_TRANSFER", "JAZZCASH"].includes(order.method || "") &&
+      isManualMonthlyMethod(order.method) &&
       !!order.terms,
     methods,
     manualAccounts:

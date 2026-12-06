@@ -89,7 +89,7 @@ export function AdminLedger({ id, canEdit, canRemovePayment, onFeeSaved, onPlanS
           <h5>Record received payment</h5>
           {data.paymentPlan && <label>Payment period<select name="periodMonth" defaultValue={data.paymentPlan.periods.find(period => period.status !== "PAID")?.periodMonth ?? ""} required><option value="" disabled>Choose period</option>{data.paymentPlan.periods.filter(period => period.status !== "PAID").map(period => <option key={period.periodMonth} value={period.periodMonth}>{period.periodMonth} — {period.status.toLowerCase()}</option>)}</select></label>}
           <label>Amount ({data.currency}) <input name="amount" type="number" min="0" step="any" required /></label>{" "}
-          <label>Method <select name="method" required><option value="JAZZCASH">JazzCash</option><option value="BANK">Bank</option><option value="CASH">Cash</option><option value="STRIPE">Stripe</option><option value="OTHER">Other</option></select></label>{" "}
+          <label>Method <select name="method" required><option value="JAZZCASH">JazzCash</option><option value="BANK">Bank</option><option value="EASYPAISA">EasyPaisa</option><option value="CASH">Cash</option><option value="STRIPE">Stripe</option><option value="OTHER">Other</option></select></label>{" "}
           <label>Date <input name="date" type="date" required /></label>{" "}
           <label>Note <input name="note" maxLength={1000} /></label>{" "}<button disabled={busy || (!!data.paymentPlan && !data.paymentPlan.periods.some(period => period.status !== "PAID"))}>Record payment</button>
         </form>

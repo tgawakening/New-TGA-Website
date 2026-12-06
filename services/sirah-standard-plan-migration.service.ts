@@ -1,32 +1,39 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { standardMonthlyPlanIssue } from "@/lib/sirah/standard-monthly";
+import { SIRAH_MONTHS } from "@/lib/sirah/catalog";
+import { PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
+import { flatAgreedMonthly } from "@/lib/sirah/standard-monthly";
 import {
   ledgerCatchUpEventId,
+  migrationGroup,
   migrationRevenue,
   planStandardPlanMigration,
   STANDARD_PLAN_RESTORED_ACTION,
   STANDARD_PLAN_RETIRED_ACTION,
+  type MigrationGroup,
 } from "@/lib/sirah/standard-plan-migration";
-import { readBespokeSignals } from "./sirah-bespoke-signals.service";
+import { readStaffManagedSignals } from "./sirah-bespoke-signals.service";
 import { sirahBillingCycle } from "./sirah-billing-cycle.service";
-import { confirmSirahPaymentInTransaction, serializable } from "./sirah-confirmation.service";
+import { confirmSirahPaymentInTransaction, serializable, type VerifiedSirahPayment } from "./sirah-confirmation.service";
 import { planSnapshot } from "./sirah-payment-plan.service";
 import { standardMonthlyTerms } from "./sirah-cohort.service";
 import { auditSirah, jsonValue, SirahError } from "./sirah-registration.service";
 import { lockLedgerOrder } from "./sirah-settlement.service";
 
-/* Moves standard admin-added monthly students off their ledger plan, so they
- * pay in the LMS like a self-registered student (lib/sirah/standard-monthly.ts
- * says who is standard; lib/sirah/standard-plan-migration.ts works out the
- * cycle). Dry run by default. Each order is its own serializable transaction
- * with the order row locked; the plan, its periods and the ledger links are
- * kept in a STANDARD_PLAN_RETIRED audit so restoreStandardPlan can undo it. */
+/* Moves flat-agreed monthly students off their ledger plan, so they pay their
+ * agreed amount in the LMS (lib/sirah/standard-monthly.ts says who qualifies;
+ * lib/sirah/standard-plan-migration.ts works out the cycle). The agreed amount
+ * becomes the order's amount. Dry run by default. Each order is its own
+ * serializable transaction with the order row locked; the plan, its periods,
+ * the ledger links and the order's previous amount are kept in a
+ * STANDARD_PLAN_RETIRED audit so restoreStandardPlan can undo it. */
 
 export const MIGRATION_ACTOR = "system:standard-monthly-migration";
 
 type Fields = {
+  amountMinor: number;
+  totalMinor: number;
   paidCount: number;
   paidMinor: number;
   cycleBillingDay: number | null;
@@ -41,9 +48,17 @@ type IsoFields = { [K in keyof Fields]: Fields[K] extends Date | null ? string |
 export type StandardPlanMigrationRow = {
   orderId: string;
   reference: string;
-  classification: "standard" | "bespoke" | "needs-review" | "skipped";
+  group: MigrationGroup | null;
+  method: string | null;
+  currency: string;
+  classification: "flat" | "staff-managed" | "needs-review" | "skipped";
   reason: string | null;
   applied: boolean;
+  /** The agreed monthly amount and where it was read from, when known. */
+  agreedMinor: number | null;
+  agreedSource: "plan" | "order" | null;
+  /** The most recent payment recorded (ledger row, else payment event). */
+  lastPaymentMinor: number | null;
   before: IsoFields;
   after: IsoFields | null;
   catchUpPayments: number;
@@ -51,6 +66,8 @@ export type StandardPlanMigrationRow = {
 };
 
 type RetiredSnapshot = {
+  group: MigrationGroup;
+  method: string | null;
   plan: {
     id: string;
     billingDay: number;
@@ -67,6 +84,9 @@ type RetiredSnapshot = {
   links: { paymentId: string; periodId: string | null }[];
   before: IsoFields;
   after: IsoFields;
+  /** Fields the confirmation may set on a group B order's first count. */
+  programmeStartBefore: string | null;
+  registrationIdBefore: string | null;
   eventIdsBefore: string[];
   catchUpEventIds: string[];
   /** The order had no payment terms; the monthly terms were locked on it. */
@@ -77,6 +97,8 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 const date = (s: string | null) => (s ? new Date(s) : null);
 function fields(order: Fields): IsoFields {
   return {
+    amountMinor: order.amountMinor,
+    totalMinor: order.totalMinor,
     paidCount: order.paidCount,
     paidMinor: order.paidMinor,
     cycleBillingDay: order.cycleBillingDay,
@@ -101,12 +123,22 @@ async function migrateOne(tx: Prisma.TransactionClient, orderId: string, apply: 
     include: { paymentPlan: { include: { periods: true } }, ledgerPayments: true, events: true },
   });
   const before = fields(order);
-  const row = (classification: StandardPlanMigrationRow["classification"], reason: string | null): StandardPlanMigrationRow => ({
+  const latestLedger = [...order.ledgerPayments].sort((a, b) => b.receivedAt.getTime() - a.receivedAt.getTime())[0];
+  const latestEvent = [...order.events].filter((event) => event.kind === "FIRST" || event.kind === "RENEWAL").sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  const planActivated = (await tx.sirahAudit.count({ where: { orderId, action: PLAN_ACTIVATION_ACTION } })) > 0;
+  const group = migrationGroup(order, planActivated);
+  const row = (classification: StandardPlanMigrationRow["classification"], reason: string | null, agreed?: { agreedMinor: number; source: "plan" | "order" }): StandardPlanMigrationRow => ({
     orderId,
     reference: order.reference,
+    group,
+    method: order.method,
+    currency: order.currency,
     classification,
     reason,
     applied: false,
+    agreedMinor: agreed?.agreedMinor ?? null,
+    agreedSource: agreed?.source ?? null,
+    lastPaymentMinor: latestLedger?.amountMinor ?? latestEvent?.amountMinor ?? null,
     before,
     after: null,
     catchUpPayments: 0,
@@ -114,26 +146,37 @@ async function migrateOne(tx: Prisma.TransactionClient, orderId: string, apply: 
   });
   const plan = order.paymentPlan;
   if (!plan) return row("skipped", "no ledger plan (already migrated)");
-  const signals = await readBespokeSignals(tx, order);
-  const issue = standardMonthlyPlanIssue({ order, plan, periods: plan.periods, signals });
-  if (issue) return row(issue.kind === "bespoke" ? "bespoke" : "needs-review", issue.reason);
+  const flat = flatAgreedMonthly({
+    order,
+    ledgerPlan: { ...plan, periods: plan.periods },
+    ledger: order.ledgerPayments,
+    lastPaymentMinor: latestEvent?.amountMinor ?? null,
+    signals: await readStaffManagedSignals(tx, order),
+  });
+  if (!flat.ok) return row(flat.kind === "staff" ? "staff-managed" : flat.kind === "review" ? "needs-review" : "skipped", flat.reason);
+  const agreed = { agreedMinor: flat.agreedMinor, source: flat.source };
+  if (!group)
+    return row("needs-review", planActivated ? `approved from the plan but paid count is ${order.paidCount}` : `paid count is ${order.paidCount}, expected 1`, agreed);
 
   const snapshot = await planSnapshot(tx, orderId);
-  if (!snapshot) return row("needs-review", "plan could not be read");
+  if (!snapshot) return row("needs-review", "plan could not be read", agreed);
   const planned = planStandardPlanMigration({
+    group,
+    agreedMinor: flat.agreedMinor,
     order,
     periods: snapshot.periods,
     firstMonth: plan.firstDueAt.toISOString().slice(0, 7),
     ledger: order.ledgerPayments,
+    events: order.events,
     cohort: await sirahBillingCycle(tx),
   });
-  if (!planned.ok) return row("needs-review", planned.reason);
+  if (!planned.ok) return row("needs-review", planned.reason, agreed);
   // In-app payment needs locked payment terms (publicSirahOrder,
-  // submitSirahEvidence). Admin-added orders have none: lock the current
+  // submitSirahEvidence). Orders added by staff have none: lock the current
   // monthly terms, as registration does. Not configured: staff review.
   const terms = order.terms ?? (await standardMonthlyTerms(tx, order.countryCode));
-  if (!terms) return row("needs-review", "monthly payment terms are not configured, or the cohort cannot take payment yet");
-  const method = order.method as "BANK_TRANSFER" | "JAZZCASH";
+  if (!terms) return row("needs-review", "monthly payment terms are not configured, or the cohort cannot take payment yet", agreed);
+  const method = order.method as VerifiedSirahPayment["provider"];
   const catchUpEvents = planned.catchUp.map((payment) => ({
     id: ledgerCatchUpEventId(payment.id),
     provider: method,
@@ -143,30 +186,36 @@ async function migrateOne(tx: Prisma.TransactionClient, orderId: string, apply: 
     kind: "RENEWAL",
   }));
   const revenue = migrationRevenue(order.events, order.ledgerPayments, catchUpEvents);
-  if (!revenue.paired) return row("needs-review", "a recorded month would not pair with its ledger row in course revenue");
+  if (!revenue.paired) return row("needs-review", "a recorded month would not pair with its ledger row in course revenue", agreed);
+  // The agreed amount is the order's amount from now on: every later month is
+  // paid, approved and counted at it.
+  const amount = { amountMinor: flat.agreedMinor, totalMinor: flat.agreedMinor * SIRAH_MONTHS };
   const after: IsoFields = {
     ...before,
+    ...amount,
     paidCount: planned.after.paidCount,
     paidMinor: order.paidMinor + planned.catchUp.reduce((sum, payment) => sum + payment.amountMinor, 0),
-    cycleBillingDay: planned.anchored.cycleBillingDay,
-    cycleGraceDay: planned.anchored.cycleGraceDay,
+    cycleBillingDay: planned.after.cycleBillingDay,
+    cycleGraceDay: planned.after.cycleGraceDay,
     cycleFirstDueAt: iso(planned.after.cycleFirstDueAt),
     programmeEnd: iso(planned.after.programmeEnd),
     nextBillingAt: iso(planned.after.nextBillingAt),
     accessEndsAt: iso(planned.after.accessEndsAt),
   };
-  const result: StandardPlanMigrationRow = { ...row("standard", null), after, catchUpPayments: planned.catchUp.length, revenue };
+  const result: StandardPlanMigrationRow = { ...row("flat", null, agreed), after, catchUpPayments: planned.catchUp.length, revenue };
   if (!apply) return result;
 
-  // 1. Anchor the cycle on the first payment, as if confirmed on that day.
-  const anchored = await tx.sirahOrder.updateMany({
-    where: { id: orderId, revision: order.revision, paidCount: 1, paymentState: "PAID", enrolmentState: "ACTIVE" },
-    data: { ...planned.anchored, ...(order.terms ? {} : { terms: jsonValue(terms) }), revision: { increment: 1 } },
+  // 1. The agreed amount onto the order (and, for group A, the cycle anchored
+  // on the first payment, as if confirmed on that day).
+  const prepared = await tx.sirahOrder.updateMany({
+    where: { id: orderId, revision: order.revision, paidCount: order.paidCount, paymentState: "PAID", enrolmentState: "ACTIVE" },
+    data: { ...amount, ...(planned.anchored ?? {}), ...(order.terms ? {} : { terms: jsonValue(terms) }), revision: { increment: 1 } },
   });
-  if (anchored.count !== 1) throw new SirahError(`${order.reference} changed during the migration.`, 409);
-  // 2. Count each month already recorded in the ledger, oldest first, through
-  // the normal confirmation (one event each, idempotent by its id).
-  for (const payment of planned.catchUp)
+  if (prepared.count !== 1) throw new SirahError(`${order.reference} changed during the migration.`, 409);
+  // 2. Count each recorded month, oldest first, through the normal
+  // confirmation (one event each, idempotent by its id). Group B's first one
+  // starts the cohort cycle on the day it was paid.
+  for (const [index, payment] of planned.catchUp.entries())
     await confirmSirahPaymentInTransaction(tx, {
       orderId,
       eventId: ledgerCatchUpEventId(payment.id),
@@ -176,6 +225,7 @@ async function migrateOne(tx: Prisma.TransactionClient, orderId: string, apply: 
       actor: MIGRATION_ACTOR,
       note: `Month already recorded in the ledger (${payment.id}); counted when moving off the ledger plan.`,
       receivedAt: payment.receivedAt,
+      ...(group === "B" && index === 0 ? { cycleAnchorAt: planned.anchorAt } : {}),
       suppressNotices: true,
     });
   const now = fields(await tx.sirahOrder.findUniqueOrThrow({ where: { id: orderId } }));
@@ -184,6 +234,8 @@ async function migrateOne(tx: Prisma.TransactionClient, orderId: string, apply: 
   // 3. Keep everything needed to restore the plan, then remove it. Ledger
   // rows stay (they are the record of money received), unlinked.
   const snapshotDetail: RetiredSnapshot = {
+    group,
+    method: order.method,
     plan: {
       id: plan.id,
       billingDay: plan.billingDay,
@@ -200,6 +252,8 @@ async function migrateOne(tx: Prisma.TransactionClient, orderId: string, apply: 
     links: order.ledgerPayments.map((payment) => ({ paymentId: payment.id, periodId: payment.periodId })),
     before,
     after,
+    programmeStartBefore: iso(order.programmeStart),
+    registrationIdBefore: order.registrationId,
     eventIdsBefore: order.events.map((event) => event.id),
     catchUpEventIds: catchUpEvents.map((event) => event.id),
     termsLocked: !order.terms,
@@ -211,8 +265,8 @@ async function migrateOne(tx: Prisma.TransactionClient, orderId: string, apply: 
   return { ...result, applied: true };
 }
 
-/** Every order with a ledger plan, classified; with `apply`, standard ones are
- * moved off it. `orderIds` limits the run (tests, or one student at a time). */
+/** Every order with a ledger plan, classified; with `apply`, flat-agreed ones
+ * are moved off it. `orderIds` limits the run (tests, or one student at a time). */
 export async function migrateStandardMonthlyPlans(options: { apply?: boolean; orderIds?: string[] } = {}) {
   const candidates = await prisma.sirahOrder.findMany({
     where: { paymentPlan: { isNot: null }, archivedAt: null, excludedAt: null, ...(options.orderIds ? { id: { in: options.orderIds } } : {}) },
@@ -221,17 +275,36 @@ export async function migrateStandardMonthlyPlans(options: { apply?: boolean; or
   });
   const rows: StandardPlanMigrationRow[] = [];
   for (const { id } of candidates) rows.push(await serializable((tx) => migrateOne(tx, id, options.apply === true)));
-  const count = (classification: StandardPlanMigrationRow["classification"]) => rows.filter((item) => item.classification === classification).length;
+  const tally = (key: (row: StandardPlanMigrationRow) => string | null) =>
+    rows.reduce<Record<string, number>>((totals, item) => {
+      const name = key(item) ?? "none";
+      return { ...totals, [name]: (totals[name] ?? 0) + 1 };
+    }, {});
+  const flat = rows.filter((item) => item.classification === "flat");
   return {
     apply: options.apply === true,
-    counts: { standard: count("standard"), bespoke: count("bespoke"), needsReview: count("needs-review"), skipped: count("skipped"), applied: rows.filter((item) => item.applied).length },
+    counts: {
+      flat: flat.length,
+      staffManaged: rows.filter((item) => item.classification === "staff-managed").length,
+      needsReview: rows.filter((item) => item.classification === "needs-review").length,
+      skipped: rows.filter((item) => item.classification === "skipped").length,
+      applied: rows.filter((item) => item.applied).length,
+    },
+    /** Flat-agreed orders by group and by method. */
+    flatByGroup: tally((item) => (item.classification === "flat" ? item.group : null)),
+    flatByMethod: tally((item) => (item.classification === "flat" ? item.method : null)),
+    /** Every order's classification by method. */
+    byMethod: tally((item) => `${item.method ?? "none"} ${item.classification}`),
+    /** The sum of the flat-agreed monthly amounts, per currency. */
+    agreedPerCurrency: flat.reduce<Record<string, number>>((totals, item) => ({ ...totals, [item.currency]: (totals[item.currency] ?? 0) + (item.agreedMinor ?? 0) }), {}),
     rows,
   };
 }
 
 /** Undo the migration of one order: the plan, its periods and the ledger
  * links come back from the STANDARD_PLAN_RETIRED audit, the catch-up events
- * are removed and the order's dates and counts return to what they were.
+ * are removed and the order's amount, dates and counts return to what they
+ * were.
  * Refused once the student has paid or changed since. */
 export async function restoreStandardPlan(orderId: string, actor = MIGRATION_ACTOR) {
   return serializable(async (tx) => {
@@ -244,6 +317,8 @@ export async function restoreStandardPlan(orderId: string, actor = MIGRATION_ACT
     if (latest?.action !== STANDARD_PLAN_RETIRED_ACTION) throw new SirahError("This registration has no retired plan to restore.", 404);
     const snapshot = latest.detail as unknown as RetiredSnapshot;
     const order = await tx.sirahOrder.findUniqueOrThrow({ where: { id: orderId }, include: { paymentPlan: { select: { id: true } }, events: { select: { id: true } } } });
+    // Older snapshots (before amounts were stored) have no amount fields.
+    if (snapshot.before.amountMinor === undefined) throw new SirahError(`${order.reference} was migrated by an earlier version; restore it by hand.`, 409);
     const known = new Set([...snapshot.eventIdsBefore, ...snapshot.catchUpEventIds]);
     if (order.paymentPlan || !sameFields(fields(order), snapshot.after) || order.events.some((event) => !known.has(event.id)))
       throw new SirahError(`${order.reference} has changed since the migration; restore it by hand.`, 409);
@@ -274,9 +349,17 @@ export async function restoreStandardPlan(orderId: string, actor = MIGRATION_ACT
       if (relinked.count !== 1) throw new SirahError(`${order.reference}: a ledger payment changed since the migration; restore it by hand.`, 409);
     }
     const b = snapshot.before;
+    // Group B's first counted month went through the confirmation, which
+    // writes the legacy registration (with its payment and enrolment) when the
+    // order had none. Remove what it wrote.
+    const createdRegistration = snapshot.registrationIdBefore === null && order.registrationId ? order.registrationId : null;
     await tx.sirahOrder.update({
       where: { id: orderId },
       data: {
+        amountMinor: b.amountMinor,
+        totalMinor: b.totalMinor,
+        programmeStart: date(snapshot.programmeStartBefore),
+        registrationId: snapshot.registrationIdBefore,
         paidCount: b.paidCount,
         paidMinor: b.paidMinor,
         cycleBillingDay: b.cycleBillingDay,
@@ -289,7 +372,8 @@ export async function restoreStandardPlan(orderId: string, actor = MIGRATION_ACT
         revision: { increment: 1 },
       },
     });
-    await auditSirah(tx, orderId, actor, STANDARD_PLAN_RESTORED_ACTION, { restoredFrom: latest.id, catchUpEventIds: snapshot.catchUpEventIds });
+    if (createdRegistration) await tx.registration.delete({ where: { id: createdRegistration } });
+    await auditSirah(tx, orderId, actor, STANDARD_PLAN_RESTORED_ACTION, { restoredFrom: latest.id, catchUpEventIds: snapshot.catchUpEventIds, removedRegistrationId: createdRegistration });
     return { restored: true };
   });
 }

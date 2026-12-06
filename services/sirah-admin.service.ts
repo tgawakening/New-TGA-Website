@@ -64,6 +64,7 @@ import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
 import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
 import { planSnapshot } from "./sirah-payment-plan.service";
+import { isManualMonthlyMethod, MANUAL_MONTHLY_METHODS } from "@/lib/sirah/standard-monthly";
 /** Payment-ledger kinds that move money: a verified payment received (first or
  * renewal) and a recorded refund. FAILED events carry no money. */
 export const SIRAH_RECEIVED_KINDS = ["FIRST", "RENEWAL"];
@@ -95,7 +96,7 @@ export function sirahPaidRange(search: URLSearchParams) {
  * the filter does not name a provider (no filter, custom link, unselected). */
 export function sirahMethodProviders(search: URLSearchParams) {
   const method = (search.get("method") || "").trim().toUpperCase();
-  if (method === "MANUAL") return ["BANK_TRANSFER", "JAZZCASH"];
+  if (method === "MANUAL") return [...MANUAL_MONTHLY_METHODS];
   return ["STRIPE", "PAYPAL", "BANK_TRANSFER", "JAZZCASH"].includes(method)
     ? [method]
     : null;
@@ -164,7 +165,7 @@ export async function sirahAdminOrderWhere(
     ...(method === "CUSTOM_LINK"
       ? { pricingVersion: ADMIN_CUSTOM_PRICING_VERSION }
       : method === "MANUAL"
-      ? { method: { in: ["BANK_TRANSFER", "JAZZCASH"] } }
+      ? { method: { in: [...MANUAL_MONTHLY_METHODS] } }
       : method === "UNSELECTED"
         ? { method: null }
         : method
@@ -812,7 +813,7 @@ export async function actOnSirahOrder(
     const method = order.method || input.manualMethod;
     const recovery = canRecoverSirahManualPayment(order);
     if (!method) throw new SirahError("Select the verified Meezan Bank or JazzCash payment method.");
-    if (!method || !["BANK_TRANSFER", "JAZZCASH"].includes(method) ||
+    if (!method || !isManualMonthlyMethod(method) ||
         (!order.method && !recovery) ||
         (order.method && input.manualMethod && input.manualMethod !== order.method))
       throw new SirahError(
@@ -858,7 +859,7 @@ export async function actOnSirahOrder(
     const payment = {
       orderId: order.id,
       eventId,
-      provider: method as "BANK_TRANSFER" | "JAZZCASH",
+      provider: method,
       amountMinor: amount,
       currency,
       actor,
@@ -871,6 +872,14 @@ export async function actOnSirahOrder(
         !!input.verifiedTransfer,
     };
     const hasPlan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } });
+    // A plan approves a student's FIRST access only. A later month from a
+    // student still on a ledger plan cannot be counted here: it would be a
+    // second schedule beside the plan's periods. Move them off the plan first.
+    if (hasPlan && (order.paidCount > 0 || order.enrolmentState === "ACTIVE"))
+      throw new SirahError(
+        "This student is still on a monthly ledger plan, so an in-app payment cannot be approved for them yet. Migrate them off the plan first (npm run sirah:migrate-standard-monthly), then approve this payment. Nothing was recorded.",
+        409,
+      );
     if (hasPlan) {
       if (reduction) throw new SirahError("Clear or reconcile the reduced fee before approving the monthly plan.", 409);
       if (!input.verifiedAmount || (!input.transactionReference?.trim() && !submittedReference) || /^TGA-REVIEW-/i.test(reference))
@@ -916,7 +925,10 @@ export async function actOnSirahOrder(
       });
       return afterSirahPaymentConfirmed(order.id, result);
     }
-    if (!reduction) {
+    // A reduced fee's first payment also writes its ledger row (below). Every
+    // later month is a plain confirmation at the agreed amount
+    // (order.amountMinor): one RENEWAL event, no ledger row, counted once.
+    if (!reduction || order.paidCount > 0) {
       const result = await serializable(async (tx) => {
         await tx.$queryRaw`SELECT id FROM SirahOrder WHERE id = ${order.id} FOR UPDATE`;
         if (await tx.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } }))
@@ -1150,7 +1162,7 @@ export async function actOnSirahOrder(
     });
   } else if (input.action === "REJECT") {
     if (
-      !["BANK_TRANSFER", "JAZZCASH"].includes(order.method || "") ||
+      !isManualMonthlyMethod(order.method) ||
       order.paymentState !== "AWAITING_REVIEW"
     )
       throw new SirahError(

@@ -30,14 +30,20 @@ test("legacy maintenance excludes plan-approved orders from its end and renewal 
   assert.equal(processing.audits, undefined);
   const endedConditions = ended.OR as Record<string, unknown>[];
   assert.equal(endedConditions.find((item) => "programmeEnd" in item)?.audits, undefined);
-  // Students added as paid, or approved from a receipt, follow their ledger plan too.
-  assert.deepEqual(endedConditions.find((item) => "accessEndsAt" in item)?.NOT, {
-    paymentPlan: { isNot: null }, plan: "MONTHLY", method: { in: ["BANK_TRANSFER", "JAZZCASH"] }, paidCount: { gt: 0 },
+  // Approved from a plan they are still on, or added as paid / approved from a
+  // receipt with a plan: their ledger plan decides. Once moved off the plan
+  // (migration) they follow the cohort cycle, approval audit or not.
+  const onPlanApproval = { audits: { some: { action: "MONTHLY_PLAN_ACCESS_APPROVED" } }, paymentPlan: { isNot: null } };
+  assert.deepEqual(endedConditions.find((item) => "accessEndsAt" in item)?.NOT, [onPlanApproval, {
+    paymentPlan: { isNot: null }, plan: "MONTHLY", method: { in: ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] }, paidCount: { gt: 0 },
     cancelledAt: null, paymentState: { notIn: ["REFUNDED", "REFUND_PENDING"] },
-  });
+  }]);
   assert.equal(endedConditions.find((item) => "programmeEnd" in item)?.NOT, undefined);
-  assert.deepEqual(endedConditions.find((item) => "accessEndsAt" in item)?.audits, { none: { action: "MONTHLY_PLAN_ACCESS_APPROVED" } });
-  assert.deepEqual(due.audits, { none: { action: "MONTHLY_PLAN_ACCESS_APPROVED" } });
+  assert.equal(endedConditions.find((item) => "accessEndsAt" in item)?.audits, undefined);
+  assert.deepEqual(due.NOT, onPlanApproval);
+  assert.equal(due.audits, undefined);
+  // EasyPaisa is a manual monthly method for the renewal sweep.
+  assert.deepEqual(due.method, { in: ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] });
 });
 
 test("the renewal sweep reminds but never pauses a paid student on a ledger plan", async () => {

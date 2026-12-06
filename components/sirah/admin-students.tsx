@@ -8,6 +8,7 @@ import type { AdminNotificationItem } from "@/services/admin.service";
 import type { listSirahAdmin } from "@/services/sirah-admin.service";
 import { formatSirahMoney, minorToDecimal } from "@/lib/sirah/catalog";
 import { canCompleteSirahGatewayManually, canRecoverSirahManualPayment } from "@/lib/sirah/manual-review";
+import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
 import {
   sirahDisplayPaymentState,
   sirahNetReceivedMinor,
@@ -99,8 +100,7 @@ const actionResults: Record<Action, string> = {
 };
 
 function availableActions(student: Student): Action[] {
-  const manual =
-    student.method === "BANK_TRANSFER" || student.method === "JAZZCASH";
+  const manual = isManualMonthlyMethod(student.method);
   const online = student.method === "STRIPE" || student.method === "PAYPAL";
   const review = manual && student.paymentState === "AWAITING_REVIEW";
   const actions: Action[] = [];
@@ -174,6 +174,7 @@ function label(value: string) {
   if (value === "BANK_TRANSFER") return "Bank transfer";
   if (value === "PAYPAL") return "PayPal";
   if (value === "JAZZCASH") return "JazzCash";
+  if (value === "EASYPAISA") return "EasyPaisa";
   return value[0] + value.slice(1).toLowerCase().replaceAll("_", " ");
 }
 

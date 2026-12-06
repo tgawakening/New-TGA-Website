@@ -24,7 +24,7 @@ import { resolveTodayViewer } from "@/lib/today/viewer";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import { currentCycle, shownDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
 import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
-import { readBespokeSignals } from "@/services/sirah-bespoke-signals.service";
+import { readFlatAgreedFacts } from "@/services/sirah-bespoke-signals.service";
 import { planSnapshot } from "@/services/sirah-payment-plan.service";
 import {
   processDueManualSubscriptions,
@@ -89,6 +89,7 @@ export default async function DashboardPage() {
           paymentPlan: { select: { id: true } },
           programmeEnd: true,
           pricingVersion: true,
+          refundedMinor: true,
         },
         orderBy: { createdAt: "desc" },
       })
@@ -124,8 +125,11 @@ export default async function DashboardPage() {
         ledger,
         early: {
           hasPaymentPlan: !!order.paymentPlan,
-          // Bespoke arrangements stay with staff: never offered early payment.
-          bespoke: await readBespokeSignals(prisma, { id: order.id, userId: refreshedUser.id, pricingVersion: order.pricingVersion }),
+          refundedMinor: order.refundedMinor,
+          archived: false, // archived orders are not listed here
+          // Only a flat agreed amount is offered early payment; staff-managed
+          // arrangements are not (lib/sirah/standard-monthly.ts).
+          ...(await readFlatAgreedFacts(prisma, { id: order.id, userId: refreshedUser.id, pricingVersion: order.pricingVersion })),
           nextBillingAt: order.nextBillingAt,
           programmeEnd: order.programmeEnd,
         },
@@ -225,12 +229,13 @@ export default async function DashboardPage() {
           ({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt, cancelledAt, nextBillingAt, accessEndsAt, ...row }) => {
             // Server-only: which registration row the order wrote and its
             // provider and plan links (not sent to the page).
-            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, pricingVersion, ...order } = row;
+            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, pricingVersion, refundedMinor, ...order } = row;
             void registrationId;
             void providerSubscriptionId;
             void paymentPlan;
             void programmeEnd;
             void pricingVersion;
+            void refundedMinor;
             return {
             ...order,
             createdAt: order.createdAt.toISOString(),

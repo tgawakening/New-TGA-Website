@@ -21,7 +21,8 @@ import {
 import { runClassroomEmails } from "./sirah-classroom-email.service";
 import { runLmsNotifications } from "@/lib/lms/notifications";
 import { purgeExpiredArchivedSirahOrders } from "./sirah-records.service";
-import { isPaidManualMonthly, PAID_MANUAL_MONTHLY_WITH_PLAN, PLAN_ACTIVATION_ACTION } from "@/lib/sirah/plan-activation";
+import { isPaidManualMonthly, PAID_MANUAL_MONTHLY_WITH_PLAN, PLAN_ACTIVATED_ON_PLAN } from "@/lib/sirah/plan-activation";
+import { isManualMonthlyMethod, MANUAL_MONTHLY_METHODS } from "@/lib/sirah/standard-monthly";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { planSnapshot } from "./sirah-payment-plan.service";
 
@@ -134,8 +135,7 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
         // Monthly-plan students are never paused here: their access follows
         // the paid ledger periods and the cohort grace day.
         accessEndsAt: { lte: now },
-        audits: { none: { action: PLAN_ACTIVATION_ACTION } },
-        NOT: PAID_MANUAL_MONTHLY_WITH_PLAN,
+        NOT: [PLAN_ACTIVATED_ON_PLAN, PAID_MANUAL_MONTHLY_WITH_PLAN],
       }],
       enrolmentState: { in: ["ACTIVE", "PENDING"] },
       archivedAt: null,
@@ -147,7 +147,7 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
     try {
       if (
         order.plan === "MONTHLY" &&
-        ["BANK_TRANSFER", "JAZZCASH"].includes(order.method || "") &&
+        isManualMonthlyMethod(order.method) &&
         !order.cancelledAt &&
         order.paidCount > 0 &&
         order.paidCount < 12 &&
@@ -269,9 +269,9 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
       cancelledAt: null,
       nextBillingAt: { lte: now },
       paidCount: { lt: 12 },
-      method: { in: ["BANK_TRANSFER", "JAZZCASH"] },
+      method: { in: [...MANUAL_MONTHLY_METHODS] },
       archivedAt: null,
-      audits: { none: { action: PLAN_ACTIVATION_ACTION } },
+      NOT: PLAN_ACTIVATED_ON_PLAN,
     },
     include: { paymentPlan: { select: { id: true } } },
     take: 100,

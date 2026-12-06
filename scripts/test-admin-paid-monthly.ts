@@ -102,29 +102,54 @@ test("an oversized payment does not prevent a later fitting payment from coverin
 });
 
 const monthlyTerms = { version: "TEST-MONTHLY-TERMS", commitment: "c", cancellation: "c", refund: "r", access: "a", tax: "t", cancellationTiming: "IMMEDIATE", failedPaymentAccess: "KEEP", refundAccess: "REVOKE", refundBilling: "CANCEL" };
-test("standard monthly add-registration (catalogue fee, bank transfer / JazzCash) has no plan, locks the monthly terms and starts the cycle on the payment date", async (t) => {
+test("a flat agreed monthly add-registration (any amount, bank transfer / JazzCash / EasyPaisa) has no plan, keeps the amount on the order, locks the monthly terms and starts the cycle on the payment date", async (t) => {
   process.env.SIRAH_MONTHLY_TERMS_JSON = JSON.stringify(monthlyTerms);
   t.after(() => { delete process.env.SIRAH_MONTHLY_TERMS_JSON; });
-  for (const method of ["BANK_TRANSFER", "JAZZCASH"] as const) {
+  for (const method of ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] as const)
+    for (const amount of ["3500", "3000", "2250", "2000", "1000"]) {
+      order = {}; plan = null; payments = []; periods = []; confirmed = null;
+      await create({ ...base, plan: "MONTHLY", method, amount }, "admin:test");
+      const minor = Number(amount) * 100;
+      assert.equal(plan, null, `${method} ${amount}`); assert.equal(periods.length, 0);
+      assert.equal(order.amountMinor, minor, "the agreed amount is the order's amount"); assert.equal(order.totalMinor, minor * 12);
+      assert.equal(payments.length, 1); assert.equal(payments[0].periodId, null); assert.equal(payments[0].amountMinor, minor); assert.equal(payments[0].method, method);
+      assert.equal(order.pricingVersion, "admin-paid-registration-v1");
+      assert.equal((order.terms as { version: string }).version, "TEST-MONTHLY-TERMS");
+      const input = confirmed as Record<string, unknown> | null;
+      assert.equal(input?.provider, method); assert.equal(input?.amountMinor, minor);
+      assert.equal((input?.cycleAnchorAt as Date).toISOString(), `${localDate}T12:00:00.000Z`);
+      assert.equal((input?.receivedAt as Date).toISOString(), `${localDate}T12:00:00.000Z`);
+    }
+});
+
+test("EasyPaisa at an agreed 2,250: no plan, 225000 on the order, locked terms, payment-date anchor", async (t) => {
+  process.env.SIRAH_MONTHLY_TERMS_JSON = JSON.stringify(monthlyTerms);
+  t.after(() => { delete process.env.SIRAH_MONTHLY_TERMS_JSON; });
+  await create({ ...base, plan: "MONTHLY", method: "EASYPAISA", amount: "2250" }, "admin:test");
+  assert.equal(plan, null); assert.equal(order.amountMinor, 225000); assert.equal(order.method, "EASYPAISA");
+  assert.equal((order.terms as { version: string }).version, "TEST-MONTHLY-TERMS");
+  assert.equal(((confirmed as Record<string, unknown>).cycleAnchorAt as Date).toISOString(), `${localDate}T12:00:00.000Z`);
+});
+
+test("a bank transfer monthly student at 3,000 is a flat agreed amount too: no plan", async (t) => {
+  process.env.SIRAH_MONTHLY_TERMS_JSON = JSON.stringify(monthlyTerms);
+  t.after(() => { delete process.env.SIRAH_MONTHLY_TERMS_JSON; });
+  await create({ ...base, plan: "MONTHLY", method: "BANK_TRANSFER", amount: "3000" }, "admin:test");
+  assert.equal(plan, null); assert.equal(order.amountMinor, 300000);
+});
+
+test("cash, other and card monthly students keep their plan", async (t) => {
+  process.env.SIRAH_MONTHLY_TERMS_JSON = JSON.stringify(monthlyTerms);
+  t.after(() => { delete process.env.SIRAH_MONTHLY_TERMS_JSON; });
+  for (const method of ["CASH", "OTHER", "STRIPE"] as const) {
     order = {}; plan = null; payments = []; periods = []; confirmed = null;
     await create({ ...base, plan: "MONTHLY", method, amount: "3500" }, "admin:test");
-    assert.equal(plan, null, method); assert.equal(periods.length, 0);
-    assert.equal(payments.length, 1); assert.equal(payments[0].periodId, null); assert.equal(payments[0].amountMinor, 350000);
-    assert.equal(order.pricingVersion, "admin-paid-registration-v1");
-    assert.equal((order.terms as { version: string }).version, "TEST-MONTHLY-TERMS");
-    const input = confirmed as Record<string, unknown> | null;
-    assert.equal((input?.cycleAnchorAt as Date).toISOString(), `${localDate}T12:00:00.000Z`);
-    assert.equal((input?.receivedAt as Date).toISOString(), `${localDate}T12:00:00.000Z`);
+    assert.ok(plan, method); assert.equal(order.terms, undefined, method);
+    assert.equal(payments[0].periodId, periods[0].id);
   }
 });
 
-test("a bank transfer monthly student at another amount is bespoke and keeps the plan", async () => {
-  await create({ ...base, plan: "MONTHLY", method: "BANK_TRANSFER", amount: "3000" }, "admin:test");
-  assert.ok(plan); assert.equal((plan as { monthlyMinor: number }).monthlyMinor, 300000);
-  assert.equal(payments[0].periodId, periods[0].id);
-});
-
-test("a standard fee without configured monthly terms keeps the plan: the student could not pay in the LMS", async () => {
+test("a flat agreed amount without configured monthly terms keeps the plan: the student could not pay in the LMS", async () => {
   delete process.env.SIRAH_MONTHLY_TERMS_JSON;
   await create({ ...base, plan: "MONTHLY", method: "BANK_TRANSFER", amount: "3500" }, "admin:test");
   assert.ok(plan); assert.equal(order.terms, undefined);
