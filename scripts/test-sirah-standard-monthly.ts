@@ -22,6 +22,7 @@ import {
   ledgerCatchUpEventId,
   migrationGroup,
   migrationRevenue,
+  migrationTotals,
   planStandardPlanMigration,
   type MigrationGroup,
   type MigrationLedgerRow,
@@ -298,4 +299,23 @@ test("after migration the card date, the stored date and the early-pay date are 
     assert.equal(card.nextDueAt, stored.toISOString());
     assert.equal(card.earlyPay?.upcomingDueAt, stored.toISOString(), `the receipt is pinned to the stored date (${amountMinor})`);
   }
+});
+
+test("dry-run totals: the flat-by-group and flat-by-method tallies count flat-agreed orders only", () => {
+  // The workflow fixture: two group A and one group B flat-agreed orders, and
+  // two staff-managed ones (arrears, active sponsor) that are left alone.
+  const row = (classification: "flat" | "staff-managed", group: "A" | "B" | null, method: string, agreedMinor: number | null) =>
+    ({ classification, applied: false, group, method, currency: "PKR", agreedMinor });
+  const totals = migrationTotals([
+    row("flat", "A", "BANK_TRANSFER", 350000),
+    row("flat", "A", "EASYPAISA", 300000),
+    row("flat", "B", "JAZZCASH", 200000),
+    row("staff-managed", null, "BANK_TRANSFER", null),
+    row("staff-managed", "A", "BANK_TRANSFER", 350000),
+  ]);
+  assert.deepEqual(totals.counts, { flat: 3, staffManaged: 2, needsReview: 0, skipped: 0, applied: 0 });
+  assert.deepEqual(totals.flatByGroup, { A: 2, B: 1 }, "no 'none' bucket for staff-managed orders");
+  assert.deepEqual(totals.flatByMethod, { BANK_TRANSFER: 1, EASYPAISA: 1, JAZZCASH: 1 });
+  assert.deepEqual(totals.byMethod, { "BANK_TRANSFER flat": 1, "EASYPAISA flat": 1, "JAZZCASH flat": 1, "BANK_TRANSFER staff-managed": 2 });
+  assert.deepEqual(totals.agreedPerCurrency, { PKR: 850000 }, "staff-managed amounts are not summed");
 });

@@ -152,3 +152,41 @@ export function migrationRevenue(events: RevenueEvent[], ledger: RevenueLedger[]
     paired: catchUp.every((event) => ledger.filter((entry) => revenueEntriesMatch(entry, event)).length === 1),
   };
 }
+
+/** One dry-run / apply row, as far as the totals need it. */
+export type MigrationTotalsRow = {
+  classification: "flat" | "staff-managed" | "needs-review" | "skipped";
+  applied: boolean;
+  group: MigrationGroup | null;
+  method: string | null;
+  currency: string;
+  agreedMinor: number | null;
+};
+
+/** The totals printed after the per-order lines. The "flat by" tallies count
+ * flat-agreed orders only: staff-managed, review and skipped rows are counted
+ * in `counts` and `byMethod`, never under a group or method of their own. */
+export function migrationTotals(rows: MigrationTotalsRow[]) {
+  const tally = (key: (row: MigrationTotalsRow) => string | null) =>
+    rows.reduce<Record<string, number>>((totals, item) => {
+      const name = key(item);
+      return name === null ? totals : { ...totals, [name]: (totals[name] ?? 0) + 1 };
+    }, {});
+  const flat = rows.filter((item) => item.classification === "flat");
+  return {
+    counts: {
+      flat: flat.length,
+      staffManaged: rows.filter((item) => item.classification === "staff-managed").length,
+      needsReview: rows.filter((item) => item.classification === "needs-review").length,
+      skipped: rows.filter((item) => item.classification === "skipped").length,
+      applied: rows.filter((item) => item.applied).length,
+    },
+    /** Flat-agreed orders by group and by method. */
+    flatByGroup: tally((item) => (item.classification === "flat" ? item.group : null)),
+    flatByMethod: tally((item) => (item.classification === "flat" ? item.method : null)),
+    /** Every order's classification by method. */
+    byMethod: tally((item) => `${item.method ?? "none"} ${item.classification}`),
+    /** The sum of the flat-agreed monthly amounts, per currency. */
+    agreedPerCurrency: flat.reduce<Record<string, number>>((totals, item) => ({ ...totals, [item.currency]: (totals[item.currency] ?? 0) + (item.agreedMinor ?? 0) }), {}),
+  };
+}

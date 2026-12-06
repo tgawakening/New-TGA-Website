@@ -8,6 +8,7 @@ import {
   ledgerCatchUpEventId,
   migrationGroup,
   migrationRevenue,
+  migrationTotals,
   planStandardPlanMigration,
   STANDARD_PLAN_RESTORED_ACTION,
   STANDARD_PLAN_RETIRED_ACTION,
@@ -275,30 +276,7 @@ export async function migrateStandardMonthlyPlans(options: { apply?: boolean; or
   });
   const rows: StandardPlanMigrationRow[] = [];
   for (const { id } of candidates) rows.push(await serializable((tx) => migrateOne(tx, id, options.apply === true)));
-  const tally = (key: (row: StandardPlanMigrationRow) => string | null) =>
-    rows.reduce<Record<string, number>>((totals, item) => {
-      const name = key(item) ?? "none";
-      return { ...totals, [name]: (totals[name] ?? 0) + 1 };
-    }, {});
-  const flat = rows.filter((item) => item.classification === "flat");
-  return {
-    apply: options.apply === true,
-    counts: {
-      flat: flat.length,
-      staffManaged: rows.filter((item) => item.classification === "staff-managed").length,
-      needsReview: rows.filter((item) => item.classification === "needs-review").length,
-      skipped: rows.filter((item) => item.classification === "skipped").length,
-      applied: rows.filter((item) => item.applied).length,
-    },
-    /** Flat-agreed orders by group and by method. */
-    flatByGroup: tally((item) => (item.classification === "flat" ? item.group : null)),
-    flatByMethod: tally((item) => (item.classification === "flat" ? item.method : null)),
-    /** Every order's classification by method. */
-    byMethod: tally((item) => `${item.method ?? "none"} ${item.classification}`),
-    /** The sum of the flat-agreed monthly amounts, per currency. */
-    agreedPerCurrency: flat.reduce<Record<string, number>>((totals, item) => ({ ...totals, [item.currency]: (totals[item.currency] ?? 0) + (item.agreedMinor ?? 0) }), {}),
-    rows,
-  };
+  return { apply: options.apply === true, ...migrationTotals(rows), rows };
 }
 
 /** Undo the migration of one order: the plan, its periods and the ledger
