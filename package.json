@@ -28,6 +28,8 @@
     "sirah:fix-december-due": "node --conditions=react-server --import tsx scripts/sirah-fix-december-due.ts",
     "test:sirah-december-due": "node --conditions=react-server --import tsx --test scripts/test-sirah-december-due.ts",
     "test:sirah-december-due-notify": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-sirah-december-due-notify.ts",
+    "sirah:credit-flat-month": "node --conditions=react-server --import tsx scripts/sirah-credit-flat-month.ts",
+    "test:sirah-monthly-credit": "node --conditions=react-server --import tsx --test scripts/test-sirah-monthly-credit.ts",
     "sirah:billing-cycle:move": "node --conditions=react-server --import tsx scripts/sirah-move-to-cohort-cycle.ts",
     "test:sirah-workflow": "node --conditions=react-server --import tsx --test scripts/test-sirah-workflow.ts",
     "test:sirah-team": "node --conditions=react-server --import tsx --test scripts/test-sirah-team-access.ts",

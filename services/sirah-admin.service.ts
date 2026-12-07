@@ -15,7 +15,7 @@ import { calculateSirahAnnualUnusedMonths } from "@/lib/sirah/annual-refund";
 import { quoteSirahAnnualRefund } from "./sirah-refunds.service";
 import { paidSirahPeriodEnd } from "@/lib/sirah/subscription-access";
 import { dueAfterPayments, orderCycle } from "@/lib/sirah/billing-cycle";
-import { createHash } from "node:crypto";
+import { manualPaymentEventId } from "@/lib/sirah/manual-payment-id";
 import { countries } from "countries-list";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -558,11 +558,6 @@ export async function recordSirahRefund(
       );
     }
   }
-}
-/** The ledger event id of a manual (bank / JazzCash) payment: one transfer
- * reference may credit one registration, once. */
-function manualPaymentEventId(method: string, reference: string) {
-  return `manual:${method}:${createHash("sha256").update(reference).digest("hex")}`;
 }
 /** Explain a reused transfer reference in staff terms before the transactional
  * guard (which still enforces it in confirmSirahPaymentInTransaction) rejects it. */

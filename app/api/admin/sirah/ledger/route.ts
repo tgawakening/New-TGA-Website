@@ -11,6 +11,7 @@ import { getActiveFeeReduction } from "@/services/sirah-agreed-fee.service";
 import { auditSirah, SirahError } from "@/services/sirah-registration.service";
 import { sirahBillingCycle } from "@/services/sirah-billing-cycle.service";
 import { freezePeriods, planSnapshot, savePaymentPlan } from "@/services/sirah-payment-plan.service";
+import { creditMonthlyPayment, isInAppMonthlyOrder, previewMonthlyCredit } from "@/services/sirah-monthly-credit.service";
 
 export async function GET(request: Request) {
   try {
@@ -20,7 +21,11 @@ export async function GET(request: Request) {
     const order = await prisma.sirahOrder.findUnique({ where: { id }, select: { currency: true, ledgerFeeMinor: true, ledgerFeeCurrency: true, settlements: { where: { status: "PENDING" }, select: { id: true, currency: true, amountMinor: true }, take: 1 }, ledgerPayments: { orderBy: { receivedAt: "desc" } }, agreement: { select: { filename: true } } } });
     if (!order) throw new SirahError("Registration not found.", 404);
     const plan = await planSnapshot(prisma, id);
-    return privateJson({ ...order, cycle: plan?.cycle ?? await sirahBillingCycle(), paymentPlan: plan });
+    // An agreed monthly student without a plan pays their months in the app:
+    // staff credit a month received outside it here (or see why they cannot).
+    const full = plan ? null : await prisma.sirahOrder.findUnique({ where: { id }, select: { plan: true, method: true, terms: true } });
+    const monthlyCredit = full && isInAppMonthlyOrder(full, false) ? await previewMonthlyCredit(id) : null;
+    return privateJson({ ...order, cycle: plan?.cycle ?? await sirahBillingCycle(), paymentPlan: plan, monthlyCredit });
   } catch (error) { return sirahResponseError(error); }
 }
 
@@ -107,6 +112,17 @@ export async function POST(request: Request) {
         await recordAdminAction(staff, { action: "LEDGER_FEE_SET", targetType: "sirah_order", targetId: order.id, details: { amountMinor: amount, currency: order.currency } }, tx);
       });
     } else if (body.action === "payment") {
+      // An agreed monthly student with no ledger plan: a received month is
+      // credited exactly as approving their in-app receipt would (one RENEWAL
+      // event, paid count and dates one cycle on, no ledger row). With a plan,
+      // or for any other order, the ledger row below is recorded as before.
+      const inApp = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, select: { plan: true, method: true, terms: true, paymentPlan: { select: { id: true } } } });
+      if (isInAppMonthlyOrder(inApp, !!inApp.paymentPlan)) {
+        if (typeof body.reference !== "string" || !body.reference.trim()) throw new SirahError("Enter the payment's transaction reference. Nothing was recorded.");
+        const credited = await creditMonthlyPayment({ orderId: order.id, reference: body.reference, receivedDate: body.date, receivedVia: body.method, amountMinor: amount, note: body.note ?? null }, actor);
+        await recordAdminAction(staff, { action: "MONTHLY_PAYMENT_CREDITED", targetType: "sirah_order", targetId: order.id, details: { eventId: credited.eventId, amountMinor: credited.amountMinor, currency: credited.currency, receivedDate: body.date } });
+        return privateJson({ ok: true, credited: { before: credited.before, after: credited.after } });
+      }
       if (amount <= 0 || !["JAZZCASH", "BANK", "EASYPAISA", "CASH", "STRIPE", "OTHER"].includes(body.method) || typeof body.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) throw new SirahError("Check the payment details.");
       const receivedAt = new Date(`${body.date}T00:00:00.000Z`);
       if (Number.isNaN(receivedAt.getTime()) || receivedAt.toISOString().slice(0, 10) !== body.date) throw new SirahError("Enter a valid date.");
