@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dueAfterPayments } from "../lib/sirah/billing-cycle";
 import { currentCycle, earlyPayEligible, EARLY_PAY_WINDOW_DAYS, type CurrentCycleInput, type EarlyPayInput } from "../lib/sirah/current-cycle";
-import { NO_BESPOKE_SIGNALS, type BespokeSignals } from "../lib/sirah/standard-monthly";
+import { NO_STAFF_SIGNALS, type StaffManagedSignals } from "../lib/sirah/standard-monthly";
 
 const pkt = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d) - 5 * 3600 * 1000);
 const cycle = { cycleBillingDay: 7, cycleGraceDay: 15, cycleFirstDueAt: pkt(2026, 12, 7) };
@@ -113,7 +113,11 @@ function early(over: Partial<EarlyPayInput> = {}): EarlyPayInput {
     cancelled: false,
     hasBillingProfile: false,
     hasPaymentPlan: false,
-    bespoke: NO_BESPOKE_SIGNALS,
+    amountMinor: 350000,
+    refundedMinor: 0,
+    archived: false,
+    lastPaymentMinor: 350000,
+    signals: NO_STAFF_SIGNALS,
     nextBillingAt: dec7,
     programmeEnd: null,
     cycle,
@@ -123,7 +127,7 @@ function early(over: Partial<EarlyPayInput> = {}): EarlyPayInput {
 const withEarly = (over: Partial<CurrentCycleInput> = {}, e: Partial<EarlyPayInput> = {}) =>
   order({
     method: "JAZZCASH",
-    early: { hasPaymentPlan: false, bespoke: NO_BESPOKE_SIGNALS, nextBillingAt: dec7, programmeEnd: null, ...e },
+    early: { hasPaymentPlan: false, refundedMinor: 0, archived: false, lastPaymentMinor: 350000, signals: NO_STAFF_SIGNALS, nextBillingAt: dec7, programmeEnd: null, ...e },
     ...over,
   });
 
@@ -166,10 +170,9 @@ test("early pay: Stripe, PayPal and any provider subscription are never offered 
   assert.ok(paypal?.state === "PAID" && paypal.autoCharge && paypal.earlyPay === null);
 });
 
-test("early pay: ledger-plan and plan-approved students stay on payment support", () => {
+test("early pay: students still on a ledger plan stay on payment support", () => {
   const today = pkt(2026, 12, 6);
   assert.equal(earlyPayEligible(early({ hasPaymentPlan: true }), today), null);
-  assert.equal(earlyPayEligible(early({ bespoke: { ...NO_BESPOKE_SIGNALS, planActivated: true } }), today), null);
   const ledger = currentCycle(
     withEarly(
       { ledger: [{ periodMonth: "2026-11", dueAt: new Date(Date.UTC(2026, 10, 7)), amountMinor: 350000, paidMinor: 350000 }] },
@@ -202,13 +205,36 @@ test("early pay: only a paid, active, uncancelled monthly order", () => {
   assert.ok(r?.state === "PAID" && r.earlyPay === null);
 });
 
-test("early pay: every bespoke arrangement stays with staff", () => {
+test("early pay: scholarship, sponsor and pending settlement stay with staff", () => {
   const today = pkt(2026, 12, 6);
-  assert.ok(earlyPayEligible(early(), today), "standard student is offered it");
-  for (const signal of Object.keys(NO_BESPOKE_SIGNALS) as (keyof BespokeSignals)[]) {
-    const bespoke = { ...NO_BESPOKE_SIGNALS, [signal]: true };
-    assert.equal(earlyPayEligible(early({ bespoke }), today), null, signal);
-    const card = currentCycle(withEarly({}, { bespoke }), today);
+  assert.ok(earlyPayEligible(early(), today), "a flat agreed student is offered it");
+  for (const signal of Object.keys(NO_STAFF_SIGNALS) as (keyof StaffManagedSignals)[]) {
+    const signals = { ...NO_STAFF_SIGNALS, [signal]: true };
+    assert.equal(earlyPayEligible(early({ signals }), today), null, signal);
+    const card = currentCycle(withEarly({}, { signals }), today);
     assert.ok(card?.state === "PAID" && card.earlyPay === null, signal);
   }
+});
+
+test("early pay: EasyPaisa is a manual method, at the student's own agreed amount", () => {
+  const today = pkt(2026, 12, 6);
+  assert.deepEqual(earlyPayEligible(early({ method: "EASYPAISA" }), today), { upcomingMonth: "December 2026", upcomingDueAt: dec7.toISOString() });
+  for (const amountMinor of [350000, 300000, 225000, 200000, 100000])
+    assert.ok(earlyPayEligible(early({ method: "EASYPAISA", amountMinor, lastPaymentMinor: amountMinor }), today), String(amountMinor));
+  const card = currentCycle(withEarly({ method: "EASYPAISA", amountMinor: 225000 }, { lastPaymentMinor: 225000 }), today);
+  assert.ok(card?.state === "PAID" && card.earlyPay?.upcomingDueAt === dec7.toISOString());
+  const due = currentCycle(order({ method: "EASYPAISA", amountMinor: 225000, paymentState: "UNPAID" }), today);
+  assert.ok(due?.state === "DUE" && due.route === "MANUAL" && due.amountMinor === 225000);
+  // Cash and other are not manual monthly methods.
+  for (const method of ["CASH", "OTHER"]) assert.equal(earlyPayEligible(early({ method }), today), null, method);
+});
+
+test("early pay: a fee reduction, agreement or plan approval no longer refuses; a refund or a different last payment does", () => {
+  const today = pkt(2026, 12, 6);
+  // The reduced / agreed amount is simply the order's amount.
+  assert.ok(earlyPayEligible(early({ amountMinor: 200000, lastPaymentMinor: 200000 }), today));
+  assert.equal(earlyPayEligible(early({ refundedMinor: 1 }), today), null);
+  assert.equal(earlyPayEligible(early({ lastPaymentMinor: 300000 }), today), null);
+  assert.equal(earlyPayEligible(early({ lastPaymentMinor: null }), today), null);
+  assert.equal(earlyPayEligible(early({ archived: true }), today), null);
 });

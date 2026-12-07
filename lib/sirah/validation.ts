@@ -60,7 +60,9 @@ export const sirahRepriceSchema = z
 export const sirahEvidenceSchema = z
   .object({
     revision: z.coerce.number().int().nonnegative(),
-    method: z.enum(["BANK_TRANSFER", "JAZZCASH"]),
+    // The order's own manual method; EasyPaisa only reaches here on an order
+    // staff added (it is not offered on the public registration form).
+    method: z.enum(["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"]),
     route: z.enum(["UPLOAD", "WHATSAPP"]),
     payerName: z.string().trim().min(2).max(120).optional().or(z.literal("")),
     senderAccount: z.string().trim().min(4).max(80).optional(),
@@ -105,7 +107,8 @@ export const sirahAdminActionSchema = z
     transactionReference: z.string().trim().max(150).optional(),
     paymentEventId: z.string().max(200).optional(),
     verifiedTransfer: z.boolean().optional(),
-    manualMethod: z.enum(["BANK_TRANSFER", "JAZZCASH"]).optional(),
+    // Staff review only: the account that received a manual payment.
+    manualMethod: z.enum(["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"]).optional(),
     providerReference: z
       .string()
       .regex(/^[a-zA-Z0-9_-]+$/)

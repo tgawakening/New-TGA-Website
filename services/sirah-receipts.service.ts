@@ -13,7 +13,7 @@ import { decimalToMinor } from "@/lib/sirah/catalog";
 
 import { sirahEvidenceSchema } from "@/lib/sirah/validation";
 import { earlyPayEligible } from "@/lib/sirah/current-cycle";
-import { readBespokeSignals } from "./sirah-bespoke-signals.service";
+import { readFlatAgreedFacts } from "./sirah-bespoke-signals.service";
 import { z } from "zod";
 import {
   ownedSirahOrder,
@@ -208,7 +208,7 @@ export async function submitSirahEvidence(
           "This month's payment has changed. Reload the page to see what is due now.",
           409,
         );
-      const bespoke = await readBespokeSignals(tx, current);
+      const facts = await readFlatAgreedFacts(tx, current);
       const eligible = earlyPayEligible(
         {
           plan: current.plan,
@@ -219,7 +219,10 @@ export async function submitSirahEvidence(
           cancelled: !!current.cancelledAt,
           hasBillingProfile: !!current.providerSubscriptionId,
           hasPaymentPlan: !!current.paymentPlan,
-          bespoke,
+          amountMinor: current.amountMinor,
+          refundedMinor: current.refundedMinor,
+          archived: !!current.archivedAt,
+          ...facts,
           nextBillingAt: current.nextBillingAt,
           programmeEnd: current.programmeEnd,
           cycle: current,

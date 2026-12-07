@@ -274,6 +274,23 @@ test("the migration planner: who moves, who is reviewed, who is kept", () => {
   assert.equal(planCycleMove(candidate({ nextBillingAt: null, programmeStart: null }), now, C).outcome, "REVIEW");
 });
 
+test("the cohort-cycle move treats EasyPaisa like bank transfer and JazzCash, never as an unknown method", () => {
+  const now = pk("2026-11-18T10:00:00");
+  const bank = planCycleMove(candidate({}), now, C);
+  for (const method of ["JAZZCASH", "EASYPAISA"]) {
+    const moved = planCycleMove(candidate({ method }), now, C);
+    assert.equal(moved.outcome, "MOVE", method);
+    assert.doesNotMatch(moved.reason, /Unknown method/);
+    assert.deepEqual(moved.after, bank.after, `${method} lands where bank transfer does`);
+  }
+  assert.equal(planCycleMove(candidate({ method: "EASYPAISA", enrolmentState: "PENDING", paymentState: "UNPAID", nextBillingAt: new Date("2026-11-10T08:00:00Z") }), now, C).outcome, "REVIEW");
+  for (const method of ["CASH", "OTHER"]) {
+    const skipped = planCycleMove(candidate({ method }), now, C);
+    assert.equal(skipped.outcome, "SKIP", method);
+    assert.match(skipped.reason, /Unknown method/);
+  }
+});
+
 test("the student-facing wording", () => {
   assert.deepEqual(cycleCopy(C), {
     due: "Renewal due: 7th of each month",

@@ -21,6 +21,7 @@ import {
   movedRenewal,
   type BillingCycle,
 } from "./billing-cycle";
+import { isManualMonthlyMethod } from "./standard-monthly";
 
 export type MoveCandidate = {
   id: string;
@@ -79,7 +80,7 @@ export function planCycleMove(order: MoveCandidate, now: Date, cycle: BillingCyc
   if (!["ACTIVE", "PENDING"].includes(order.enrolmentState)) return { outcome: "SKIP", reason: `Enrolment ${order.enrolmentState}.` };
   if (order.method === "STRIPE" || order.method === "PAYPAL")
     return { outcome: "KEEP", reason: `${order.method === "STRIPE" ? "Card (Stripe)" : "PayPal"} subscription: the provider still charges on the original date, so it keeps that schedule for now.` };
-  if (order.method !== "BANK_TRANSFER" && order.method !== "JAZZCASH") return { outcome: "SKIP", reason: `Unknown method ${order.method}.` };
+  if (!isManualMonthlyMethod(order.method)) return { outcome: "SKIP", reason: `Unknown method ${order.method}.` };
 
   const currentDue =
     order.nextBillingAt ?? (order.programmeStart ? legacyDue(order.programmeStart, order.paidCount) : null);

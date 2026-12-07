@@ -84,3 +84,36 @@ test("each supported payment method records its real provider and active course 
     assert.equal(confirmation.canAccessSirah(table("sirahOrder")[0] as Parameters<typeof confirmation.canAccessSirah>[0]), true);
   }
 });
+
+const monthlyTerms = { version: "TEST-MONTHLY-TERMS", commitment: "c", cancellation: "c", refund: "r", access: "a", tax: "t", cancellationTiming: "IMMEDIATE", failedPaymentAccess: "KEEP", refundAccess: "REVOKE", refundBilling: "CANCEL" };
+test("a first EasyPaisa monthly payment joins the cohort cycle and sets its access end, like bank transfer and JazzCash", async (t) => {
+  process.env.SIRAH_MONTHLY_TERMS_JSON = JSON.stringify(monthlyTerms);
+  t.after(() => { delete process.env.SIRAH_MONTHLY_TERMS_JSON; });
+  const paymentDate = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10);
+  for (const method of ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] as const) {
+    tables.clear();
+    await service.createAdminPaidRegistration({ ...input(method), plan: "MONTHLY", amount: "2250", paymentDate }, "reviewer:test");
+    const order = table("sirahOrder")[0] as Parameters<typeof confirmation.canAccessSirah>[0] & { amountMinor: number; terms: unknown; nextBillingAt: Date | null };
+    assert.equal(table("sirahPaymentPlan").length, 0, `${method}: a flat agreed amount has no plan`);
+    assert.equal(order.amountMinor, 225000);
+    assert.ok(order.terms, `${method}: terms locked`);
+    assert.equal(order.cycleBillingDay, 7, method);
+    assert.equal(order.cycleGraceDay, 15, method);
+    assert.ok(order.cycleFirstDueAt && order.nextBillingAt && order.accessEndsAt, method);
+    assert.equal(order.nextBillingAt!.toISOString(), order.cycleFirstDueAt!.toISOString(), `${method}: next due is the first cycle date`);
+    // Access runs through the grace day after the first due date, then stops.
+    const end = order.accessEndsAt!;
+    assert.ok(end.getTime() > order.nextBillingAt!.getTime());
+    assert.equal(confirmation.canAccessSirah(order), true, method);
+    assert.equal(confirmation.canAccessSirah(order, new Date(end.getTime() - 1)), true, `${method}: last moment of grace`);
+    assert.equal(confirmation.canAccessSirah(order, end), false, `${method}: after the grace day`);
+  }
+});
+
+test("an EasyPaisa monthly order from before the fix (no cycle, no access end) no longer runs to the programme end", () => {
+  const programmeStart = new Date("2026-10-01T07:00:00Z");
+  const order = { plan: "MONTHLY" as const, method: "EASYPAISA", paidCount: 1, enrolmentState: "ACTIVE" as const, programmeStart, programmeEnd: new Date("2027-10-01T07:00:00Z"),
+    accessEndsAt: null, cycleBillingDay: null, cycleGraceDay: null, cycleFirstDueAt: null, pricingVersion: "admin-paid-registration-v1" };
+  assert.equal(confirmation.canAccessSirah(order, new Date("2026-10-20T00:00:00Z")), true, "inside the paid month");
+  assert.equal(confirmation.canAccessSirah(order, new Date("2026-12-20T00:00:00Z")), false, "one payment is one month, not the programme");
+});

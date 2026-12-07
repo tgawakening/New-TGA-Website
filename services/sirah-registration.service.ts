@@ -44,6 +44,7 @@ import {
   queueSirahNotice,
   dispatchSirahNotifications,
 } from "./sirah-notifications.service";
+import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
 export class SirahError extends Error {
   constructor(
     message: string,
@@ -333,13 +334,16 @@ export async function publicSirahOrder(orderId: string, userId: string) {
       (order.terms as SirahTerms | null) ||
       termsFor(order.plan as SirahPlan, order.countryCode),
     manualEvidenceAllowed:
-      ["BANK_TRANSFER", "JAZZCASH"].includes(order.method || "") &&
+      isManualMonthlyMethod(order.method) &&
       !!order.terms,
     methods,
+    // The receiving accounts for the routes offered, plus the order's own
+    // manual method: EasyPaisa is never a public route, but an order staff
+    // added on EasyPaisa pays its months into the EasyPaisa account.
     manualAccounts:
       order.countryCode === "PK" &&
-      methods.some((m) => ["BANK_TRANSFER", "JAZZCASH"].includes(m))
-        ? manualAccounts().filter((account) => methods.includes(account.method))
+      (methods.some((m) => ["BANK_TRANSFER", "JAZZCASH"].includes(m)) || order.method === "EASYPAISA")
+        ? manualAccounts().filter((account) => (methods as string[]).includes(account.method) || account.method === order.method)
         : [],
     paymentSupportUrl: PAYMENT_SUPPORT_URL,
     // Deliberately no course-group URL. The confirmed endpoint checks entitlement.

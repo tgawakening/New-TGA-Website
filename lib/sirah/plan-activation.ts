@@ -1,8 +1,10 @@
+import { MANUAL_MONTHLY_METHODS } from "./standard-monthly";
+
 export const PLAN_ACTIVATION_ACTION = "MONTHLY_PLAN_ACCESS_APPROVED";
 export const PERIOD_CORRECTED_ACTION = "LEDGER_PAYMENT_PERIOD_CORRECTED";
 export const planReferenceAuditId = (eventId: string) => `plan:${eventId}`;
 
-const MANUAL_METHODS = ["BANK_TRANSFER", "JAZZCASH"];
+const MANUAL_METHODS: string[] = [...MANUAL_MONTHLY_METHODS];
 const REFUNDED_STATES = ["REFUNDED", "REFUND_PENDING"];
 
 /** A manual monthly student whose first payment was verified as a receipt or
@@ -21,4 +23,13 @@ export const PAID_MANUAL_MONTHLY_WITH_PLAN = {
   paidCount: { gt: 0 },
   cancelledAt: null,
   paymentState: { notIn: REFUNDED_STATES },
+};
+
+/** Approved from a ledger plan they are still on: their periods decide access,
+ * so the maintenance sweep leaves them alone. Once moved off the plan
+ * (services/sirah-standard-plan-migration.service.ts) they follow the cohort
+ * cycle like everyone else, approval audit or not. */
+export const PLAN_ACTIVATED_ON_PLAN = {
+  audits: { some: { action: PLAN_ACTIVATION_ACTION } },
+  paymentPlan: { isNot: null },
 };

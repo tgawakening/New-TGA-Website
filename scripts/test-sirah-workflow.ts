@@ -17,7 +17,9 @@ import { ledgerCatchUpEventId, STANDARD_PLAN_RETIRED_ACTION } from "../lib/sirah
 import { createAdminPaidRegistration } from "../services/sirah-admin-paid-registration.service";
 import { migrateStandardMonthlyPlans, restoreStandardPlan } from "../services/sirah-standard-plan-migration.service";
 import { freezePeriods, savePaymentPlan } from "../services/sirah-payment-plan.service";
-import { readBespokeSignals } from "../services/sirah-bespoke-signals.service";
+import { readFlatAgreedFacts } from "../services/sirah-bespoke-signals.service";
+import { PLAN_ACTIVATION_ACTION } from "../lib/sirah/plan-activation";
+import { planCycleMove } from "../lib/sirah/billing-cycle-move";
 import test, { beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -31,6 +33,7 @@ import { ADMIN_CUSTOM_PRICING_VERSION, sirahAdminCustomLinkSchema } from "../lib
 import { resolveSirahResumeToken, resumeHash } from "../lib/sirah/resume";
 import { sirahOriginAllowed } from "../lib/sirah/origin";
 import { prisma } from "../lib/prisma";
+import { resetSirahTables } from "./fixtures/sirah-db-reset";
 import { getAdminDashboardSnapshot, getAdminNotifications } from "../services/admin.service";
 import {
   catalogue,
@@ -207,30 +210,12 @@ beforeEach(async () => {
     )
       delete process.env[key];
   process.env.ADMIN_NOTIFICATION_EMAIL = "admin@example.test";
-  await prisma.sirahManualDiscount.deleteMany();
-  await prisma.sirahNotification.deleteMany();
-  await prisma.sirahAudit.deleteMany();
-  await prisma.sirahReceipt.deleteMany();
-  await prisma.sirahPaymentEvent.deleteMany();
-  // Ledger rows point at plan periods, periods at plans, plans at orders.
-  await prisma.sirahLedgerPayment.deleteMany();
-  await prisma.sirahPaymentPeriod.deleteMany();
-  await prisma.sirahPaymentPlan.deleteMany();
-  await prisma.sponsorLink.deleteMany();
-  await prisma.sirahOrder.deleteMany();
-  await prisma.sirahCohort.deleteMany();
-  await prisma.enrollment.deleteMany();
-  await prisma.manualPaymentSubmission.deleteMany();
-  await prisma.subscription.deleteMany();
-  await prisma.payment.deleteMany();
-  await prisma.registration.deleteMany();
-  await prisma.emailLog.deleteMany();
-  await prisma.session.deleteMany();
-  await prisma.studentProfile.deleteMany();
-  await prisma.user.deleteMany();
+  await resetSirahTables(prisma);
 });
 after(async () => {
   global.fetch = originalFetch;
+  // Leave nothing behind for the suites that run after this one.
+  await resetSirahTables(prisma);
   await prisma.$disconnect();
 });
 test("phone countries and shared calling prefixes are validated with E.164 normalization", () => {
@@ -3170,7 +3155,7 @@ test("renewal sweep: no payment-due notice for a cycle already paid early and in
   assert.ok((await prisma.sirahNotification.count({ where: { orderId: ordinary.orderId, kind: "RENEWAL_DUE" } })) >= 1);
 });
 
-/* ---------- Standard admin-added monthly students pay in the LMS ---------- */
+/* ---------- Flat agreed monthly students pay their own amount in the LMS ---------- */
 
 // Pakistan calendar month now, and the month before it.
 function pkMonths() {
@@ -3179,20 +3164,22 @@ function pkMonths() {
   return { current: { y, m }, previous: { y: m === 0 ? y - 1 : y, m: m === 0 ? 11 : m - 1 } };
 }
 const isoDay = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
-async function addMonthlyStudent(amount = "3500", paymentDate = isoDay(pkMonths().previous.y, pkMonths().previous.m, 5)) {
+type ManualMonthly = "BANK_TRANSFER" | "JAZZCASH" | "EASYPAISA";
+const ledgerMethodOf = (method: string) => (method === "BANK_TRANSFER" ? "BANK" : method);
+async function addMonthlyStudent(amount = "3500", method: ManualMonthly | "CASH" = "BANK_TRANSFER", paymentDate = isoDay(pkMonths().previous.y, pkMonths().previous.m, 5)) {
   enableManual();
   const created = await createAdminPaidRegistration(
-    { fullName: "Synthetic Added Student", email: `added-${randomUUID()}@example.test`, phone: "0300 1234567", country: "PK", cohort: SIRAH_BATCH, plan: "MONTHLY", amount, method: "BANK_TRANSFER", paymentDate, scope: randomUUID() },
+    { fullName: "Synthetic Added Student", email: `added-${randomUUID()}@example.test`, phone: "0300 1234567", country: "PK", cohort: SIRAH_BATCH, plan: "MONTHLY", amount, method, paymentDate, scope: randomUUID() },
     "admin:test",
   );
   return prisma.sirahOrder.findUniqueOrThrow({ where: { id: created.id } });
 }
-/** A standard student as staff added them before this change: a ledger plan
- * from the payment date, no locked terms, and the cohort cycle started from
- * the day the payment was entered rather than paid. `months` 2 also records
- * the following month in the ledger, as staff did by hand. */
-async function legacyStandardStudent(months: 1 | 2) {
-  const order = await addMonthlyStudent();
+/** Group A, as staff added them before this change: a ledger plan from the
+ * payment date, no locked terms, and the cohort cycle started from the day the
+ * payment was entered rather than paid. `months` 2 also records the following
+ * month in the ledger, as staff did by hand. */
+async function legacyStudent(months: 1 | 2, amount = "3500", method: ManualMonthly = "BANK_TRANSFER") {
+  const order = await addMonthlyStudent(amount, method);
   const firstPaid = (await prisma.sirahLedgerPayment.findFirstOrThrow({ where: { orderId: order.id } })).receivedAt;
   const cycle = { billingDay: order.cycleBillingDay!, graceDay: order.cycleGraceDay! };
   const entered = startCycle(new Date(), cycle);
@@ -3202,19 +3189,43 @@ async function legacyStandardStudent(months: 1 | 2) {
     data: { terms: Prisma.DbNull, cycleFirstDueAt: entered.cycleFirstDueAt, programmeEnd: entered.programmeEnd, nextBillingAt: enteredState.nextBillingAt, accessEndsAt: enteredState.graceEnd },
   });
   await serializable(async (tx) => {
-    await savePaymentPlan(tx, order.id, "PKR", { monthly: "3500", arrearsPart: "0", billingDay: firstPaid.getUTCDate(), firstDue: firstPaid.toISOString().slice(0, 10), openingArrears: "0", changeAt: "" });
+    await savePaymentPlan(tx, order.id, "PKR", { monthly: amount, arrearsPart: "0", billingDay: firstPaid.getUTCDate(), firstDue: firstPaid.toISOString().slice(0, 10), openingArrears: "0", changeAt: "" });
     if (months === 2) {
       const periods = (await freezePeriods(tx, order.id))!.periods;
       const { current } = pkMonths();
       await tx.sirahLedgerPayment.create({
-        data: { orderId: order.id, periodId: periods[1].id, amountMinor: 350000, currency: "PKR", method: "BANK", receivedAt: new Date(Date.UTC(current.y, current.m, 1) - 5 * 3600 * 1000), createdBy: "admin:test" },
+        data: { orderId: order.id, periodId: periods[1].id, amountMinor: Number(amount) * 100, currency: "PKR", method: ledgerMethodOf(method), receivedAt: new Date(Date.UTC(current.y, current.m, 1) - 5 * 3600 * 1000), createdBy: "admin:test" },
       });
     }
   });
   return { order: await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } }), firstPaid, cycle };
 }
-const orderDates = (order: { paidCount: number; nextBillingAt: Date | null; cycleFirstDueAt: Date | null; accessEndsAt: Date | null; paidMinor: number }) =>
-  ({ paidCount: order.paidCount, paidMinor: order.paidMinor, nextBillingAt: order.nextBillingAt?.toISOString(), cycleFirstDueAt: order.cycleFirstDueAt?.toISOString(), accessEndsAt: order.accessEndsAt?.toISOString() });
+/** Group B: self-registered at the catalogue fee, then approved from a plan at
+ * an agreed lower amount. Nothing is counted on the order yet (paidCount 0,
+ * no payment event, no legacy registration); the months are ledger rows. */
+async function planActivatedStudent(amount: string, method: ManualMonthly = "JAZZCASH") {
+  const order = await addMonthlyStudent("3500", method);
+  const registrationId = order.registrationId;
+  await prisma.sirahPaymentEvent.deleteMany({ where: { orderId: order.id } });
+  await prisma.sirahLedgerPayment.deleteMany({ where: { orderId: order.id } });
+  await prisma.sirahOrder.update({
+    where: { id: order.id },
+    data: { paidCount: 0, paidMinor: 0, registrationId: null, cycleBillingDay: null, cycleGraceDay: null, cycleFirstDueAt: null, nextBillingAt: null, accessEndsAt: null, pricingVersion: "sirah-2026-v1" },
+  });
+  if (registrationId) await prisma.registration.delete({ where: { id: registrationId } });
+  const { previous, current } = pkMonths();
+  const firstPaid = new Date(`${isoDay(previous.y, previous.m, 5)}T12:00:00.000Z`);
+  await serializable(async (tx) => {
+    await savePaymentPlan(tx, order.id, "PKR", { monthly: amount, arrearsPart: "0", billingDay: 5, firstDue: isoDay(previous.y, previous.m, 5), openingArrears: "0", changeAt: "" });
+    const periods = (await freezePeriods(tx, order.id))!.periods;
+    for (const [index, receivedAt] of [firstPaid, new Date(Date.UTC(current.y, current.m, 1) - 5 * 3600 * 1000)].entries())
+      await tx.sirahLedgerPayment.create({ data: { orderId: order.id, periodId: periods[index].id, amountMinor: Number(amount) * 100, currency: "PKR", method: ledgerMethodOf(method), receivedAt, createdBy: "admin:test" } });
+  });
+  await prisma.sirahAudit.create({ data: { orderId: order.id, actor: "admin:test", action: PLAN_ACTIVATION_ACTION, detail: { synthetic: true } } });
+  return { order: await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } }), firstPaid };
+}
+const orderDates = (order: { amountMinor: number; totalMinor: number; paidCount: number; nextBillingAt: Date | null; cycleFirstDueAt: Date | null; accessEndsAt: Date | null; paidMinor: number }) =>
+  ({ amountMinor: order.amountMinor, totalMinor: order.totalMinor, paidCount: order.paidCount, paidMinor: order.paidMinor, nextBillingAt: order.nextBillingAt?.toISOString(), cycleFirstDueAt: order.cycleFirstDueAt?.toISOString(), accessEndsAt: order.accessEndsAt?.toISOString() });
 /** The card's date, the stored date and the date early payment would pin, for one order. */
 async function cardDates(orderId: string, now = new Date()) {
   const order = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: orderId }, include: { paymentPlan: { select: { id: true } } } });
@@ -3225,7 +3236,10 @@ async function cardDates(orderId: string, now = new Date()) {
       id: order.id, plan: order.plan, method: order.method, paymentState: order.paymentState, enrolmentState: order.enrolmentState, paidCount: order.paidCount,
       cancelled: !!order.cancelledAt, hasBillingProfile: !!order.providerSubscriptionId, amountMinor: order.amountMinor, currency: order.currency,
       nextDueAt: shown, accessEndsAt: order.accessEndsAt, cycle,
-      early: { hasPaymentPlan: !!order.paymentPlan, bespoke: await readBespokeSignals(prisma, order), nextBillingAt: order.nextBillingAt, programmeEnd: order.programmeEnd },
+      early: {
+        hasPaymentPlan: !!order.paymentPlan, refundedMinor: order.refundedMinor, archived: !!order.archivedAt,
+        ...(await readFlatAgreedFacts(prisma, order)), nextBillingAt: order.nextBillingAt, programmeEnd: order.programmeEnd,
+      },
     },
     now,
   );
@@ -3248,7 +3262,7 @@ async function payEarly(orderId: string, cycleDueAt: string, background: string)
   return submitSirahEvidence(
     orderId,
     order.userId,
-    { revision: live.revision, method: "BANK_TRANSFER", route: "UPLOAD", payerName: "Synthetic Payer", transactionReference: `in-app-${background}`, cycleDueAt },
+    { revision: live.revision, method: order.method as ManualMonthly, route: "UPLOAD", payerName: "Synthetic Payer", transactionReference: `in-app-${background}`, cycleDueAt },
     { data: await sharp({ create: { width: 2, height: 2, channels: 3, background } }).png().toBuffer(), name: "receipt.png" },
     String((order.terms as { version?: string } | null)?.version || ""),
   );
@@ -3259,51 +3273,98 @@ const revenueOf = async (orderId: string) => {
   return { received: money.received.reduce((sum, item) => sum + item.amountMinor, 0), ambiguous: money.ambiguous.reduce((sum, item) => sum + item.amountMinor, 0) };
 };
 
-test("admin add: a standard monthly student has no plan, locked terms and a cycle from the payment date; another amount keeps its plan", async () => {
-  const order = await addMonthlyStudent();
-  const ledger = await prisma.sirahLedgerPayment.findMany({ where: { orderId: order.id } });
-  assert.equal(await prisma.sirahPaymentPlan.count({ where: { orderId: order.id } }), 0);
-  assert.equal(ledger.length, 1);
-  assert.equal(ledger[0].periodId, null);
-  assert.equal((order.terms as { version?: string } | null)?.version, approvedTestTerms.version);
-  const expected = startCycle(ledger[0].receivedAt, DEFAULT_SIRAH_CYCLE);
-  assert.equal(order.paidCount, 1);
-  assert.equal(order.cycleFirstDueAt?.toISOString(), expected.cycleFirstDueAt.toISOString());
-  assert.equal(order.nextBillingAt?.toISOString(), expected.cycleFirstDueAt.toISOString());
-  const dates = await cardDates(order.id);
-  assert.equal(dates.shown, dates.stored, "card and stored date agree");
-  const view = await publicSirahOrder(order.id, order.userId);
-  assert.equal(view.manualEvidenceAllowed, true, "the receipt form is available in the LMS");
-
-  const bespoke = await addMonthlyStudent("3000");
-  assert.equal(await prisma.sirahPaymentPlan.count({ where: { orderId: bespoke.id } }), 1);
-  assert.equal(bespoke.terms, null);
+test("admin add: JazzCash 2,000 and EasyPaisa 2,250 have no plan, their own amount, locked terms and a cycle from the payment date; cash keeps its plan", async () => {
+  for (const [method, amount, minor] of [["JAZZCASH", "2000", 200000], ["EASYPAISA", "2250", 225000], ["BANK_TRANSFER", "3500", 350000]] as const) {
+    const order = await addMonthlyStudent(amount, method);
+    const ledger = await prisma.sirahLedgerPayment.findMany({ where: { orderId: order.id } });
+    assert.equal(await prisma.sirahPaymentPlan.count({ where: { orderId: order.id } }), 0, method);
+    assert.equal(order.amountMinor, minor);
+    assert.equal(ledger.length, 1);
+    assert.equal(ledger[0].periodId, null);
+    assert.equal((order.terms as { version?: string } | null)?.version, approvedTestTerms.version);
+    const expected = startCycle(ledger[0].receivedAt, DEFAULT_SIRAH_CYCLE);
+    assert.equal(order.paidCount, 1);
+    assert.equal(order.cycleFirstDueAt?.toISOString(), expected.cycleFirstDueAt.toISOString(), method);
+    assert.equal(order.nextBillingAt?.toISOString(), expected.cycleFirstDueAt.toISOString());
+    assert.ok(order.accessEndsAt, `${method}: access ends after the grace day`);
+    const dates = await cardDates(order.id);
+    assert.equal(dates.shown, dates.stored, "card and stored date agree");
+    const view = await publicSirahOrder(order.id, order.userId);
+    assert.equal(view.manualEvidenceAllowed, true, "the receipt form is available in the LMS");
+    assert.equal(view.amountMinor, minor, "the LMS asks for the agreed amount");
+  }
+  const cash = await addMonthlyStudent("1500", "CASH");
+  assert.equal(await prisma.sirahPaymentPlan.count({ where: { orderId: cash.id } }), 1);
+  assert.equal(cash.terms, null);
 });
 
-test("migration: dry run changes nothing; apply re-anchors on the payment date, counts recorded months, leaves bespoke plans; idempotent and reversible", async () => {
-  const novOnly = await legacyStandardStudent(1);
-  const novDec = await legacyStandardStudent(2);
-  const reducedFee = await addMonthlyStudent("3000");
-  const sponsored = await legacyStandardStudent(1);
+test("JazzCash 2,000 and EasyPaisa 2,250 pay their own amount in the LMS: approved once, no ledger row, revenue once; 3,500 is refused", async () => {
+  for (const [method, amount, minor] of [["JAZZCASH", "2000", 200000], ["EASYPAISA", "2250", 225000]] as const) {
+    const order = await addMonthlyStudent(amount, method);
+    const due = await bringDueIntoWindow(order.id);
+    const before = await cardDates(order.id);
+    assert.equal(before.shown, due.toISOString());
+    assert.equal(before.stored, due.toISOString());
+    assert.ok(before.card?.state === "PAID" && before.card.earlyPay?.upcomingDueAt === due.toISOString(), `${method}: card, stored and early-pay date are one instant`);
+    await payEarly(order.id, due.toISOString(), method === "JAZZCASH" ? "#212121" : "#222222");
+    // The catalogue fee is not this student's amount: refused, nothing recorded.
+    const review = await publicSirahOrder(order.id, order.userId);
+    await assert.rejects(
+      actOnSirahOrder({ orderId: order.id, revision: review.revision, action: "APPROVE", verifiedAmount: "3500", currency: "PKR", transactionReference: `catalogue-${method}`, verifiedTransfer: true }, "admin:test-a"),
+      /does not match the locked order/,
+    );
+    assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } })).paidCount, 1);
+    await approve(review, `agreed-${method}`);
+    const after = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+    const cycle = { billingDay: after.cycleBillingDay!, graceDay: after.cycleGraceDay! };
+    assert.equal(after.paymentState, "PAID");
+    assert.equal(after.paidCount, 2);
+    assert.equal(after.paidMinor, minor * 2);
+    assert.equal(after.nextBillingAt?.toISOString(), addCycles(due, 1, cycle).toISOString());
+    assert.equal(await prisma.sirahLedgerPayment.count({ where: { orderId: order.id } }), 1, "no ledger row for an in-app payment");
+    const renewal = await prisma.sirahPaymentEvent.findMany({ where: { orderId: order.id, kind: "RENEWAL" } });
+    assert.deepEqual(renewal.map((event) => [event.amountMinor, event.provider]), [[minor, method]]);
+    assert.deepEqual(await revenueOf(order.id), { received: minor * 2, ambiguous: 0 });
+    const dates = await cardDates(order.id);
+    assert.equal(dates.shown, dates.stored);
+  }
+});
+
+test("migration: dry run changes nothing; apply moves groups A and B at their agreed amounts, leaves staff-managed plans; idempotent and reversible", async () => {
+  const novOnly = await legacyStudent(1);
+  const novDec = await legacyStudent(2, "3000", "EASYPAISA");
+  const groupB = await planActivatedStudent("2000");
+  const arrears = await addMonthlyStudent("1500", "CASH");
+  await prisma.sirahOrder.update({ where: { id: arrears.id }, data: { method: "BANK_TRANSFER" } });
+  await prisma.sirahPaymentPlan.update({ where: { orderId: arrears.id }, data: { arrearsPartMinor: 50000, openingArrearsMinor: 100000 } });
+  const sponsored = await legacyStudent(1);
   await prisma.sponsorLink.create({ data: { sponsorUserId: `sponsor-${randomUUID()}`, studentUserId: sponsored.order.userId, createdBy: "admin:test" } });
-  const ids = [novOnly.order.id, novDec.order.id, reducedFee.id, sponsored.order.id];
+  const ids = [novOnly.order.id, novDec.order.id, groupB.order.id, arrears.id, sponsored.order.id];
   const snapshot = async () => JSON.stringify(await prisma.sirahOrder.findMany({ where: { id: { in: ids } }, orderBy: { id: "asc" }, include: { paymentPlan: { include: { periods: true } }, ledgerPayments: true, events: true } }));
   const untouched = await snapshot();
 
   const dry = await migrateStandardMonthlyPlans({ orderIds: ids });
-  assert.deepEqual(dry.counts, { standard: 2, bespoke: 2, needsReview: 0, skipped: 0, applied: 0 });
+  assert.deepEqual(dry.counts, { flat: 3, staffManaged: 2, needsReview: 0, skipped: 0, applied: 0 });
+  assert.deepEqual(dry.flatByGroup, { A: 2, B: 1 });
+  assert.deepEqual(dry.flatByMethod, { BANK_TRANSFER: 1, EASYPAISA: 1, JAZZCASH: 1 });
+  assert.deepEqual(dry.agreedPerCurrency, { PKR: 350000 + 300000 + 200000 });
   assert.equal(await snapshot(), untouched, "a dry run writes nothing");
-  const dryNovDec = dry.rows.find((row) => row.orderId === novDec.order.id)!;
+  const dryB = dry.rows.find((row) => row.orderId === groupB.order.id)!;
+  assert.equal(dryB.agreedMinor, 200000);
+  assert.equal(dryB.agreedSource, "plan");
+  assert.equal(dryB.before.amountMinor, 350000);
+  assert.equal(dryB.after?.amountMinor, 200000);
 
   const applied = await migrateStandardMonthlyPlans({ apply: true, orderIds: ids });
-  assert.equal(applied.counts.applied, 2);
-  assert.deepEqual(applied.rows.find((row) => row.orderId === novDec.order.id)!.after, dryNovDec.after, "apply does what the dry run showed");
+  assert.equal(applied.counts.applied, 3);
+  for (const id of [novDec.order.id, groupB.order.id])
+    assert.deepEqual(applied.rows.find((row) => row.orderId === id)!.after, dry.rows.find((row) => row.orderId === id)!.after, "apply does what the dry run showed");
 
-  // Paid one month: due one cycle after the payment date, whatever day it was entered.
+  // Group A, one month: due one cycle after the payment date, whatever day it was entered.
   const firstDue = startCycle(novOnly.firstPaid, novOnly.cycle).cycleFirstDueAt;
   const one = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: novOnly.order.id } });
   assert.equal(one.paidCount, 1);
-  assert.equal(one.cycleFirstDueAt?.toISOString(), firstDue.toISOString());
+  assert.equal(one.amountMinor, 350000);
   assert.equal(one.nextBillingAt?.toISOString(), firstDue.toISOString());
   assert.equal(one.accessEndsAt?.toISOString(), graceEndFor(firstDue, novOnly.cycle).toISOString());
   assert.equal((one.terms as { version?: string } | null)?.version, approvedTestTerms.version);
@@ -3311,25 +3372,38 @@ test("migration: dry run changes nothing; apply re-anchors on the payment date, 
   assert.equal(await prisma.sirahLedgerPayment.count({ where: { orderId: one.id, periodId: null } }), 1, "ledger row kept, unlinked");
   assert.equal(await prisma.sirahAudit.count({ where: { orderId: one.id, action: STANDARD_PLAN_RETIRED_ACTION } }), 1);
 
-  // Paid two months: both counted, due one cycle later, revenue counts each once.
+  // Group A, EasyPaisa at 3,000 for two months: both counted at 3,000, due one cycle later.
   const two = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: novDec.order.id } });
   const secondRow = (await prisma.sirahLedgerPayment.findMany({ where: { orderId: two.id }, orderBy: { receivedAt: "asc" } }))[1];
   const twoFirstDue = startCycle(novDec.firstPaid, novDec.cycle).cycleFirstDueAt;
   assert.equal(two.paidCount, 2);
-  assert.equal(two.paidMinor, 700000);
+  assert.equal(two.paidMinor, 600000);
+  assert.equal(two.amountMinor, 300000);
   assert.equal(two.nextBillingAt?.toISOString(), addCycles(twoFirstDue, 1, novDec.cycle).toISOString());
   assert.equal(await prisma.sirahPaymentEvent.count({ where: { id: ledgerCatchUpEventId(secondRow.id), orderId: two.id, kind: "RENEWAL" } }), 1);
-  assert.equal(await prisma.sirahLedgerPayment.count({ where: { orderId: two.id, periodId: null } }), 2);
-  assert.deepEqual(await revenueOf(two.id), { received: 700000, ambiguous: 0 });
+  assert.deepEqual(await revenueOf(two.id), { received: 600000, ambiguous: 0 });
+
+  // Group B at 2,000 for two months: amount from the plan, both months counted, on the cohort cycle.
+  const b = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: groupB.order.id } });
+  const bFirstDue = startCycle(groupB.firstPaid, DEFAULT_SIRAH_CYCLE).cycleFirstDueAt;
+  assert.equal(b.amountMinor, 200000);
+  assert.equal(b.totalMinor, 2400000);
+  assert.equal(b.paidCount, 2);
+  assert.equal(b.paidMinor, 400000);
+  assert.equal(b.cycleBillingDay, DEFAULT_SIRAH_CYCLE.billingDay);
+  assert.equal(b.cycleFirstDueAt?.toISOString(), bFirstDue.toISOString());
+  assert.equal(b.nextBillingAt?.toISOString(), addCycles(bFirstDue, 1, DEFAULT_SIRAH_CYCLE).toISOString());
+  assert.equal(await prisma.sirahPaymentEvent.count({ where: { orderId: b.id } }), 2);
+  assert.deepEqual(await revenueOf(b.id), { received: 400000, ambiguous: 0 });
 
   // The card shows exactly the stored date.
-  for (const id of [one.id, two.id]) {
+  for (const id of [one.id, two.id, b.id]) {
     const dates = await cardDates(id);
     assert.equal(dates.shown, dates.stored);
   }
 
-  // Bespoke arrangements are left exactly as they were.
-  for (const id of [reducedFee.id, sponsored.order.id]) {
+  // Staff-managed arrangements are left exactly as they were.
+  for (const id of [arrears.id, sponsored.order.id]) {
     assert.equal(await prisma.sirahPaymentPlan.count({ where: { orderId: id } }), 1);
     assert.equal(await prisma.sirahAudit.count({ where: { orderId: id, action: STANDARD_PLAN_RETIRED_ACTION } }), 0);
   }
@@ -3339,25 +3413,31 @@ test("migration: dry run changes nothing; apply re-anchors on the payment date, 
   const events = await prisma.sirahPaymentEvent.count();
   const again = await migrateStandardMonthlyPlans({ apply: true, orderIds: ids });
   assert.equal(again.counts.applied, 0);
-  assert.equal(again.counts.standard, 0);
+  assert.equal(again.counts.flat, 0);
   assert.equal(await prisma.sirahPaymentEvent.count(), events);
 
-  // Reversible: the plan, periods, links, dates and counts come back.
-  const migrated = orderDates(two);
-  await restoreStandardPlan(two.id);
-  const restored = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: two.id }, include: { paymentPlan: { include: { periods: true } }, ledgerPayments: true } });
-  assert.deepEqual(orderDates(restored), orderDates(novDec.order));
-  assert.equal(restored.terms, null);
-  assert.equal(restored.paymentPlan?.periods.length, 2);
-  assert.ok(restored.ledgerPayments.every((payment) => payment.periodId));
-  assert.equal(await prisma.sirahPaymentEvent.count({ where: { id: ledgerCatchUpEventId(secondRow.id) } }), 0);
-  // ...and migrating it again lands in the same place.
-  await migrateStandardMonthlyPlans({ apply: true, orderIds: [two.id] });
-  assert.deepEqual(orderDates(await prisma.sirahOrder.findUniqueOrThrow({ where: { id: two.id } })), migrated);
+  // Reversible: the plan, periods, links, amount, dates and counts come back...
+  for (const [id, original] of [[two.id, novDec.order], [b.id, groupB.order]] as const) {
+    const migrated = orderDates(await prisma.sirahOrder.findUniqueOrThrow({ where: { id } }));
+    await restoreStandardPlan(id);
+    const restored = await prisma.sirahOrder.findUniqueOrThrow({ where: { id }, include: { paymentPlan: { include: { periods: true } }, ledgerPayments: true } });
+    assert.deepEqual(orderDates(restored), orderDates(original));
+    assert.equal(restored.paymentPlan?.periods.length, 2);
+    assert.ok(restored.ledgerPayments.every((payment) => payment.periodId));
+    assert.equal(await prisma.sirahPaymentEvent.count({ where: { orderId: id, id: { startsWith: "admin-paid:ledger:" } } }), 0);
+    // ...and migrating it again lands in the same place.
+    await migrateStandardMonthlyPlans({ apply: true, orderIds: [id] });
+    assert.deepEqual(orderDates(await prisma.sirahOrder.findUniqueOrThrow({ where: { id } })), migrated);
+  }
+  // Group B's restore also removed the legacy registration its first count wrote.
+  await restoreStandardPlan(b.id);
+  const restoredB = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: b.id } });
+  assert.equal(restoredB.registrationId, null);
+  assert.equal(restoredB.amountMinor, 350000);
 });
 
-test("a migrated student pays in the LMS and approval moves them on exactly once, with no new ledger row", async () => {
-  const { order } = await legacyStandardStudent(1);
+test("a migrated student pays their agreed amount in the LMS and approval moves them on exactly once, with no new ledger row", async () => {
+  const { order } = await planActivatedStudent("2000");
   await migrateStandardMonthlyPlans({ apply: true, orderIds: [order.id] });
   const due = await bringDueIntoWindow(order.id);
   const before = await cardDates(order.id);
@@ -3365,40 +3445,46 @@ test("a migrated student pays in the LMS and approval moves them on exactly once
   assert.equal(before.stored, due.toISOString());
   assert.ok(before.card?.state === "PAID" && before.card.earlyPay?.upcomingDueAt === due.toISOString(), "card, stored date and early-pay date are one instant");
 
-  await assert.rejects(payEarly(order.id, addCycles(due, 1, { billingDay: order.cycleBillingDay!, graceDay: order.cycleGraceDay! }).toISOString(), "#101010"), (error: unknown) => error instanceof SirahError && error.status === 409);
+  await assert.rejects(payEarly(order.id, addCycles(due, 1, DEFAULT_SIRAH_CYCLE).toISOString(), "#101010"), (error: unknown) => error instanceof SirahError && error.status === 409);
   await payEarly(order.id, due.toISOString(), "#111111");
   assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } })).paymentState, "AWAITING_REVIEW");
 
-  await approve(await publicSirahOrder(order.id, order.userId), "migrated-in-app");
+  const review = await publicSirahOrder(order.id, order.userId);
+  assert.equal(review.amountMinor, 200000, "approval is at the agreed amount");
+  await approve(review, "migrated-in-app");
   const after = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
   const cycle = { billingDay: after.cycleBillingDay!, graceDay: after.cycleGraceDay! };
   assert.equal(after.paymentState, "PAID");
-  assert.equal(after.paidCount, 2);
+  assert.equal(after.paidCount, 3);
   assert.equal(after.nextBillingAt?.toISOString(), addCycles(due, 1, cycle).toISOString());
-  assert.equal(await prisma.sirahLedgerPayment.count({ where: { orderId: order.id } }), 1, "no ledger row for an in-app payment");
-  assert.equal(await prisma.sirahPaymentEvent.count({ where: { orderId: order.id, kind: "RENEWAL" } }), 1);
-  assert.deepEqual(await revenueOf(order.id), { received: 700000, ambiguous: 0 });
+  assert.equal(await prisma.sirahLedgerPayment.count({ where: { orderId: order.id } }), 2, "no ledger row for an in-app payment");
+  assert.deepEqual(await revenueOf(order.id), { received: 600000, ambiguous: 0 });
   const dates = await cardDates(order.id);
   assert.equal(dates.shown, dates.stored);
   // The same submission cannot be approved twice.
   await assert.rejects(approve(await publicSirahOrder(order.id, order.userId), "migrated-in-app-2"));
-  assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } })).paidCount, 2);
+  assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } })).paidCount, 3);
 });
 
-test("bespoke monthly students are refused the in-app payment and left unchanged", async () => {
-  // A reduced fee keeps its ledger plan; even with terms on file it is refused.
-  const reduced = await addMonthlyStudent("3000");
-  await prisma.sirahOrder.update({ where: { id: reduced.id }, data: { terms: jsonValue(approvedTestTerms) } });
-  const reducedDue = await bringDueIntoWindow(reduced.id);
-  await assert.rejects(payEarly(reduced.id, reducedDue.toISOString(), "#121212"), (error: unknown) => error instanceof SirahError && error.status === 400);
-  // A standard fee with an active sponsor stays with staff too.
-  const sponsored = await addMonthlyStudent();
+test("staff-managed monthly students are refused the in-app payment and left unchanged", async () => {
+  // Arrears keep a ledger plan; even with terms on file it is refused.
+  const arrears = await legacyStudent(1, "2000");
+  await prisma.sirahPaymentPlan.update({ where: { orderId: arrears.order.id }, data: { arrearsPartMinor: 50000 } });
+  await prisma.sirahOrder.update({ where: { id: arrears.order.id }, data: { terms: jsonValue(approvedTestTerms) } });
+  const arrearsDue = await bringDueIntoWindow(arrears.order.id);
+  await assert.rejects(payEarly(arrears.order.id, arrearsDue.toISOString(), "#121212"), (error: unknown) => error instanceof SirahError && error.status === 400);
+  // A flat amount with an active sponsor, or on a scholarship, stays with staff too.
+  const sponsored = await addMonthlyStudent("2000", "JAZZCASH");
   await prisma.sponsorLink.create({ data: { sponsorUserId: `sponsor-${randomUUID()}`, studentUserId: sponsored.userId, createdBy: "admin:test" } });
-  const sponsoredDue = await bringDueIntoWindow(sponsored.id);
-  const card = (await cardDates(sponsored.id)).card;
-  assert.ok(card?.state === "PAID" && card.earlyPay === null, "no early payment offered");
-  await assert.rejects(payEarly(sponsored.id, sponsoredDue.toISOString(), "#131313"), (error: unknown) => error instanceof SirahError && error.status === 400);
-  for (const id of [reduced.id, sponsored.id]) {
+  const scholarship = await addMonthlyStudent("1000", "EASYPAISA");
+  await prisma.sirahOrder.update({ where: { id: scholarship.id }, data: { pricingVersion: "scholarship-application-v1" } });
+  for (const [order, colour] of [[sponsored, "#131313"], [scholarship, "#141414"]] as const) {
+    const due = await bringDueIntoWindow(order.id);
+    const card = (await cardDates(order.id)).card;
+    assert.ok(card?.state === "PAID" && card.earlyPay === null, "no early payment offered");
+    await assert.rejects(payEarly(order.id, due.toISOString(), colour), (error: unknown) => error instanceof SirahError && error.status === 400);
+  }
+  for (const id of [arrears.order.id, sponsored.id, scholarship.id]) {
     const order = await prisma.sirahOrder.findUniqueOrThrow({ where: { id } });
     assert.equal(order.paymentState, "PAID");
     assert.equal(order.paidCount, 1);
@@ -4797,4 +4883,68 @@ test("the maintenance sweep never closes an open admin custom link early, and cl
   assert.equal(cleared.method, "STRIPE");
   assert.deepEqual(cleared.terms, issued.terms);
   assert.deepEqual(stub.expired, []);
+});
+
+test("EasyPaisa end to end: groups A and B migrate as flat agreed (never unknown method), pay in the LMS at their amount, approved once with no ledger row, and see their own EasyPaisa card", async () => {
+  const groupA = await legacyStudent(1, "2250", "EASYPAISA");
+  const groupB = await planActivatedStudent("2000", "EASYPAISA");
+
+  // The cohort-cycle planner treats EasyPaisa like bank transfer / JazzCash.
+  for (const { order } of [groupA, groupB]) {
+    const moved = planCycleMove({ ...order, cycleFirstDueAt: null }, new Date(), DEFAULT_SIRAH_CYCLE);
+    assert.doesNotMatch(moved.reason, /Unknown method/, order.reference);
+  }
+  assert.equal(planCycleMove({ ...groupA.order, cycleFirstDueAt: null }, new Date(), DEFAULT_SIRAH_CYCLE).outcome, "MOVE");
+
+  const ids = [groupA.order.id, groupB.order.id];
+  const dry = await migrateStandardMonthlyPlans({ orderIds: ids });
+  assert.deepEqual(dry.counts, { flat: 2, staffManaged: 0, needsReview: 0, skipped: 0, applied: 0 });
+  assert.deepEqual(dry.flatByGroup, { A: 1, B: 1 });
+  assert.deepEqual(dry.flatByMethod, { EASYPAISA: 2 });
+  for (const row of dry.rows) {
+    assert.equal(row.classification, "flat", row.reference);
+    assert.doesNotMatch(row.reason ?? "", /Unknown method/);
+  }
+  const applied = await migrateStandardMonthlyPlans({ apply: true, orderIds: ids });
+  assert.equal(applied.counts.applied, 2);
+  const a = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: groupA.order.id } });
+  assert.deepEqual([a.method, a.amountMinor, a.paidCount], ["EASYPAISA", 225000, 1]);
+  assert.deepEqual(await revenueOf(a.id), { received: 225000, ambiguous: 0 });
+
+  // Group B pays its agreed 2,000 in the LMS by EasyPaisa.
+  const b = groupB.order;
+  const due = await bringDueIntoWindow(b.id);
+  await payEarly(b.id, due.toISOString(), "#232323");
+  const review = await publicSirahOrder(b.id, b.userId);
+  assert.equal(review.amountMinor, 200000, "the LMS asks for the agreed amount");
+  await approve(review, "easypaisa-in-app");
+  const after = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: b.id } });
+  assert.deepEqual([after.method, after.paymentState, after.paidCount, after.paidMinor], ["EASYPAISA", "PAID", 3, 600000]);
+  assert.equal(await prisma.sirahLedgerPayment.count({ where: { orderId: b.id } }), 2, "no ledger row for an in-app payment");
+  const renewals = await prisma.sirahPaymentEvent.findMany({ where: { orderId: b.id, kind: "RENEWAL" } });
+  assert.equal(renewals.filter((event) => event.provider === "EASYPAISA" && event.amountMinor === 200000 && !event.id.startsWith("admin-paid:ledger:")).length, 1, "approved once");
+  assert.deepEqual(await revenueOf(b.id), { received: 600000, ambiguous: 0 }, "counted once");
+  await assert.rejects(approve(await publicSirahOrder(b.id, b.userId), "easypaisa-in-app-again"));
+  assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: b.id } })).paidCount, 3);
+
+  // Its own account card: shown only once the EasyPaisa account is configured,
+  // and only to EasyPaisa students.
+  const jazz = await addMonthlyStudent("2000", "JAZZCASH");
+  const methods = async (orderId: string, userId: string) => (await publicSirahOrder(orderId, userId)).manualAccounts.map((account) => account.method);
+  try {
+    delete process.env.SIRAH_EASYPAISA_HOLDER;
+    delete process.env.SIRAH_EASYPAISA_ACCOUNT;
+    assert.ok(!(await methods(b.id, b.userId)).includes("EASYPAISA"), "no EasyPaisa card without configured details");
+    process.env.SIRAH_EASYPAISA_HOLDER = "Synthetic EasyPaisa Holder";
+    process.env.SIRAH_EASYPAISA_ACCOUNT = "03000000000";
+    const card = (await publicSirahOrder(b.id, b.userId)).manualAccounts.find((account) => account.method === "EASYPAISA");
+    assert.deepEqual([card?.service, card?.holder, card?.account], ["EasyPaisa", "Synthetic EasyPaisa Holder", "03000000000"]);
+    assert.ok(!(await methods(jazz.id, jazz.userId)).includes("EASYPAISA"), "JazzCash students do not see the EasyPaisa card");
+    process.env.SIRAH_EASYPAISA_VERIFIED = "false";
+    assert.ok(!(await methods(b.id, b.userId)).includes("EASYPAISA"), "an unverified EasyPaisa account is not shown");
+  } finally {
+    delete process.env.SIRAH_EASYPAISA_HOLDER;
+    delete process.env.SIRAH_EASYPAISA_ACCOUNT;
+    delete process.env.SIRAH_EASYPAISA_VERIFIED;
+  }
 });

@@ -392,7 +392,8 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
 }
 
 /** The transfer accounts for the order's method, from the same server list the
- * registration page shows (publicSirahOrder().manualAccounts). */
+ * registration page shows (publicSirahOrder().manualAccounts): bank transfer,
+ * JazzCash or EasyPaisa, each its own card. */
 function ManualAccounts({ order }: { order: LiveOrder }) {
   const [copied, setCopied] = useState<string | null>(null);
   const accounts = order.manualAccounts.filter((account) => !order.method || account.method === order.method);

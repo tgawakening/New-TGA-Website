@@ -27,6 +27,7 @@ import {
   queueSirahNotice,
   dispatchSirahNotifications,
 } from "./sirah-notifications.service";
+import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
 export async function serializable<T>(
   work: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
@@ -100,7 +101,7 @@ export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionCli
     });
     const recovery = input.allowUnsubmittedManual === true &&
       input.expectedRevision !== undefined && !!input.note?.trim() &&
-      ["BANK_TRANSFER", "JAZZCASH"].includes(input.provider) &&
+      isManualMonthlyMethod(input.provider) &&
       canRecoverSirahManualPayment(order);
     const method = order.method || (recovery ? input.provider : null);
     if (
@@ -153,7 +154,8 @@ export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionCli
     const now = new Date();
     const start = order.programmeStart || now;
     // Cohort billing cycle (lib/sirah/billing-cycle.ts). On the first monthly
-    // payment the method decides: bank / JazzCash start the cycle from this
+    // payment the method decides: bank / JazzCash / EasyPaisa (the manual
+    // monthly methods, lib/sirah/standard-monthly.ts) start the cycle from this
     // verified payment; Stripe keeps exactly the cycle its checkout sent to
     // Stripe (or none, for a checkout made before the cycle existed); PayPal
     // bills on its own anniversary schedule, so never a cycle. Orders without
@@ -161,7 +163,7 @@ export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionCli
     const firstMonthly =
       order.plan === "MONTHLY" && order.paidCount === 0 && !terminal;
     const joinCycle =
-      firstMonthly && ["BANK_TRANSFER", "JAZZCASH"].includes(method || "")
+      firstMonthly && isManualMonthlyMethod(method)
         ? startCycle(input.cycleAnchorAt ?? start, await sirahBillingCycle(tx))
         : null;
     const leaveCycle = firstMonthly && method === "PAYPAL" && !!orderCycle(order);
@@ -273,7 +275,7 @@ export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionCli
               // cycle access also runs through that month's grace day.
               accessEndsAt:
                 order.plan === "MONTHLY" &&
-                ["BANK_TRANSFER", "JAZZCASH"].includes(method || "")
+                isManualMonthlyMethod(method)
                   ? cycled
                     ? cycled.graceEnd
                     : addMonthsClamped(start, order.paidCount + 1)
@@ -377,7 +379,7 @@ export function canAccessSirah(
   // cohort cycle that month runs to a billing day, plus its grace period.
   const manual =
     order.plan === "MONTHLY" &&
-    ["BANK_TRANSFER", "JAZZCASH"].includes(order.method || "");
+    isManualMonthlyMethod(order.method);
   const manualEnd = !manual
     ? null
     : orderCycle(order)

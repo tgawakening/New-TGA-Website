@@ -13,9 +13,8 @@
  * (lib/sirah/billing-cycle.ts): the cycle due on 7 December is "December 2026". */
 
 import { addCycles, CYCLE_PAYMENTS, cycleGraceEnd, dueAfterPayments, orderCycle, type CycleFields } from "./billing-cycle";
-import { bespokeSignalReason, type BespokeSignals } from "./standard-monthly";
+import { flatAgreedMonthly, isManualMonthlyMethod, type StaffManagedSignals } from "./standard-monthly";
 
-const MANUAL = ["BANK_TRANSFER", "JAZZCASH"];
 const CARD = ["STRIPE", "PAYPAL"];
 
 /** How far ahead of its due date a manual monthly cycle may be paid. */
@@ -42,9 +41,15 @@ export type EarlyPayInput = {
   hasBillingProfile: boolean;
   /** The order has a staff ledger plan (those pay through payment support). */
   hasPaymentPlan: boolean;
-  /** Bespoke arrangements (lib/sirah/standard-monthly.ts): fee reduction,
-   * plan approval, agreement, settlement, scholarship, sponsor. */
-  bespoke: BespokeSignals;
+  /** The agreed monthly amount (SirahOrder.amountMinor). */
+  amountMinor: number;
+  refundedMinor: number;
+  archived: boolean;
+  /** The amount of the last received payment event (flatAgreedMonthly). */
+  lastPaymentMinor: number | null;
+  /** Staff-managed arrangements (lib/sirah/standard-monthly.ts): pending
+   * settlement, scholarship, sponsor. */
+  signals: StaffManagedSignals;
   /** The stored SirahOrder.nextBillingAt. */
   nextBillingAt: Date | null;
   programmeEnd?: Date | null;
@@ -58,13 +63,31 @@ export type EarlyPay = { upcomingMonth: string; upcomingDueAt: string };
  * the due date, and also once it has passed while the order still reads PAID.
  * Shared by the card (what to offer) and submitSirahEvidence (what to accept).
  * Never for a card / PayPal order or one with a provider subscription: those
- * renew on their own, so a manual payment could charge the month twice. Never
- * for a ledger plan or a bespoke arrangement: those stay with staff. */
+ * renew on their own, so a manual payment could charge the month twice. Only
+ * for a flat agreed amount with no ledger plan (flatAgreedMonthly): anything
+ * else stays with staff. */
 export function earlyPayEligible(order: EarlyPayInput, now: Date): EarlyPay | null {
-  if (!MANUAL.includes(order.method || "") || order.hasBillingProfile) return null;
+  if (!isManualMonthlyMethod(order.method) || order.hasBillingProfile) return null;
   if (order.plan !== "MONTHLY" || order.paymentState !== "PAID" || order.enrolmentState !== "ACTIVE" || order.cancelled) return null;
   if (order.paidCount < 1 || order.paidCount >= CYCLE_PAYMENTS) return null;
-  if (order.hasPaymentPlan || bespokeSignalReason(order.bespoke)) return null;
+  if (order.hasPaymentPlan) return null;
+  const flat = flatAgreedMonthly({
+    order: {
+      plan: order.plan,
+      method: order.method,
+      providerSubscriptionId: null, // refused above (hasBillingProfile)
+      amountMinor: order.amountMinor,
+      refundedMinor: order.refundedMinor,
+      cancelledAt: null, // refused above
+      archivedAt: order.archived ? new Date(0) : null,
+      paymentState: order.paymentState,
+      enrolmentState: order.enrolmentState,
+    },
+    ledgerPlan: null,
+    lastPaymentMinor: order.lastPaymentMinor,
+    signals: order.signals,
+  });
+  if (!flat.ok) return null;
   const due = order.nextBillingAt;
   if (!due) return null;
   if (order.programmeEnd && order.programmeEnd <= now) return null;
@@ -96,7 +119,7 @@ export type CurrentCycleInput = {
   /** Ledger plan periods, when staff manage this order's months on a plan. */
   ledger?: LedgerPeriod[] | null;
   /** For early payment (earlyPayEligible); absent means not offered. */
-  early?: Pick<EarlyPayInput, "hasPaymentPlan" | "bespoke" | "nextBillingAt" | "programmeEnd">;
+  early?: Pick<EarlyPayInput, "hasPaymentPlan" | "refundedMinor" | "archived" | "lastPaymentMinor" | "signals" | "nextBillingAt" | "programmeEnd">;
 };
 
 type Money = { amountMinor: number; currency: string };
@@ -165,7 +188,7 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
   // Staff-managed ledger plan: its periods decide what is owed. The order
   // stays PAID, so the receipt endpoint would refuse a submission; the
   // student sends the receipt to payment support, who record it.
-  if (order.ledger && MANUAL.includes(order.method || "")) {
+  if (order.ledger && isManualMonthlyMethod(order.method)) {
     const owed = order.ledger.find((p) => p.dueAt <= now && p.paidMinor < p.amountMinor);
     if (owed)
       return {
@@ -227,9 +250,9 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
       failed: order.paymentState === "FAILED",
       ...money,
     };
-    // Bank transfer / JazzCash: a receipt for this cycle, through the same
-    // endpoint the registration page uses.
-    if (MANUAL.includes(order.method || "")) return { ...owed, route: "MANUAL" };
+    // Bank transfer / JazzCash / EasyPaisa: a receipt for this cycle, through
+    // the same endpoint the registration page uses.
+    if (isManualMonthlyMethod(order.method)) return { ...owed, route: "MANUAL" };
     // Card / PayPal renew on their own subscription. A failed renewal is
     // retried by the provider on the same subscription: the student updates
     // the card; a second, separate charge is never offered here.

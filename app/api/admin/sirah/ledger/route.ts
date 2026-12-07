@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { PERIOD_CORRECTED_ACTION } from "@/lib/sirah/plan-activation";
+import { paysMonthlyInApp } from "@/lib/sirah/standard-monthly";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 import { checkSirahOrigin, privateJson, sirahExclusionStaff, sirahFullAdmin, sirahReadAccess, sirahResponseError, sirahSuperAdmin } from "@/lib/sirah/http";
 import { recordAdminAction } from "@/lib/audit/admin-log";
@@ -106,16 +107,20 @@ export async function POST(request: Request) {
         await recordAdminAction(staff, { action: "LEDGER_FEE_SET", targetType: "sirah_order", targetId: order.id, details: { amountMinor: amount, currency: order.currency } }, tx);
       });
     } else if (body.action === "payment") {
-      if (amount <= 0 || !["JAZZCASH", "BANK", "CASH", "STRIPE", "OTHER"].includes(body.method) || typeof body.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) throw new SirahError("Check the payment details.");
+      if (amount <= 0 || !["JAZZCASH", "BANK", "EASYPAISA", "CASH", "STRIPE", "OTHER"].includes(body.method) || typeof body.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.date)) throw new SirahError("Check the payment details.");
       const receivedAt = new Date(`${body.date}T00:00:00.000Z`);
       if (Number.isNaN(receivedAt.getTime()) || receivedAt.toISOString().slice(0, 10) !== body.date) throw new SirahError("Enter a valid date.");
       if (body.note != null && (typeof body.note !== "string" || body.note.length > 1000)) throw new SirahError("Note is too long.");
       await serializable(async (tx) => {
         await lockLedgerOrder(tx, order.id);
         await assertLedgerUnlocked(tx, order.id);
-        const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, select: { currency: true } });
+        const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, select: { currency: true, plan: true, method: true, terms: true } });
         if (current.currency !== order.currency) throw new SirahError("Registration currency changed. Try again.", 409);
         const plan = await freezePeriods(tx, order.id);
+        // The student pays each month in the LMS and staff approve the receipt,
+        // which counts the month. A ledger row as well would count it twice.
+        if (!plan && paysMonthlyInApp({ plan: current.plan, method: current.method, hasTerms: current.terms !== null, hasPaymentPlan: false }))
+          throw new SirahError("This student pays their monthly fee in the app. Approve their submitted receipt instead of recording the payment here, so the month is counted once. Nothing was recorded.", 409);
         let periodId: string | null = null;
         if (plan) {
           const period = plan.periods.find(item => item.periodMonth === body.periodMonth);

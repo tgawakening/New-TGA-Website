@@ -1,28 +1,30 @@
-/* Standard vs bespoke monthly arrangements.
+/* Flat agreed monthly arrangements.
  *
- * A STANDARD monthly student pays the catalogue fee by bank transfer or
- * JazzCash on the normal twelve-month cohort cycle, so they pay through the
- * LMS like a self-registered student (receipt upload, early payment). A
- * BESPOKE arrangement (agreed or reduced fee, scholarship, sponsor, arrears,
- * a changed schedule, an approval from a plan, an agreement or settlement)
- * stays with staff and is never offered the standard in-app payment.
+ * A manual monthly student (bank transfer, JazzCash or EasyPaisa) who pays the
+ * SAME agreed amount every month, whatever that amount is, pays each month in
+ * the LMS (receipt upload, early payment, staff approval) with no ledger plan:
+ * the agreed amount is SirahOrder.amountMinor, which the card, approval,
+ * confirmation and receipt all use. Anything that changes the amount over time
+ * (arrears, a scheduled change) or that someone else funds or settles
+ * (scholarship, sponsor, pending settlement) stays with staff.
  *
- * Pure: the signals are read by services/sirah-bespoke-signals.service.ts. */
+ * One rule (flatAgreedMonthly) for early payment, the admin "Add paid
+ * registration" flow and the migration off the ledger plan. Pure: the signals
+ * are read by services/sirah-bespoke-signals.service.ts. */
 
-import { priceFor } from "./catalog";
+/** The manual monthly methods: paid by transfer, verified by staff, on the
+ * cohort cycle. Not the public registration form's list (EasyPaisa is not
+ * offered there). */
+export const MANUAL_MONTHLY_METHODS = ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] as const;
+export type ManualMonthlyMethod = (typeof MANUAL_MONTHLY_METHODS)[number];
+export const isManualMonthlyMethod = (method: string | null | undefined): method is ManualMonthlyMethod =>
+  (MANUAL_MONTHLY_METHODS as readonly string[]).includes(method || "");
 
-export const MANUAL_MONTHLY_METHODS = ["BANK_TRANSFER", "JAZZCASH"] as const;
 /** SirahOrder.pricingVersion written by the admin "Add paid registration" flow. */
 export const ADMIN_PAID_PRICING_VERSION = "admin-paid-registration-v1";
 
-/** Arrangements outside the standard fee and schedule, recorded off the order row. */
-export type BespokeSignals = {
-  /** An agreed fee reduction is in force (AGREED_FEE_REDUCED, not cleared). */
-  feeReduced: boolean;
-  /** Staff approved access from a monthly plan (MONTHLY_PLAN_ACCESS_APPROVED). */
-  planActivated: boolean;
-  /** A signed agreement is on file (SirahAgreement). */
-  agreement: boolean;
+/** Arrangements that keep a student staff-managed, recorded off the order row. */
+export type StaffManagedSignals = {
   /** A settlement is pending (SirahSettlement status PENDING). */
   pendingSettlement: boolean;
   /** The order came from, or is linked to, a scholarship application. */
@@ -31,94 +33,105 @@ export type BespokeSignals = {
   sponsored: boolean;
 };
 
-export const NO_BESPOKE_SIGNALS: BespokeSignals = {
-  feeReduced: false,
-  planActivated: false,
-  agreement: false,
-  pendingSettlement: false,
-  scholarship: false,
-  sponsored: false,
-};
+export const NO_STAFF_SIGNALS: StaffManagedSignals = { pendingSettlement: false, scholarship: false, sponsored: false };
 
-/** Why the signals make an arrangement bespoke, or null when none applies. */
-export function bespokeSignalReason(signals: BespokeSignals): string | null {
-  if (signals.feeReduced) return "agreed fee reduction";
-  if (signals.planActivated) return "approved from a monthly plan";
-  if (signals.agreement) return "agreement on file";
+/** Why the signals keep an order staff-managed, or null when none applies. */
+export function staffManagedReason(signals: StaffManagedSignals): string | null {
   if (signals.pendingSettlement) return "pending settlement";
   if (signals.scholarship) return "scholarship";
   if (signals.sponsored) return "active sponsor";
   return null;
 }
 
-const isManual = (method: string | null): method is (typeof MANUAL_MONTHLY_METHODS)[number] =>
-  (MANUAL_MONTHLY_METHODS as readonly string[]).includes(method || "");
-
-/** The catalogue monthly fee for a bank transfer / JazzCash payer in this
- * country and currency, exactly (priceFor). */
-export function isStandardMonthlyFee(order: { countryCode: string; method: string | null; currency: string; amountMinor: number }) {
-  if (!isManual(order.method)) return false;
-  const price = priceFor(order.countryCode, "MONTHLY", order.method);
-  return price.currency === order.currency && price.amountMinor === order.amountMinor;
+/** Whether a new monthly registration on this method and amount is a flat
+ * agreed arrangement from the start (the admin add flow: no plan). The same
+ * method and amount conditions as flatAgreedMonthly. */
+export function flatAgreedAtRegistration(input: { plan: string; method: string | null; amountMinor: number }) {
+  return input.plan === "MONTHLY" && isManualMonthlyMethod(input.method) && Number.isSafeInteger(input.amountMinor) && input.amountMinor > 0;
 }
 
-export type StandardMonthlyOrder = {
+export type FlatAgreedOrder = {
   plan: string;
   method: string | null;
   providerSubscriptionId: string | null;
-  pricingVersion: string;
-  countryCode: string;
-  currency: string;
   amountMinor: number;
-  discount: unknown;
   refundedMinor: number;
   cancelledAt: Date | null;
   archivedAt: Date | null;
   paymentState: string;
   enrolmentState: string;
 };
-export type StandardMonthlyPlanTerms = {
+export type FlatAgreedLedgerPlan = {
   monthlyMinor: number;
   arrearsPartMinor: number;
   openingArrearsMinor: number;
   changeAt: Date | null;
   nextMonthlyMinor: number | null;
   nextArrearsMinor: number | null;
-};
-export type StandardMonthlyInput = {
-  order: StandardMonthlyOrder;
-  plan: StandardMonthlyPlanTerms;
   /** Every stored period of the plan. */
   periods: { amountMinor: number; arrearsPartMinor: number }[];
-  signals: BespokeSignals;
+};
+export type FlatAgreedInput = {
+  order: FlatAgreedOrder;
+  /** The order's ledger plan, or null when it has none. */
+  ledgerPlan: FlatAgreedLedgerPlan | null;
+  /** The order's ledger payments (checked only with a ledger plan). */
+  ledger?: { amountMinor: number }[];
+  /** The amount of the order's last received payment event, or null. */
+  lastPaymentMinor: number | null;
+  signals: StaffManagedSignals;
 };
 
-export type StandardMonthlyIssue = { kind: "bespoke" | "state"; reason: string };
+export type FlatAgreedResult =
+  | { ok: true; agreedMinor: number; source: "plan" | "order" }
+  | {
+      ok: false;
+      /** staff: the arrangement is staff-managed. review: the records disagree
+       * and staff must look. state: not PAID and ACTIVE right now. */
+      kind: "staff" | "review" | "state";
+      reason: string;
+    };
 
-/** Why a monthly order with a ledger plan is not a standard arrangement in
- * a migratable state, or null when it is. "bespoke": the terms or signals
- * make it staff-managed. "state": standard terms, but not PAID and ACTIVE. */
-export function standardMonthlyPlanIssue({ order, plan, periods, signals }: StandardMonthlyInput): StandardMonthlyIssue | null {
-  const bespoke = (reason: string) => ({ kind: "bespoke" as const, reason });
-  if (order.plan !== "MONTHLY") return bespoke("not a monthly plan");
-  if (!isManual(order.method)) return bespoke(`method ${order.method ?? "none"}`);
-  if (order.providerSubscriptionId) return bespoke("provider subscription");
-  if (order.pricingVersion !== ADMIN_PAID_PRICING_VERSION) return bespoke(`pricing version ${order.pricingVersion}`);
-  if (order.discount != null) return bespoke("discount");
-  if (!isStandardMonthlyFee(order)) return bespoke("fee differs from the catalogue");
-  if (plan.monthlyMinor !== order.amountMinor) return bespoke("plan amount differs from the order");
-  if (plan.arrearsPartMinor !== 0 || plan.openingArrearsMinor !== 0) return bespoke("arrears");
-  if (plan.changeAt !== null || plan.nextMonthlyMinor !== null || plan.nextArrearsMinor !== null) return bespoke("scheduled plan change");
-  if (periods.some((period) => period.amountMinor !== plan.monthlyMinor || period.arrearsPartMinor !== 0)) return bespoke("non-standard period");
-  const signal = bespokeSignalReason(signals);
-  if (signal) return bespoke(signal);
-  if (order.refundedMinor !== 0) return bespoke("refund");
-  if (order.cancelledAt || order.archivedAt) return { kind: "state", reason: "cancelled or archived" };
+/** Whether this monthly order is a flat agreed arrangement the student pays in
+ * the LMS, and its agreed amount: the plan's monthly amount when it has a
+ * ledger plan (the migration copies it onto the order), else the order's. */
+export function flatAgreedMonthly({ order, ledgerPlan, ledger = [], lastPaymentMinor, signals }: FlatAgreedInput): FlatAgreedResult {
+  const staff = (reason: string) => ({ ok: false as const, kind: "staff" as const, reason });
+  const review = (reason: string) => ({ ok: false as const, kind: "review" as const, reason });
+  if (order.plan !== "MONTHLY") return staff("not a monthly plan");
+  if (!isManualMonthlyMethod(order.method)) return staff(`method ${order.method ?? "none"}`);
+  if (order.providerSubscriptionId) return staff("provider subscription");
+  let agreedMinor: number;
+  if (ledgerPlan) {
+    if (ledgerPlan.arrearsPartMinor !== 0 || ledgerPlan.openingArrearsMinor !== 0) return staff("arrears");
+    if (ledgerPlan.changeAt !== null || ledgerPlan.nextMonthlyMinor !== null || ledgerPlan.nextArrearsMinor !== null)
+      return staff("scheduled amount change");
+    agreedMinor = ledgerPlan.monthlyMinor;
+    if (ledgerPlan.periods.some((period) => period.amountMinor !== agreedMinor || period.arrearsPartMinor !== 0))
+      return review("plan periods are not all the agreed amount");
+    if (ledger.some((payment) => payment.amountMinor !== agreedMinor)) return review("a ledger payment is not the agreed amount");
+  } else {
+    agreedMinor = order.amountMinor;
+    if (lastPaymentMinor === null) return review("no payment recorded");
+    if (lastPaymentMinor !== agreedMinor) return review("the last payment is not the agreed amount");
+  }
+  if (!Number.isSafeInteger(agreedMinor) || agreedMinor <= 0) return review("no agreed amount");
+  const signal = staffManagedReason(signals);
+  if (signal) return staff(signal);
+  if (order.refundedMinor !== 0) return review("refund");
+  if (order.cancelledAt || order.archivedAt) return { ok: false, kind: "state", reason: "cancelled or archived" };
   if (order.paymentState !== "PAID" || order.enrolmentState !== "ACTIVE")
-    return { kind: "state", reason: `${order.paymentState} / ${order.enrolmentState}` };
-  return null;
+    return { ok: false, kind: "state", reason: `${order.paymentState} / ${order.enrolmentState}` };
+  return { ok: true, agreedMinor, source: ledgerPlan ? "plan" : "order" };
 }
 
-export function isStandardMonthlyPlan(input: StandardMonthlyInput) {
-  return standardMonthlyPlanIssue(input) === null;
+export function isFlatAgreedMonthly(input: FlatAgreedInput) {
+  return flatAgreedMonthly(input).ok;
+}
+
+/** An order whose months the student pays in the LMS: monthly, manual method,
+ * locked terms, no ledger plan. Staff never record its months in the ledger
+ * (the ledger route refuses), so a month is never counted twice. */
+export function paysMonthlyInApp(order: { plan: string; method: string | null; hasTerms: boolean; hasPaymentPlan: boolean }) {
+  return order.plan === "MONTHLY" && isManualMonthlyMethod(order.method) && order.hasTerms && !order.hasPaymentPlan;
 }

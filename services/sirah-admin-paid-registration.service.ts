@@ -14,7 +14,7 @@ import { auditSirah, createSirahOrderRecord, ensureSirahCourse, jsonValue, Sirah
 import { standardMonthlyTerms } from "./sirah-cohort.service";
 import { confirmSirahPaymentInTransaction, serializable } from "./sirah-confirmation.service";
 import { savePaymentPlan } from "./sirah-payment-plan.service";
-import { ADMIN_PAID_PRICING_VERSION, isStandardMonthlyFee } from "@/lib/sirah/standard-monthly";
+import { ADMIN_PAID_PRICING_VERSION, flatAgreedAtRegistration } from "@/lib/sirah/standard-monthly";
 
 export const adminPaidRegistrationSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
@@ -71,13 +71,15 @@ export async function createAdminPaidRegistration(input: z.infer<typeof adminPai
     } else {
       user = await tx.user.create({ data: { fullName: input.fullName, email: input.email, passwordHash, phoneCountryCode: phone.phoneCountryCode, phoneNumber: phone.phoneNumber, studentProfile: { create: { countryCode: input.country, countryName } } }, select: { id: true, status: true } });
     }
-    // A standard monthly student (catalogue fee, bank transfer / JazzCash) has
-    // no ledger plan: like a self-registered student, the cohort cycle set by
-    // the confirmation below tracks their months and they pay in the LMS, under
-    // the monthly terms locked here as registration does. Any other method or
-    // amount is a bespoke arrangement and keeps its plan, and so does a student
-    // whose terms cannot be locked (they could not pay in the LMS).
-    const terms = input.plan === "MONTHLY" && isStandardMonthlyFee({ countryCode: input.country, method: input.method, currency: price.currency, amountMinor })
+    // A monthly student paying a flat agreed amount (any amount) by bank
+    // transfer, JazzCash or EasyPaisa has no ledger plan: the amount entered
+    // here is the order's amount, which every later month is paid and approved
+    // at, and the cohort cycle set by the confirmation below tracks their
+    // months; they pay in the LMS under the monthly terms locked here, as
+    // registration does (lib/sirah/standard-monthly.ts). Cash, other and card
+    // keep their plan, and so does a student whose terms cannot be locked
+    // (they could not pay in the LMS).
+    const terms = flatAgreedAtRegistration({ plan: input.plan, method: input.method, amountMinor })
       ? await standardMonthlyTerms(tx, input.country)
       : null;
     const standard = !!terms;

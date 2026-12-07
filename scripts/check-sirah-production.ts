@@ -21,6 +21,12 @@ async function main() {
     return !!value && legacy.toUpperCase().includes(value.toUpperCase());
   });
   report.approvedManualAccounts = manualAccounts().map(a => a.method);
+  // EasyPaisa has no earlier record to match: report only whether it is set
+  // up (holder and number present) and whether it is shown (verified).
+  report.easypaisaAccount = {
+    detailsConfigured: !!process.env.SIRAH_EASYPAISA_HOLDER?.trim() && !!process.env.SIRAH_EASYPAISA_ACCOUNT?.trim(),
+    shownToStudents: manualAccounts().some(a => a.method === "EASYPAISA"),
+  };
   // Read existing provider records only. No order, capture, or subscription is created.
   const orders = await prisma.payment.findMany({ where: { provider: "PAYPAL", providerOrderId: { not: null } }, select: { providerOrderId: true }, orderBy: { createdAt: "desc" }, take: 5 });
   let merchantVerified = false;
