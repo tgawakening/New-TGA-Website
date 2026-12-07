@@ -33,6 +33,7 @@ import { ADMIN_CUSTOM_PRICING_VERSION, sirahAdminCustomLinkSchema } from "../lib
 import { resolveSirahResumeToken, resumeHash } from "../lib/sirah/resume";
 import { sirahOriginAllowed } from "../lib/sirah/origin";
 import { prisma } from "../lib/prisma";
+import { resetSirahTables } from "./fixtures/sirah-db-reset";
 import { getAdminDashboardSnapshot, getAdminNotifications } from "../services/admin.service";
 import {
   catalogue,
@@ -209,30 +210,12 @@ beforeEach(async () => {
     )
       delete process.env[key];
   process.env.ADMIN_NOTIFICATION_EMAIL = "admin@example.test";
-  await prisma.sirahManualDiscount.deleteMany();
-  await prisma.sirahNotification.deleteMany();
-  await prisma.sirahAudit.deleteMany();
-  await prisma.sirahReceipt.deleteMany();
-  await prisma.sirahPaymentEvent.deleteMany();
-  // Ledger rows point at plan periods, periods at plans, plans at orders.
-  await prisma.sirahLedgerPayment.deleteMany();
-  await prisma.sirahPaymentPeriod.deleteMany();
-  await prisma.sirahPaymentPlan.deleteMany();
-  await prisma.sponsorLink.deleteMany();
-  await prisma.sirahOrder.deleteMany();
-  await prisma.sirahCohort.deleteMany();
-  await prisma.enrollment.deleteMany();
-  await prisma.manualPaymentSubmission.deleteMany();
-  await prisma.subscription.deleteMany();
-  await prisma.payment.deleteMany();
-  await prisma.registration.deleteMany();
-  await prisma.emailLog.deleteMany();
-  await prisma.session.deleteMany();
-  await prisma.studentProfile.deleteMany();
-  await prisma.user.deleteMany();
+  await resetSirahTables(prisma);
 });
 after(async () => {
   global.fetch = originalFetch;
+  // Leave nothing behind for the suites that run after this one.
+  await resetSirahTables(prisma);
   await prisma.$disconnect();
 });
 test("phone countries and shared calling prefixes are validated with E.164 normalization", () => {

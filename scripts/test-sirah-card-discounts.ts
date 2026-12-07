@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import { prisma } from "../lib/prisma";
+import { resetSirahTables } from "./fixtures/sirah-db-reset";
 import { resetRateLimitsForTests } from "../lib/rate-limit";
 import type { SirahTerms } from "../lib/sirah/config";
 import { withDiscountTerms, withManualDiscountTerms } from "../lib/sirah/discount-terms";
@@ -153,22 +154,7 @@ async function checkoutWithCode(plan: "MONTHLY" | "ANNUAL", code: string, email?
 beforeEach(async () => {
   resetRateLimitsForTests();
   for (const key of Object.keys(process.env)) if (key.startsWith("SIRAH_")) delete process.env[key];
-  await prisma.sirahManualDiscount.deleteMany();
-  await prisma.sirahNotification.deleteMany();
-  await prisma.sirahAudit.deleteMany();
-  await prisma.sirahReceipt.deleteMany();
-  await prisma.sirahPaymentEvent.deleteMany();
-  await prisma.sirahOrder.deleteMany();
-  await prisma.sirahCohort.deleteMany();
-  await prisma.enrollment.deleteMany();
-  await prisma.manualPaymentSubmission.deleteMany();
-  await prisma.subscription.deleteMany();
-  await prisma.payment.deleteMany();
-  await prisma.registration.deleteMany();
-  await prisma.emailLog.deleteMany();
-  await prisma.session.deleteMany();
-  await prisma.studentProfile.deleteMany();
-  await prisma.user.deleteMany();
+  await resetSirahTables(prisma);
   enableRoutes();
 });
 after(async () => {
