@@ -39,6 +39,46 @@ const subjects: Record<string, string> = {
   RENEWAL_DUE: "Monthly payment reminder",
 };
 const rejectedByLimit = "PROVIDER_LIMIT_REJECTED:";
+/** Who a notice of `kind` goes to; "" stands for a missing admin address. */
+function noticeRecipients(kind: string, studentEmail: string) {
+  const admins = (process.env.ADMIN_NOTIFICATION_EMAIL || "")
+    .split(",")
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const recipients = sirahNoticeRecipients(kind, studentEmail, admins);
+  if (sirahNoticeAudience(kind) !== "STUDENT" && !admins.length) recipients.push("");
+  return recipients;
+}
+/** One notice copy's identity: queueSirahNotice never queues a key twice. */
+function sirahNoticeKey(orderId: string, kind: string, version: string, email: string) {
+  return createHash("sha256").update(`${orderId}:${kind}:${version}:${email}`).digest("hex");
+}
+/**
+ * Record the notice queueSirahNotice would queue for (order, kind, version)
+ * as SUPPRESSED, so it is never queued or sent: the dispatcher does not pick
+ * SUPPRESSED rows and queueSirahNotice skips a key that already exists. Only
+ * that one notice of that one order. An existing row (queued or sent) is left
+ * as it is. Returns how many copies were newly suppressed.
+ */
+export async function suppressSirahNotice(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  kind: string,
+  version: string,
+  reason: string,
+) {
+  const order = await tx.sirahOrder.findUniqueOrThrow({ where: { id: orderId }, select: { user: { select: { email: true } } } });
+  let suppressed = 0;
+  for (const email of noticeRecipients(kind, order.user.email)) {
+    const key = sirahNoticeKey(orderId, kind, version, email);
+    if (await tx.sirahNotification.findUnique({ where: { key }, select: { id: true } })) continue;
+    await tx.sirahNotification.create({
+      data: { key, orderId, toEmail: email, kind, payload: { suppressed: true, version, reason }, state: "SUPPRESSED", error: reason },
+    });
+    suppressed++;
+  }
+  return suppressed;
+}
 export async function queueSirahNotice(
   tx: Prisma.TransactionClient,
   orderId: string,
@@ -134,17 +174,9 @@ export async function queueSirahNotice(
     );
   if (paid && ["CONFIRMED", "INVITATION"].includes(kind) && group)
     rows.push(`Course group invitation: ${group}`);
-  const admins = (process.env.ADMIN_NOTIFICATION_EMAIL || "")
-    .split(",")
-    .map((v) => v.trim())
-    .filter(Boolean);
-  const recipients = sirahNoticeRecipients(kind, order.user.email, admins);
-  if (sirahNoticeAudience(kind) !== "STUDENT" && !admins.length) recipients.push("");
-  for (const email of recipients) {
+  for (const email of noticeRecipients(kind, order.user.email)) {
     const admin = email.toLowerCase() !== order.user.email.toLowerCase();
-    const key = createHash("sha256")
-      .update(`${order.id}:${kind}:${version}:${email}`)
-      .digest("hex");
+    const key = sirahNoticeKey(order.id, kind, version, email);
     if (
       await tx.sirahNotification.findUnique({
         where: { key },

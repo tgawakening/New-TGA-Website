@@ -6,6 +6,7 @@
  *
  *   Read-only report (default):   npm run sirah:fix-december-due
  *   Write the FIX rows:           npm run sirah:fix-december-due -- --apply
+ *   … without payment-due emails: npm run sirah:fix-december-due -- --apply --no-notify
  *   Report what a restore does:   npm run sirah:fix-december-due -- --restore
  *   Undo the fix:                 npm run sirah:fix-december-due -- --restore --apply
  *
@@ -15,8 +16,16 @@
  * with the before and after values, which --restore puts back. Re-running is
  * safe: an order already moved reports as DONE.
  *
+ * --no-notify: the payment-due (RENEWAL_DUE) email the maintenance sweep
+ * would send for the new 7 December due date is recorded as SUPPRESSED for
+ * each order this migration moves, so it is never queued or sent. Nothing
+ * else about the sweep changes and no other student's notices are affected.
+ * It also covers orders an earlier --apply already moved (found by this
+ * migration's audit row) if the sweep has not queued their notice yet.
+ *
  * After --apply, the next maintenance run marks each moved order UNPAID for
- * December (access through the 15th) and queues the "payment due" notice.
+ * December (access through the 15th) and, without --no-notify, queues the
+ * "payment due" notice.
  * Run inside the production service console; never copy production
  * credentials elsewhere.
  */
@@ -38,13 +47,15 @@ import {
   type DecemberDuePlan,
 } from "../lib/sirah/december-due-fix";
 import { readStaffManagedSignals } from "../services/sirah-bespoke-signals.service";
+import { DECEMBER_DUE_ACTOR as ACTOR, applyDecemberDueFix, suppressDueNotice } from "../services/sirah-december-due.service";
 import { auditSirah } from "../services/sirah-registration.service";
 
-const ACTOR = "system:december-due-fix";
 const args = new Set(process.argv.slice(2));
-for (const a of args) if (!["--apply", "--restore"].includes(a)) throw Error(`Unknown option ${a}`);
+for (const a of args) if (!["--apply", "--restore", "--no-notify"].includes(a)) throw Error(`Unknown option ${a}`);
 const apply = args.has("--apply");
 const restore = args.has("--restore");
+const notify = !args.has("--no-notify");
+if (restore && !notify) throw Error("--no-notify applies to the fix, not to --restore.");
 
 const d = (v: Date | null | undefined) => (v ? cycleDateLabel(v) : "—");
 /** accessEndsAt is the first instant without access; show the last day with it. */
@@ -111,7 +122,8 @@ function payThisMonth(row: Loaded, now: Date) {
 async function report(now: Date) {
   const rows = await load();
   console.log(`November 2026 monthly joiners: ${rows.length}. As of ${now.toISOString()}.`);
-  console.log(apply ? "APPLYING.\n" : "Read-only report (pass --apply to write).\n");
+  console.log(apply ? "APPLYING." : "Read-only report (pass --apply to write).");
+  console.log(notify ? "Payment-due emails: sent as usual by the sweep.\n" : "Payment-due emails: SUPPRESSED for the orders this migration moves (--no-notify).\n");
   for (const outcome of ["FIX", "DONE", "SKIP"] as DecemberDuePlan["outcome"][]) {
     const group = rows.filter((r) => r.plan.outcome === outcome);
     console.log(`== ${outcome}: ${group.length}`);
@@ -136,29 +148,30 @@ async function report(now: Date) {
   if (!apply) return;
 
   let fixed = 0;
+  let suppressed = 0;
   for (const r of rows) {
     const p = r.plan;
     if (p.outcome !== "FIX") continue;
-    const o = r.order;
-    await prisma.$transaction(async (tx) => {
-      const changed = await tx.sirahOrder.updateMany({
-        where: { id: o.id, revision: o.revision, cycleFirstDueAt: p.before.cycleFirstDueAt, paidCount: o.paidCount },
-        data: { ...p.after, revision: { increment: 1 } },
-      });
-      if (!changed.count) throw Error(`${o.reference} changed during the run; nothing written for it. Re-run the report.`);
-      await auditSirah(tx, o.id, ACTOR, FIX_ACTION, {
-        reason: p.reason,
-        paidCount: o.paidCount,
-        paidMinor: o.paidMinor,
-        paymentState: o.paymentState,
-        enrolmentState: o.enrolmentState,
-        before: dueFieldsJson(p.before),
-        after: dueFieldsJson(p.after),
-      });
-    });
+    const result = await prisma.$transaction((tx) => applyDecemberDueFix(tx, r.order, p, { notify }));
+    suppressed += result.noticesSuppressed;
     fixed++;
   }
-  console.log(`Fixed ${fixed} order(s).`);
+  // Moved by an earlier --apply: suppress the notice too, unless the sweep has
+  // already queued (or sent) it. Only orders this migration moved.
+  if (!notify)
+    for (const r of rows) {
+      const o = r.order;
+      if (r.plan.outcome !== "DONE" || !o.nextBillingAt) continue;
+      const moved = await prisma.sirahAudit.findFirst({ where: { orderId: o.id, action: FIX_ACTION }, orderBy: { createdAt: "desc" }, select: { detail: true } });
+      // Only the 7 December notice the fix created: once December is paid the
+      // next due date moves on, and that later notice is never touched.
+      const after = moved && dueFieldsFromJson((moved.detail as { after?: Record<string, unknown> }).after ?? {});
+      if (!after || after.nextBillingAt?.getTime() !== o.nextBillingAt.getTime()) continue;
+      const n = await prisma.$transaction((tx) => suppressDueNotice(tx, o.id, o.nextBillingAt!));
+      console.log(`- ${o.reference}  moved earlier: ${n ? "payment-due email suppressed" : "payment-due email already queued or sent; nothing to suppress"}`);
+      suppressed += n;
+    }
+  console.log(`Fixed ${fixed} order(s).${notify ? "" : ` Payment-due emails suppressed: ${suppressed}.`}`);
 }
 
 async function undo() {
