@@ -61,35 +61,41 @@ test("due is 00:00 on the 7th and grace runs through the whole 15th, Pakistan ti
   assert.equal(iso(nextDueAfter(new Date("2026-12-06T20:00:00Z"), C)), iso(pk("2027-01-07")));
 });
 
-test("first renewal for a new joiner: next 7th, or the one after if it is under 15 days away", () => {
+test("first renewal for a new joiner: the 7th of the calendar month after the payment's month", () => {
   const cases: [string, string][] = [
-    ["2026-11-17", "2026-12-07"], // 20 days
-    ["2026-11-22", "2026-12-07"], // 15 days: still the next 7th
-    ["2026-11-23", "2027-01-07"], // 14 days: the following 7th
-    ["2026-11-30", "2027-01-07"],
+    ["2026-11-05", "2026-12-07"], // before November's 7th
+    ["2026-11-07", "2026-12-07"],
+    ["2026-11-16", "2026-12-07"],
+    ["2026-11-17", "2026-12-07"],
+    ["2026-11-22", "2026-12-07"],
+    ["2026-11-23", "2026-12-07"], // late in the month: no free month any more
+    ["2026-11-30", "2026-12-07"],
     ["2026-12-01", "2027-01-07"],
-    ["2026-12-06", "2027-01-07"], // 1 day
+    ["2026-12-06", "2027-01-07"], // a day before December's 7th: still owes January
     ["2026-12-07", "2027-01-07"], // paid on the due day itself
-    ["2026-12-08", "2027-01-07"], // 30 days
-    ["2026-12-31", "2027-02-07"], // 7 days → following
-    ["2027-01-23", "2027-02-07"], // 15 days
-    ["2027-01-24", "2027-03-07"], // 14 days
-    ["2028-01-24", "2028-03-07"], // leap year February
+    ["2026-12-20", "2027-01-07"],
+    ["2026-12-31", "2027-01-07"],
+    ["2027-01-24", "2027-02-07"],
+    ["2028-02-29", "2028-03-07"], // leap day
   ];
   for (const [paid, due] of cases)
     assert.equal(iso(firstRenewalAfterPayment(pk(`${paid}T15:30:00`), C)), iso(pk(due)), `paid ${paid}`);
-  // Time of day does not matter, only the Pakistan calendar day.
-  assert.equal(iso(firstRenewalAfterPayment(pk("2026-11-22T00:00:01"), C)), iso(pk("2026-12-07")));
-  assert.equal(iso(firstRenewalAfterPayment(pk("2026-11-22T23:59:59"), C)), iso(pk("2026-12-07")));
+  // Only the Pakistan calendar month matters, not the time of day.
+  assert.equal(iso(firstRenewalAfterPayment(pk("2026-11-30T00:00:01"), C)), iso(pk("2026-12-07")));
+  assert.equal(iso(firstRenewalAfterPayment(pk("2026-11-30T23:59:59"), C)), iso(pk("2026-12-07")));
+  // Late on 30 November in London is already 1 December in Pakistan.
+  assert.equal(iso(firstRenewalAfterPayment(new Date("2026-11-30T20:00:00Z"), C)), iso(pk("2027-01-07")));
 });
 
-test("every possible join day gets a first period of 15 to 45 days, always ending on a 7th", () => {
+test("every possible join day: first renewal is the 7th of the next calendar month", () => {
   for (let t = pk("2026-01-01").getTime(); t < pk("2028-01-01").getTime(); t += DAY) {
     const paid = new Date(t + 9 * 3600000);
     const due = firstRenewalAfterPayment(paid, C);
-    const days = (due.getTime() - pk(paid.toISOString().slice(0, 10)).getTime()) / DAY;
-    assert.ok(days >= 15 && days <= 46, `${paid.toISOString()} → ${days} days`);
-    assert.equal(new Date(due.getTime() + 5 * 3600000).getUTCDate(), 7);
+    const paidPk = new Date(paid.getTime() + 5 * 3600000);
+    const duePk = new Date(due.getTime() + 5 * 3600000);
+    const monthsAhead = (duePk.getUTCFullYear() - paidPk.getUTCFullYear()) * 12 + duePk.getUTCMonth() - paidPk.getUTCMonth();
+    assert.equal(monthsAhead, 1, paid.toISOString());
+    assert.equal(duePk.getUTCDate(), 7);
     assert.equal(due.getUTCHours(), 19);
   }
 });

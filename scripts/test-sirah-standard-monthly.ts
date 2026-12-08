@@ -156,8 +156,9 @@ test("who pays in the app: monthly, manual method, locked terms, no ledger plan"
 
 test("the cycle starts from the payment date, as for a self-registered student", () => {
   assert.equal(startCycle(new Date(Date.UTC(2026, 10, 7, 12)), cohort).cycleFirstDueAt.toISOString(), pkt(2026, 12, 7).toISOString());
-  // Fewer than fifteen days before the next billing day: the month after.
-  assert.equal(startCycle(new Date(Date.UTC(2026, 10, 25, 12)), cohort).cycleFirstDueAt.toISOString(), pkt(2027, 1, 7).toISOString());
+  // Late in the month: still the next month's billing day, no free month.
+  assert.equal(startCycle(new Date(Date.UTC(2026, 10, 25, 12)), cohort).cycleFirstDueAt.toISOString(), pkt(2026, 12, 7).toISOString());
+  assert.equal(startCycle(new Date(Date.UTC(2026, 11, 6, 12)), cohort).cycleFirstDueAt.toISOString(), pkt(2027, 1, 7).toISOString());
 });
 
 test("migration groups: added as paid (A) and approved from the plan (B)", () => {

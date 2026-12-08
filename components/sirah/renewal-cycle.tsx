@@ -1,4 +1,4 @@
-import { FIRST_PERIOD_MIN_DAYS, cycleCopy, cycleDateLabel, ordinal, type BillingCycle } from "@/lib/sirah/billing-cycle";
+import { cycleCopy, cycleDateLabel, ordinal, type BillingCycle } from "@/lib/sirah/billing-cycle";
 
 /* How a monthly Sīrah renewal works for this student. Always shown (not a
  * dismissible banner) wherever the registration or dashboard shows a monthly
@@ -92,8 +92,8 @@ export function RenewalCycle(props: RenewalCycleProps) {
           <>
             <CycleLines cycle={props.cohortCycle} />
             <p>
-              Your first payment covers you until the next {ordinal(props.cohortCycle.billingDay)}, or, if that is less than{" "}
-              {FIRST_PERIOD_MIN_DAYS} days away, until the {ordinal(props.cohortCycle.billingDay)} of the month after.
+              Your first payment covers the month you join in; your next payment is due on the{" "}
+              {ordinal(props.cohortCycle.billingDay)} of the following month.
             </p>
           </>,
         )

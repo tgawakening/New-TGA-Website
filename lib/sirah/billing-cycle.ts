@@ -22,16 +22,11 @@
  */
 
 const PKT_OFFSET_MS = 5 * 3600 * 1000;
-const DAY_MS = 86400000;
 
 export type BillingCycle = { billingDay: number; graceDay: number };
 
 /** The current cohort's setting, used when the cohort row has none. */
 export const DEFAULT_SIRAH_CYCLE: BillingCycle = { billingDay: 7, graceDay: 15 };
-
-/** A first payment always covers at least this many days. If the next
- * billing day is closer than this, the first renewal is the one after it. */
-export const FIRST_PERIOD_MIN_DAYS = 15;
 
 /** The programme is twelve monthly payments. */
 export const CYCLE_PAYMENTS = 12;
@@ -83,24 +78,15 @@ export function nextDueAfter(at: Date, cycle: BillingCycle) {
   return inMonth > at ? inMonth : addCycles(inMonth, 1, cycle);
 }
 
-/** Whole Pakistan calendar days from the day of `from` to `due`. */
-function calendarDaysUntil(from: Date, due: Date) {
-  const { y, m, day } = pkt(from);
-  return Math.round((due.getTime() - pktMidnight(y, m, day).getTime()) / DAY_MS);
-}
-
 /**
- * First renewal for a student whose first payment is made at `paidAt`.
- * Normally the next billing day; but if that is fewer than
- * FIRST_PERIOD_MIN_DAYS calendar days away, the billing day after it, so a
- * late-month joiner is not charged again almost immediately.
- * Examples (7th / 15 days): paid 17 Nov → 7 Dec (20 days);
- * paid 22 Nov → 7 Dec (15 days); paid 23 Nov → 7 Jan (45 days);
- * paid 7 Dec → 7 Jan; paid 6 Dec → 7 Jan (32 days).
+ * First renewal for a student whose first payment is made at `paidAt`: the
+ * billing day of the next Pakistan calendar month. The first payment pays for
+ * the month it is made in, so every joiner owes the following month.
+ * Examples (7th): paid 5 Nov → 7 Dec; 16 Nov → 7 Dec; 30 Nov → 7 Dec;
+ * paid 6 Dec → 7 Jan; 7 Dec → 7 Jan; 20 Dec → 7 Jan.
  */
 export function firstRenewalAfterPayment(paidAt: Date, cycle: BillingCycle) {
-  const next = nextDueAfter(paidAt, cycle);
-  return calendarDaysUntil(paidAt, next) < FIRST_PERIOD_MIN_DAYS ? addCycles(next, 1, cycle) : next;
+  return addCycles(dueInMonthOf(paidAt, cycle), 1, cycle);
 }
 
 /* ---------- Per-order schedule ---------- */

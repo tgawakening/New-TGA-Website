@@ -2883,7 +2883,7 @@ test("manual monthly receipts buy only paid months, legacy access is capped and 
       where: { id: order.id },
     });
     // New manual monthly payments follow the cohort cycle: paid to the next
-    // 7th (or the one after, for a late-month joiner), access through the 15th.
+    // 7th of the next calendar month, access through the 15th.
     assert.equal(first.cycleBillingDay, 7);
     assert.equal(first.cycleGraceDay, 15);
     assert.equal(
