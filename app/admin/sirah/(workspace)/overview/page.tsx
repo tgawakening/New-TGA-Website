@@ -24,6 +24,11 @@ export default async function SirahOverviewPage() {
     { label: "Pending", value: counts.pending, hint: "Registered, payment not yet complete", href: null },
     { label: "Needs attention", value: counts.needsReview, hint: "Receipts to review, checks or failures", href: canViewStudents ? "/admin/sirah/payments" : null },
   ];
+  const monthName = new Date().toLocaleString("en-GB", { month: "long", timeZone: "Asia/Karachi" });
+  tiles.push(
+    { label: `Paid ${monthName}`, value: counts.paidThisMonth, hint: `Active paying students with ${monthName} covered`, href: null },
+    { label: `${monthName} pending`, value: counts.pendingThisMonth, hint: `Active paying students who still owe ${monthName}`, href: null },
+  );
   return (
     <>
       <section className="ga-admin-workspace-card">

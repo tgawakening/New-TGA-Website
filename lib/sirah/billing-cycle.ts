@@ -54,6 +54,12 @@ function pktMidnight(y: number, m: number, day: number) {
   return new Date(Date.UTC(y, m, day) - PKT_OFFSET_MS);
 }
 
+/** 00:00 Pakistan time on the 1st of the Pakistan calendar month after `d`. */
+export function startOfNextPktMonth(d: Date) {
+  const { y, m } = pkt(d);
+  return pktMidnight(y, m + 1, 1);
+}
+
 /** The billing-day instant in the Pakistan calendar month that contains `d`. */
 export function dueInMonthOf(d: Date, cycle: BillingCycle) {
   const { y, m } = pkt(d);

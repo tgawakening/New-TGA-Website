@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
+import { startOfNextPktMonth } from "@/lib/sirah/billing-cycle";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 
 export const sirahGroupStatusSchema = z
@@ -61,7 +62,21 @@ export async function sirahOverviewCounts() {
     paymentState: "PAID",
     enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
   };
-  const [total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived] =
+  // Active paying students on a monthly schedule. paymentState is not
+  // required: some paying students carry a stale UNPAID flag.
+  const payingMonthly = {
+    ...scope,
+    enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
+    cancelledAt: null,
+    paidCount: { gt: 0 },
+    nextBillingAt: { not: null },
+  };
+  // A next charge in a later Pakistan calendar month means this month is paid.
+  const monthBoundary = startOfNextPktMonth(new Date());
+  const [
+    total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
+    paidThisMonth, pendingThisMonth,
+  ] =
     await Promise.all([
       prisma.sirahOrder.count({ where: scope }),
       prisma.sirahOrder.count({ where: { ...scope, paymentState: "PAID" } }),
@@ -85,6 +100,15 @@ export async function sirahOverviewCounts() {
       prisma.sirahOrder.count({
         where: { course: { slug: SIRAH_SLUG }, ...ARCHIVED_ORDERS },
       }),
+      prisma.sirahOrder.count({
+        where: { ...payingMonthly, nextBillingAt: { gte: monthBoundary } },
+      }),
+      prisma.sirahOrder.count({
+        where: { ...payingMonthly, nextBillingAt: { lt: monthBoundary } },
+      }),
     ]);
-  return { total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived };
+  return {
+    total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
+    paidThisMonth, pendingThisMonth,
+  };
 }
