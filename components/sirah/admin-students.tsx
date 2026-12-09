@@ -216,10 +216,12 @@ function PaymentStatus({ order, now }: { order: Student; now?: string }) {
     return <span className="ga-admin-status is-neutral">Scholarship</span>;
   // Recurring students: read the pill from the next billing date (server
   // time), not the raw payment flag. Due and unpaid reads "<Month> pending"
-  // for the month owed (Asia/Karachi); not yet due reads "Paid". Display only.
+  // for the month owed (Asia/Karachi); not yet due reads "Paid", but only
+  // once a month has been paid: never paid still owes the first month,
+  // so it reads "<Month> pending" too. Display only.
   if (order.nextBillingAt && now) {
     const due = new Date(order.nextBillingAt);
-    if (due.getTime() <= new Date(now).getTime())
+    if (due.getTime() <= new Date(now).getTime() || !(order.paidCount > 0))
       return <span className="ga-admin-status is-pending">{dueMonth.format(due)} pending</span>;
     return <span className="ga-admin-status is-neutral">Paid</span>;
   }
