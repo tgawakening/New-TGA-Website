@@ -205,13 +205,24 @@ function Status({ value }: { value: string }) {
   return <span className={`ga-admin-status is-${statusTone(value)}`}>{label(value)}</span>;
 }
 
+const dueMonth = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "Asia/Karachi" });
+
 /** Payment status pill. A PAID order with a verified partial refund reads
  * "Partially refunded" (not the green "Completed"); display only. */
-function PaymentStatus({ order }: { order: Student }) {
+function PaymentStatus({ order, now }: { order: Student; now?: string }) {
   // A full scholarship (no fee) owes nothing: show a neutral "Scholarship"
   // pill rather than "Pending payment". Display only.
   if (order.pricingVersion === SCHOLARSHIP_ORDER_VERSION && order.amountMinor === 0)
     return <span className="ga-admin-status is-neutral">Scholarship</span>;
+  // Recurring students: read the pill from the next billing date (server
+  // time), not the raw payment flag. Due and unpaid reads "<Month> pending"
+  // for the month owed (Asia/Karachi); not yet due reads "Paid". Display only.
+  if (order.nextBillingAt && now) {
+    const due = new Date(order.nextBillingAt);
+    if (due.getTime() <= new Date(now).getTime())
+      return <span className="ga-admin-status is-pending">{dueMonth.format(due)} pending</span>;
+    return <span className="ga-admin-status is-neutral">Paid</span>;
+  }
   const state = sirahDisplayPaymentState(order);
   return <>{order.hasMonthlyPlan && state === "PAID" ? <span className="ga-admin-status is-done">Payment received</span> : <Status value={state} />}{sirahPendingRefundMinor(order) > 0 && <> <Status value="REFUND_PENDING" /></>}</>;
 }
@@ -1265,7 +1276,7 @@ export function SirahAdminStudents({
                         {student.method ? label(student.method) : "No method selected"}
                       </strong>
                       <p className={styles.plan}>{student.hasMonthlyPlan ? "Monthly plan" : "No monthly plan"}</p>
-                      <PaymentStatus order={student} />
+                      <PaymentStatus order={student} now={data.now} />
                     </div>
                     <div className={`${styles.cAccess} ${styles.pillCell}`}>
                       <span className={styles.cellLabel}>Course access</span>
@@ -1549,7 +1560,7 @@ export function SirahAdminStudents({
               <div className="ga-admin-modal-grid">
                 <p>
                   <strong>Payment:</strong>{" "}
-                  <PaymentStatus order={selected} />
+                  <PaymentStatus order={selected} now={data?.now} />
                 </p>
                 <p>
                   <strong>Enrolment:</strong>{" "}

@@ -296,6 +296,8 @@ export async function listSirahAdmin(search: URLSearchParams) {
   }
   return {
     courseTitle: SIRAH_TITLE,
+    // Server time, so the admin payment pill judges "due" by the server clock.
+    now: new Date().toISOString(),
     total,
     page,
     pageSize,
