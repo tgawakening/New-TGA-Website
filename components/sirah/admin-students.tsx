@@ -19,6 +19,7 @@ import { AdminReceiptUpload } from "./admin-receipt-upload";
 import { AdminAddRegistration } from "./admin-add-registration";
 import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
+import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
 
@@ -207,6 +208,10 @@ function Status({ value }: { value: string }) {
 /** Payment status pill. A PAID order with a verified partial refund reads
  * "Partially refunded" (not the green "Completed"); display only. */
 function PaymentStatus({ order }: { order: Student }) {
+  // A full scholarship (no fee) owes nothing: show a neutral "Scholarship"
+  // pill rather than "Pending payment". Display only.
+  if (order.pricingVersion === SCHOLARSHIP_ORDER_VERSION && order.amountMinor === 0)
+    return <span className="ga-admin-status is-neutral">Scholarship</span>;
   const state = sirahDisplayPaymentState(order);
   return <>{order.hasMonthlyPlan && state === "PAID" ? <span className="ga-admin-status is-done">Payment received</span> : <Status value={state} />}{sirahPendingRefundMinor(order) > 0 && <> <Status value="REFUND_PENDING" /></>}</>;
 }
