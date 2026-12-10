@@ -13,6 +13,7 @@ import {
   sirahDisplayPaymentState,
   sirahNetReceivedMinor,
   sirahPendingRefundMinor,
+  sirahRefundedAmountText,
 } from "@/lib/sirah/refund-display";
 import { AdminLedger } from "./admin-ledger";
 import { AdminReceiptUpload } from "./admin-receipt-upload";
@@ -201,8 +202,8 @@ function statusTone(value: string) {
   return "pending";
 }
 
-function Status({ value }: { value: string }) {
-  return <span className={`ga-admin-status is-${statusTone(value)}`}>{label(value)}</span>;
+function Status({ value, text }: { value: string; text?: string }) {
+  return <span className={`ga-admin-status is-${statusTone(value)}`}>{text ?? label(value)}</span>;
 }
 
 const dueMonth = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "Asia/Karachi" });
@@ -226,7 +227,14 @@ function PaymentStatus({ order, now }: { order: Student; now?: string }) {
     return <span className="ga-admin-status is-neutral">Paid</span>;
   }
   const state = sirahDisplayPaymentState(order);
-  return <>{order.hasMonthlyPlan && state === "PAID" ? <span className="ga-admin-status is-done">Payment received</span> : <Status value={state} />}{sirahPendingRefundMinor(order) > 0 && <> <Status value="REFUND_PENDING" /></>}</>;
+  // A recorded refund shows its amount beside the refund status:
+  // "Partially refunded, PKR 3,000.00 of 6,000.00" / "Refunded PKR 6,000.00".
+  const refunded = sirahRefundedAmountText(order);
+  const text = !refunded ? undefined
+    : state === "PARTIALLY_REFUNDED" ? `${label(state)}, ${refunded}`
+    : state === "REFUNDED" ? `${label(state)} ${refunded}`
+    : undefined;
+  return <>{order.hasMonthlyPlan && state === "PAID" ? <span className="ga-admin-status is-done">Payment received</span> : <Status value={state} text={text} />}{sirahPendingRefundMinor(order) > 0 && <> <Status value="REFUND_PENDING" /></>}</>;
 }
 
 /** Short inline labels for the row's one primary action (the menu keeps the
