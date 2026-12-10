@@ -3,8 +3,8 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
-import { startOfNextPktMonth } from "@/lib/sirah/billing-cycle";
 import { auditSirah, SirahError } from "./sirah-registration.service";
+import { currentSirahBillingMonth } from "./sirah-cohort.service";
 
 export const sirahGroupStatusSchema = z
   .object({ orderId: z.string().min(1).max(64), added: z.boolean() })
@@ -53,8 +53,31 @@ export async function setSirahGroupAdded(
   });
 }
 
-/** Overview counts over all Sīrah registrations (same scope as Students). */
-export async function sirahOverviewCounts() {
+/**
+ * The two sets behind "Paid <month>" and "<month> pending" (and the Overview
+ * fee-month revenue card, so they always agree). Active paying students on a
+ * monthly schedule; paymentState is not required, as some paying students
+ * carry a stale UNPAID flag. `monthStart` is this billing month's billing day
+ * (00:00 Pakistan time): a next billing date past it means the month is paid.
+ */
+export function sirahBillingMonthSets(monthStart: Date) {
+  const payingMonthly = {
+    course: { slug: SIRAH_SLUG },
+    ...INCLUDED_ORDERS,
+    enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
+    cancelledAt: null,
+    paidCount: { gt: 0 },
+  };
+  return {
+    paid: { ...payingMonthly, nextBillingAt: { not: null, gt: monthStart } },
+    pending: { ...payingMonthly, nextBillingAt: { not: null, lte: monthStart } },
+  };
+}
+
+/** Overview counts over all Sīrah registrations (same scope as Students).
+ * `monthStart`: the billing month's start; defaults to the current one. */
+export async function sirahOverviewCounts(monthStart?: Date) {
+  monthStart ??= (await currentSirahBillingMonth()).start;
   // Records a super admin excluded as test / junk do not count.
   const scope = { course: { slug: SIRAH_SLUG }, ...INCLUDED_ORDERS };
   const paidActive = {
@@ -62,17 +85,7 @@ export async function sirahOverviewCounts() {
     paymentState: "PAID",
     enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
   };
-  // Active paying students on a monthly schedule. paymentState is not
-  // required: some paying students carry a stale UNPAID flag.
-  const payingMonthly = {
-    ...scope,
-    enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
-    cancelledAt: null,
-    paidCount: { gt: 0 },
-    nextBillingAt: { not: null },
-  };
-  // A next charge in a later Pakistan calendar month means this month is paid.
-  const monthBoundary = startOfNextPktMonth(new Date());
+  const month = sirahBillingMonthSets(monthStart);
   const [
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
     paidThisMonth, pendingThisMonth,
@@ -100,12 +113,8 @@ export async function sirahOverviewCounts() {
       prisma.sirahOrder.count({
         where: { course: { slug: SIRAH_SLUG }, ...ARCHIVED_ORDERS },
       }),
-      prisma.sirahOrder.count({
-        where: { ...payingMonthly, nextBillingAt: { gte: monthBoundary } },
-      }),
-      prisma.sirahOrder.count({
-        where: { ...payingMonthly, nextBillingAt: { lt: monthBoundary } },
-      }),
+      prisma.sirahOrder.count({ where: month.paid }),
+      prisma.sirahOrder.count({ where: month.pending }),
     ]);
   return {
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,

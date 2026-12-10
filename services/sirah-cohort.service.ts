@@ -9,7 +9,7 @@ import { SirahError } from "./sirah-registration.service";
 // Calendar dates, not invented lesson times. Refund protection is inclusive
 // through the date fourteen days after commencement, in Pakistan's time zone.
 import { courseStartRefundThrough } from "@/lib/sirah/cohort-dates";
-import { DEFAULT_SIRAH_CYCLE, validCycle } from "@/lib/sirah/billing-cycle";
+import { DEFAULT_SIRAH_CYCLE, billingMonthWindow, validCycle } from "@/lib/sirah/billing-cycle";
 export async function publicSirahCohort(
   db: Pick<Prisma.TransactionClient, "sirahCohort"> = prisma,
 ) {
@@ -43,6 +43,11 @@ export async function publicSirahCohort(
     timeZone: "Asia/Karachi",
     courseStartFullRefundThrough: date ? courseStartRefundThrough(date) : null,
   };
+}
+/** The current billing month on the cohort's billing day (00:00 Pakistan
+ * time on the 7th up to the next 7th), shared by the Overview cards. */
+export async function currentSirahBillingMonth(now = new Date()) {
+  return billingMonthWindow(now, await publicSirahCohort());
 }
 export function cohortAllowsPayment(
   terms: SirahTerms | null,

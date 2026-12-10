@@ -214,43 +214,6 @@ export function SirahPaymentTotalsPanel({
 }
 
 /**
- * Overview card: payments received in the current billing month only (billing
- * day to the day before the next one, Pakistan time). The page computes the
- * window, so it rolls to the next month on the billing day.
- */
-export function SirahMonthPaymentsReceived({
-  monthName,
-  since,
-  before,
-  rangeLabel,
-}: {
-  monthName: string;
-  /** ISO instant, inclusive. */
-  since: string;
-  /** ISO instant, exclusive. */
-  before: string;
-  /** e.g. "7 December to 6 January". */
-  rangeLabel: string;
-}) {
-  const query = new URLSearchParams({ since, before }).toString();
-  return (
-    <SirahPaymentTotalsPanel
-      query={query}
-      reloadKey={0}
-      countedView
-      title={`${monthName} payments received`}
-      caption={() => (
-        <>
-          Verified payments received from {rangeLabel} (Pakistan time),
-          totalled by currency and then by payment method. All-time totals are
-          on <a href="/admin/sirah/payments">Payments and reviews</a>.
-        </>
-      )}
-    />
-  );
-}
-
-/**
  * All-time payments received, on the Payments and reviews page: every counted
  * record, narrowed only by the date the payment was recorded (From / To, UTC).
  * Same endpoint, same totals and the same per-payment CSV as before.

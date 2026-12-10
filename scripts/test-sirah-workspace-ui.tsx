@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import test, { mock } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { billingMonthWindow, DEFAULT_SIRAH_CYCLE } from "../lib/sirah/billing-cycle";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Module = require("node:module") as { _extensions: Record<string, (m: { exports: unknown }) => void> };
 Module._extensions[".css"] = (m) => { m.exports = new Proxy({}, { get: (_, key) => key === "__esModule" ? false : String(key) }); };
@@ -15,11 +16,10 @@ mock.module("next/navigation", { namedExports: { usePathname: () => "/admin/sira
 mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN" }) } });
 mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 4, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, paidThisMonth: 1, pendingThisMonth: 1 }) } });
 mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { SirahAdminCohort: () => React.createElement("span", null, "Cohort settings") } });
-mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { publicSirahCohort: async () => ({ billingDay: 7, graceDay: 15 }) } });
-mock.module(file("../components/sirah/admin-payment-totals.tsx"), { namedExports: {
-  SirahPaymentsReceived: () => React.createElement("span", null, "All-time totals"),
-  SirahMonthPaymentsReceived: (p: { monthName: string; rangeLabel: string }) => React.createElement("span", null, `Payments received totals: ${p.monthName} (${p.rangeLabel})`),
-} });
+const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
+mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { currentSirahBillingMonth: async () => window } });
+mock.module(file("../services/sirah-fee-month.service.ts"), { namedExports: { sirahFeeMonthTotals: async () => ({ monthName: window.monthName, currencies: [] }) } });
+mock.module(file("../components/sirah/admin-payment-totals.tsx"), { namedExports: { SirahPaymentsReceived: () => React.createElement("span", null, "All-time totals") } });
 mock.module(file("../components/admin/admin-logout-button.tsx"), { defaultExport: () => null });
 mock.module(file("../components/sirah/admin-app.tsx"), { namedExports: { SirahAppInstallButton: () => null } });
 mock.module(file("../components/brand-logo.tsx"), { namedExports: { BrandLogo: () => null } });
@@ -30,7 +30,11 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     role = current;
     const html = renderToStaticMarkup(await Overview());
     assert.match(html, /Total registered/);
-    assert.equal(html.includes("Payments received totals"), current === "SUPER_ADMIN");
+    // The revenue card (Super Admin only) and both month cards name the same billing month.
+    assert.equal(html.includes("December revenue"), current === "SUPER_ADMIN");
+    assert.match(html, /Paid December/);
+    assert.match(html, /December pending/);
+    if (current === "SUPER_ADMIN") assert.match(html, /7 December to 6 January/);
     // Overview is a current-month snapshot: no all-time breakdown, no cohort editor.
     assert.ok(!html.includes("All-time totals"));
     assert.ok(!html.includes("Cohort settings"));
