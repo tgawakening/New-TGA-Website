@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { sirahOverviewCounts } from "@/services/sirah-group.service";
-import { SirahAdminCohort } from "@/components/sirah/admin-cohort";
-import { SirahPaymentsReceived } from "@/components/sirah/admin-payment-totals";
+import { SirahMonthPaymentsReceived } from "@/components/sirah/admin-payment-totals";
+import { publicSirahCohort } from "@/services/sirah-cohort.service";
+import { billingMonthWindow } from "@/lib/sirah/billing-cycle";
 import styles from "@/components/sirah/admin-overview.module.css";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,12 @@ const number = (value: number) => value.toLocaleString("en-GB");
 export default async function SirahOverviewPage() {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
-  const counts = await sirahOverviewCounts();
+  const [counts, cohort] = await Promise.all([sirahOverviewCounts(), publicSirahCohort()]);
+  // Revenue card: the current billing month (billing day to billing day, PKT).
+  const billing = billingMonthWindow(new Date(), cohort);
+  const pktDay = (at: Date) =>
+    at.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Asia/Karachi" });
+  const billingRange = `${pktDay(billing.start)} to ${pktDay(new Date(billing.end.getTime() - 1))}`;
   // Match the server-side totals gate.
   const canViewTotals = access.role === "SUPER_ADMIN";
   const canViewStudents = access.role !== "COMMUNITY_LEAD";
@@ -104,12 +110,14 @@ export default async function SirahOverviewPage() {
           </div>
         </div>
       </section>
-      {!access.readOnly && (
-        <section className="ga-admin-workspace-card" aria-label="Paid teaching commencement">
-          <SirahAdminCohort />
-        </section>
+      {canViewTotals && (
+        <SirahMonthPaymentsReceived
+          monthName={billing.monthName}
+          since={billing.start.toISOString()}
+          before={billing.end.toISOString()}
+          rangeLabel={billingRange}
+        />
       )}
-      {canViewTotals && <SirahPaymentsReceived />}
     </>
   );
 }

@@ -32,9 +32,23 @@ import {
  */
 const MAX_LEDGER_LINES = 50000;
 
+/** Optional exact bounds (ISO instants) used by the Overview's billing-month
+ * card: `since` inclusive, `before` exclusive. They replace From / To. */
+function instantParam(value: string | null) {
+  if (!value) return null;
+  const at = new Date(value);
+  return Number.isNaN(at.getTime()) ? null : at;
+}
+export function sirahInstantRange(search: URLSearchParams) {
+  const since = instantParam(search.get("since"));
+  const before = instantParam(search.get("before"));
+  if (!since && !before) return null;
+  return { ...(since ? { gte: since } : {}), ...(before ? { lt: before } : {}) };
+}
+
 async function sirahLedgerLines(search: URLSearchParams, take: number) {
   const { where } = await sirahAdminOrderWhere(search, "counted");
-  const range = sirahPaidRange(search);
+  const range = sirahInstantRange(search) ?? sirahPaidRange(search);
   const providers = sirahMethodProviders(search);
   const lines = await prisma.sirahPaymentEvent.findMany({
     where: {

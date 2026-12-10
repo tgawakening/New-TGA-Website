@@ -18,7 +18,17 @@ export async function GET(request: Request) {
       throw new SirahError("Payment totals are for the super admin only.", 403);
     const params = new URL(request.url).searchParams;
     if (params.get("format") === "csv") {
-      const period = [params.get("from"), params.get("to")]
+      // Billing-month bounds are instants; name the file by Pakistan dates.
+      const pktDay = (value: string | null, shiftMs = 0) => {
+        const at = value ? new Date(value) : null;
+        return at && !Number.isNaN(at.getTime())
+          ? new Date(at.getTime() + 5 * 3600 * 1000 + shiftMs).toISOString().slice(0, 10)
+          : null;
+      };
+      const bounds = params.get("since") || params.get("before")
+        ? [pktDay(params.get("since")), pktDay(params.get("before"), -1)]
+        : [params.get("from"), params.get("to")];
+      const period = bounds
         .filter((value) => value && /^\d{4}-\d{2}-\d{2}$/.test(value))
         .join("-to-");
       return new Response(await sirahPaymentsCsv(params), {
