@@ -35,6 +35,7 @@ export function SirahPaymentTotalsPanel({
   countedView,
   caption,
   filters,
+  title = "Payments received",
 }: {
   query: string;
   reloadKey: number;
@@ -44,6 +45,8 @@ export function SirahPaymentTotalsPanel({
   caption?: (period: string) => ReactNode;
   /** Controls shown under the heading (e.g. a date range). */
   filters?: ReactNode;
+  /** Card heading. */
+  title?: string;
 }) {
   const [totals, setTotals] = useState<SirahPaymentTotals | null>(null);
   const [error, setError] = useState("");
@@ -82,7 +85,7 @@ export function SirahPaymentTotalsPanel({
     <section className={styles.panel} aria-labelledby="sirah-payment-totals-title">
       <div className={styles.head}>
         <div>
-          <h3 id="sirah-payment-totals-title">Payments received</h3>
+          <h3 id="sirah-payment-totals-title">{title}</h3>
           <p className={styles.caption}>
             {countedView && caption ? (
               caption(totals ? period(totals.from, totals.to) : "…")
@@ -211,9 +214,9 @@ export function SirahPaymentTotalsPanel({
 }
 
 /**
- * Payments received for the Overview page: every counted record, narrowed
- * only by the date the payment was recorded (From / To, UTC). Same endpoint,
- * same totals and the same per-payment CSV as before.
+ * All-time payments received, on the Payments and reviews page: every counted
+ * record, narrowed only by the date the payment was recorded (From / To, UTC).
+ * Same endpoint, same totals and the same per-payment CSV as before.
  */
 export function SirahPaymentsReceived() {
   const [from, setFrom] = useState("");
@@ -224,6 +227,7 @@ export function SirahPaymentsReceived() {
       query={query}
       reloadKey={0}
       countedView
+      title="All-time payments received"
       caption={(shown) => (
         <>
           Verified payments received, {shown} (UTC), totalled by currency and

@@ -72,6 +72,20 @@ export function addCycles(due: Date, n: number, cycle: BillingCycle) {
   return pktMidnight(y, m + n, cycle.billingDay);
 }
 
+/**
+ * The billing month that contains `now`: from 00:00 Pakistan time on the
+ * billing day up to (not including) the next billing day. Named after the
+ * Pakistan calendar month it starts in, so it rolls on the billing day
+ * (e.g. 7 Dec to 6 Jan is "December").
+ */
+export function billingMonthWindow(now: Date, cycle: BillingCycle) {
+  let start = dueInMonthOf(now, cycle);
+  if (start > now) start = addCycles(start, -1, cycle);
+  const end = addCycles(start, 1, cycle);
+  const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "Asia/Karachi" }).format(start);
+  return { start, end, monthName };
+}
+
 /** Access in grace ends at the end of the grace day of the due date's month. */
 export function graceEndFor(due: Date, cycle: BillingCycle) {
   const { y, m } = pkt(due);

@@ -8,6 +8,7 @@ import {
   DEFAULT_SIRAH_CYCLE as C,
   addCycles,
   afterCyclePayment,
+  billingMonthWindow,
   cycleAccessCeiling,
   cycleCopy,
   cycleFieldsForMove,
@@ -306,4 +307,19 @@ test("the student-facing wording", () => {
   });
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 28].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "28th"]);
   assert.equal(cycleCopy({ billingDay: 1, graceDay: 3 }).due, "Renewal due: 1st of each month");
+});
+
+test("the billing month for the Overview revenue card rolls on the 7th, Pakistan time", () => {
+  const pk = (iso: string) => new Date(`${iso}+05:00`);
+  const dec = billingMonthWindow(pk("2026-12-10T12:00:00"), C);
+  assert.equal(dec.monthName, "December");
+  assert.equal(dec.start.toISOString(), pk("2026-12-07T00:00:00").toISOString());
+  assert.equal(dec.end.toISOString(), pk("2027-01-07T00:00:00").toISOString());
+  // 6 January is still the December billing month; 7 January starts January.
+  assert.equal(billingMonthWindow(pk("2027-01-06T23:59:59"), C).monthName, "December");
+  assert.equal(billingMonthWindow(pk("2027-01-07T00:00:00"), C).monthName, "January");
+  // Before the 7th in early December: still November's window.
+  const nov = billingMonthWindow(pk("2026-12-06T23:00:00"), C);
+  assert.equal(nov.monthName, "November");
+  assert.equal(nov.end.toISOString(), pk("2026-12-07T00:00:00").toISOString());
 });

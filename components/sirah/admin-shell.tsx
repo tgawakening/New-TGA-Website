@@ -13,6 +13,7 @@ export type SirahShellAccess = {
   canManageEnrolments: boolean;
   canManageAccess: boolean;
   canViewActivity: boolean;
+  canEditCourseSettings: boolean;
 };
 
 type Item = {
@@ -38,6 +39,7 @@ const ICONS = {
   links: icon("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"),
   access: icon("M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM9 12l2 2 4-4"),
   activity: icon("M3 12h4l3-8 4 16 3-8h4"),
+  settings: icon("M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4"),
   dashboard: icon("M3 12 12 4l9 8M5 10v10h14V10"),
   classroom: icon("M4 5h7a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-7a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h7z"),
 };
@@ -81,6 +83,7 @@ export function SirahAdminShell({
       label: "Administration",
       items: [
         { href: "/admin/sirah/access", label: "Access and roles", icon: ICONS.access, show: access.canManageAccess },
+        { href: "/admin/sirah/settings", label: "Course settings", icon: ICONS.settings, show: access.canEditCourseSettings },
         { href: "/admin/sirah/activity", label: "Activity log", icon: ICONS.activity, show: access.canViewActivity },
         { href: "/admin?workspace=overview", label: "Main dashboard", icon: ICONS.dashboard, show: access.role === "SUPER_ADMIN" },
       ],

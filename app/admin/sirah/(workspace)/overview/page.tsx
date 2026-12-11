@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { sirahOverviewCounts } from "@/services/sirah-group.service";
-import { SirahAdminCohort } from "@/components/sirah/admin-cohort";
-import { SirahPaymentsReceived } from "@/components/sirah/admin-payment-totals";
+import { SirahFeeMonthCard } from "@/components/sirah/admin-fee-month";
+import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
+import { sirahFeeMonthTotals } from "@/services/sirah-fee-month.service";
 import styles from "@/components/sirah/admin-overview.module.css";
 
 export const dynamic = "force-dynamic";
@@ -12,9 +13,20 @@ const number = (value: number) => value.toLocaleString("en-GB");
 export default async function SirahOverviewPage() {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
-  const counts = await sirahOverviewCounts();
+  // One billing month (the cohort billing day to the next, Pakistan time)
+  // for "Paid <month>", "<month> pending" and the revenue card, so all three
+  // name the same month and turn over together on the billing day.
+  const now = new Date();
+  const billing = await currentSirahBillingMonth(now);
   // Match the server-side totals gate.
   const canViewTotals = access.role === "SUPER_ADMIN";
+  const [counts, feeMonth] = await Promise.all([
+    sirahOverviewCounts(billing.start),
+    canViewTotals ? sirahFeeMonthTotals(now) : null,
+  ]);
+  const pktDay = (at: Date) =>
+    at.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Asia/Karachi" });
+  const billingRange = `${pktDay(billing.start)} to ${pktDay(new Date(billing.end.getTime() - 1))}`;
   const canViewStudents = access.role !== "COMMUNITY_LEAD";
   const groupTotal = counts.groupAdded + counts.groupNotAdded;
   const addedShare = groupTotal ? Math.round((counts.groupAdded / groupTotal) * 100) : 0;
@@ -24,7 +36,7 @@ export default async function SirahOverviewPage() {
     { label: "Pending", value: counts.pending, hint: "Registered, payment not yet complete", href: null },
     { label: "Needs attention", value: counts.needsReview, hint: "Receipts to review, checks or failures", href: canViewStudents ? "/admin/sirah/payments" : null },
   ];
-  const monthName = new Date().toLocaleString("en-GB", { month: "long", timeZone: "Asia/Karachi" });
+  const monthName = billing.monthName;
   tiles.push(
     { label: `Paid ${monthName}`, value: counts.paidThisMonth, hint: `Active paying students with ${monthName} covered`, href: null },
     { label: `${monthName} pending`, value: counts.pendingThisMonth, hint: `Active paying students who still owe ${monthName}`, href: null },
@@ -104,12 +116,13 @@ export default async function SirahOverviewPage() {
           </div>
         </div>
       </section>
-      {!access.readOnly && (
-        <section className="ga-admin-workspace-card" aria-label="Paid teaching commencement">
-          <SirahAdminCohort />
-        </section>
+      {feeMonth && (
+        <SirahFeeMonthCard
+          monthName={feeMonth.monthName}
+          rangeLabel={billingRange}
+          currencies={feeMonth.currencies}
+        />
       )}
-      {canViewTotals && <SirahPaymentsReceived />}
     </>
   );
 }
