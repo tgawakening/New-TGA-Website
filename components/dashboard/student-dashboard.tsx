@@ -143,6 +143,10 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
   const [email, setEmail] = useState(user.email);
   const [confirmEmail, setConfirmEmail] = useState(user.email);
   const emailsMatch = email.trim().toLowerCase() === confirmEmail.trim().toLowerCase();
+  // Changing the sign-in email needs the current password; nothing else does.
+  const isNewEmail = (value: string) => value.trim().toLowerCase() !== savedEmail.trim().toLowerCase();
+  const emailChanged = isNewEmail(email);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [countryCode, setCountryCode] = useState(user.studentProfile?.countryCode ?? "GB");
   // The saved code and number, re-split so the code is only the country's
   // dial code (e.g. "+9230" + "0123456" -> "+92" + "300123456").
@@ -375,6 +379,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
           countryCode,
           countryName,
           timezone,
+          ...(emailChanged ? { currentPassword } : {}),
         }),
       });
 
@@ -388,6 +393,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
         setSavedEmail(data.email);
         setEmail(data.email);
         setConfirmEmail(data.email);
+        setCurrentPassword("");
         // The account menu around the page shows the email too.
         if (data.email !== savedEmail) router.refresh();
       }
@@ -642,7 +648,10 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
           <input
             type="email"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (!isNewEmail(event.target.value)) setCurrentPassword("");
+            }}
             autoComplete="email"
             aria-describedby="email-hint"
             required
@@ -668,6 +677,20 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
             The two email addresses do not match.
           </p>
         )}
+        {emailChanged ? (
+          <label className={s.field}>
+            Current password
+            <input
+              type="password"
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+              autoComplete="current-password"
+              aria-describedby="current-password-hint"
+              required
+            />
+            <span id="current-password-hint" className={s.fieldHint}>Needed to change your email</span>
+          </label>
+        ) : null}
         <div className={s.formRow}>
           <label className={s.field}>
             Phone Country Code

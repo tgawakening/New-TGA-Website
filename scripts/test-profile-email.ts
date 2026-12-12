@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test, { before, beforeEach, mock } from "node:test";
 import bcrypt from "bcryptjs";
+import { resetRateLimitsForTests } from "../lib/rate-limit";
 import { installFakePrisma, table, tables } from "./fixtures/fake-prisma";
 
 installFakePrisma();
@@ -24,6 +25,7 @@ before(async () => {
 const verifiedAt = new Date("2026-01-01T00:00:00.000Z");
 beforeEach(async () => {
   tables.clear();
+  resetRateLimitsForTests();
   process.env.ADMIN_DASHBOARD_EMAIL = "boss@example.test";
   const user = { id: "u1", email: "amina@example.test", fullName: "Amina Khan", role: "STUDENT", status: "ACTIVE", emailVerifiedAt: verifiedAt, passwordHash: await bcrypt.hash("password", 4) };
   table("user").push(user, { id: "u2", email: "taken@example.test", fullName: "Other", role: "STUDENT", status: "ACTIVE" });
@@ -44,7 +46,7 @@ const me = () => table("user").find((u) => u.id === "u1")!;
 const audit = () => table("moderationAuditLog");
 
 test("a fresh email is normalised, saved and audited; session, orders and verification are untouched", async () => {
-  const result = await patch({ email: "  New.Amina@Example.test " });
+  const result = await patch({ email: "  New.Amina@Example.test ", currentPassword: "password" });
   assert.equal(result.status, 200);
   assert.equal(result.body.email, "new.amina@example.test");
   assert.equal(me().email, "new.amina@example.test");
@@ -58,14 +60,14 @@ test("a fresh email is normalised, saved and audited; session, orders and verifi
   await assert.rejects(auth.loginWithEmailPassword({ email: "amina@example.test", password: "password" }));
 });
 
-test("an unchanged email (any case) saves the other fields with no audit row", async () => {
+test("an unchanged email (any case) saves the other fields with no password and no audit row", async () => {
   assert.equal((await patch({ email: "AMINA@example.test" })).status, 200);
   assert.equal(me().fullName, "Amina K");
   assert.equal(audit().length, 0);
 });
 
 test("an email in use is a 409 and changes nothing", async () => {
-  const result = await patch({ email: "Taken@example.test" });
+  const result = await patch({ email: "Taken@example.test", currentPassword: "password" });
   assert.equal(result.status, 409);
   assert.equal(result.body.error, "That email is already in use by another account.");
   assert.equal(me().email, "amina@example.test");
@@ -74,7 +76,7 @@ test("an email in use is a 409 and changes nothing", async () => {
 });
 
 test("a student cannot take a teacher's or the Super Admin's email", async () => {
-  for (const email of ["teacher@example.test", "boss@example.test"]) assert.equal((await patch({ email })).status, 409);
+  for (const email of ["teacher@example.test", "boss@example.test"]) assert.equal((await patch({ email, currentPassword: "password" })).status, 409);
   assert.equal(me().email, "amina@example.test");
 });
 
@@ -83,6 +85,48 @@ test("a teacher cannot move off the email that gives them access, but can edit o
   assert.equal((await patch({ email: "fresh@example.test" })).status, 403);
   assert.equal((await patch({ email: "teacher@example.test" })).status, 200);
   assert.equal(me().email, "teacher@example.test");
+});
+
+const unchanged = () => {
+  assert.equal(me().email, "amina@example.test");
+  assert.equal(me().fullName, "Amina Khan");
+  assert.equal(audit().length, 0);
+};
+
+test("a wrong password is a 401 and changes nothing, even for an email in use", async () => {
+  for (const email of ["fresh@example.test", "taken@example.test"]) {
+    const result = await patch({ email, currentPassword: "wrong" });
+    assert.equal(result.status, 401);
+    assert.equal(result.body.error, "Current password is incorrect.");
+  }
+  unchanged();
+});
+
+test("a missing or empty password is a 400 and changes nothing", async () => {
+  for (const over of [{}, { currentPassword: "" }]) {
+    const result = await patch({ email: "fresh@example.test", ...over });
+    assert.equal(result.status, 400);
+    assert.equal(result.body.error, "Enter your current password to change your email.");
+  }
+  unchanged();
+});
+
+test("an account with no password is told to set one first", async () => {
+  for (const passwordHash of ["", null]) {
+    me().passwordHash = passwordHash;
+    const result = await patch({ email: "fresh@example.test", currentPassword: "anything" });
+    assert.equal(result.status, 400);
+    assert.match(result.body.error, /Forgot password/);
+  }
+  unchanged();
+});
+
+test("the sixth attempt in 15 minutes is a 429, even with the right password; other edits still save", async () => {
+  for (let i = 0; i < 5; i++) assert.equal((await patch({ email: "fresh@example.test", currentPassword: "wrong" })).status, 401);
+  assert.equal((await patch({ email: "fresh@example.test", currentPassword: "password" })).status, 429);
+  unchanged();
+  assert.equal((await patch({ currentPassword: "ignored" })).status, 200);
+  assert.equal(me().fullName, "Amina K");
 });
 
 test("an invalid email is a 400 with a field message", async () => {
