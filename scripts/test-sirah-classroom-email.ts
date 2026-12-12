@@ -10,9 +10,10 @@ installFakePrisma();
 
 let mail: typeof import("../services/sirah-classroom-email.service");
 let SLUG: string;
+let BATCH: string;
 before(async () => {
   mail = await import("../services/sirah-classroom-email.service");
-  SLUG = (await import("../lib/sirah/catalog")).SIRAH_SLUG;
+  ({ SIRAH_SLUG: SLUG, SIRAH_BATCH: BATCH } = await import("../lib/sirah/catalog"));
 });
 
 const HOUR = 3_600_000;
@@ -27,6 +28,8 @@ const paidOrder = (id: string, userId: string, extra: Record<string, unknown> = 
   id,
   userId,
   courseId: "c1",
+  batchCode: BATCH,
+  archivedAt: null,
   registrationId: `r-${id}`,
   plan: "ANNUAL",
   method: "STRIPE",
@@ -62,7 +65,7 @@ beforeEach(() => {
 
   table("course").push(course());
   table("user").push(
-    // Legacy ACTIVE enrolment, profile zone Karachi.
+    // ACTIVE enrolment and a paid current-batch order, profile zone Karachi.
     user("u1", {
       studentProfile: { timezone: "Asia/Karachi" },
       enrollments: [{ status: "ACTIVE", registrationId: "legacy-1", course: course() }],
@@ -76,6 +79,7 @@ beforeEach(() => {
   );
   table("enrollment").push({ id: "e1", userId: "u1", courseId: "c1", status: "ACTIVE", registrationId: "legacy-1" });
   table("sirahOrder").push(
+    paidOrder("o1", "u1", { registrationId: "legacy-1" }),
     paidOrder("o2", "u2"),
     paidOrder("o3", "u3", { paymentState: "UNPAID", enrolmentState: "PENDING", paidCount: 0 }),
     paidOrder("o4", "u4"),
@@ -96,6 +100,34 @@ const rows = () => table("sirahClassroomEmail");
 test("recipients: exactly the students the classroom gate admits", async () => {
   const students = await mail.listEnrolledStudents(now);
   assert.deepEqual(students.map((s) => s.id).sort(), ["u1", "u2"]);
+});
+
+test("recipients: previous-batch students are left out on every path", async () => {
+  const activeEnrolment = (userId: string) => ({ status: "ACTIVE", registrationId: `old-${userId}`, course: course() });
+  table("user").push(
+    user("enrolment-only", { enrollments: [activeEnrolment("enrolment-only")] }),
+    user("old-order", { enrollments: [activeEnrolment("old-order")] }),
+    user("archived", { enrollments: [activeEnrolment("archived")] }),
+    user("returning"),
+  );
+  for (const id of ["enrolment-only", "old-order", "archived"])
+    table("enrollment").push({ id: `e-${id}`, userId: id, courseId: "c1", status: "ACTIVE", registrationId: `old-${id}` });
+  table("sirahOrder").push(
+    paidOrder("o-old", "old-order", { batchCode: "previous-batch" }),
+    paidOrder("o-archived", "archived", { archivedAt: now }),
+    // In both batches: judged on the current order, whichever is newer.
+    paidOrder("o-back", "returning"),
+    paidOrder("o-back-old", "returning", { batchCode: "previous-batch", paymentState: "UNPAID", enrolmentState: "CANCELLED", paidCount: 0, createdAt: new Date("2026-10-01T00:00:00Z") }),
+  );
+
+  assert.deepEqual((await mail.listEnrolledStudents(now)).map((s) => s.id).sort(), ["returning", "u1", "u2"]);
+  for (const id of ["enrolment-only", "old-order", "archived"]) assert.equal(await mail.enrolledStudent(id, now), null, id);
+  assert.equal((await mail.enrolledStudent("returning", now))?.id, "returning");
+
+  // A row queued before the fix is cancelled, not sent.
+  table("sirahClassroomEmail").push({ id: "q1", key: "welcome:enrolment-only", kind: "WELCOME", userId: "enrolment-only", toEmail: "enrolment-only@example.test", lessonId: null, announcementId: null, state: "PENDING", attempts: 0, lockedUntil: null, createdAt: now });
+  assert.equal((await mail.dispatchClassroomEmails({ now })).cancelled, 1);
+  assert.equal(sent.length, 0);
 });
 
 test("reminders: only sessions in the next 24 hours, queued and sent exactly once", async () => {
