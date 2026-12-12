@@ -8,6 +8,7 @@ const countryCodeSchema = z
 
 export const profileUpdateSchema = z.object({
   fullName: z.string().trim().min(2, "Full name is required."),
+  email: z.string().trim().toLowerCase().email("Enter a valid email address."),
   phoneCountryCode: z.string().trim().regex(/^\+\d{1,4}$/, "Use country code like +44 or +92."),
   phoneNumber: z.string().trim().regex(/^[0-9]{7,15}$/, "Use digits only with length 7-15."),
   countryCode: countryCodeSchema,

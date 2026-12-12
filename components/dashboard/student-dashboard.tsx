@@ -137,6 +137,12 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [fullName, setFullName] = useState(user.fullName);
+  // The saved email (shown on the cards) and the two form fields. Both fields
+  // start as the saved email, so other edits never need it retyped.
+  const [savedEmail, setSavedEmail] = useState(user.email);
+  const [email, setEmail] = useState(user.email);
+  const [confirmEmail, setConfirmEmail] = useState(user.email);
+  const emailsMatch = email.trim().toLowerCase() === confirmEmail.trim().toLowerCase();
   const [countryCode, setCountryCode] = useState(user.studentProfile?.countryCode ?? "GB");
   // The saved code and number, re-split so the code is only the country's
   // dial code (e.g. "+9230" + "0123456" -> "+92" + "300123456").
@@ -351,9 +357,11 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
 
   async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaving(true);
     setProfileMessage(null);
     setProfileError(null);
+    // The message is already shown beside the Confirm email field.
+    if (!emailsMatch) return;
+    setSaving(true);
 
     try {
       const response = await fetch("/api/profile", {
@@ -361,6 +369,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName,
+          email,
           phoneCountryCode,
           phoneNumber,
           countryCode,
@@ -371,9 +380,17 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
 
       const data = await response.json();
       if (!response.ok) {
-        throw new Error(data.error || "Profile update failed.");
+        const fieldErrors = Object.values((data.details?.fieldErrors ?? {}) as Record<string, string[]>).flat();
+        throw new Error(fieldErrors[0] || data.error || "Profile update failed.");
       }
 
+      if (typeof data.email === "string") {
+        setSavedEmail(data.email);
+        setEmail(data.email);
+        setConfirmEmail(data.email);
+        // The account menu around the page shows the email too.
+        if (data.email !== savedEmail) router.refresh();
+      }
       setProfileMessage(data.message || "Profile updated.");
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : "Profile update failed.");
@@ -443,7 +460,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
     <article className={s.card}>
       <h2 className={s.cardTitle}>Overview</h2>
       <dl className={s.facts}>
-        <Fact label="Email">{user.email}</Fact>
+        <Fact label="Email">{savedEmail}</Fact>
         <Fact label="Country">{countryName}</Fact>
         <Fact label="Enrolment">{sirahOrderStatus(latestSirahOrder).label}</Fact>
         <Fact label="Plan">{sirahPlanLabel(latestSirahOrder)}</Fact>
@@ -486,7 +503,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
     <article className={s.card}>
       <h2 className={s.cardTitle}>Overview</h2>
       <dl className={s.facts}>
-        <Fact label="Email">{user.email}</Fact>
+        <Fact label="Email">{savedEmail}</Fact>
         <Fact label="Country">{countryName}</Fact>
         <Fact label="Enrollment">{seerahEnrollment?.status ?? "NOT_REGISTERED"}</Fact>
         <Fact label="LMS Access">{hasActiveLmsAccess ? "Granted" : "Locked pending payment approval"}</Fact>
@@ -620,6 +637,37 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
           Full Name
           <input value={fullName} onChange={(event) => setFullName(event.target.value)} required />
         </label>
+        <label className={s.field}>
+          Email
+          <input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            autoComplete="email"
+            aria-describedby="email-hint"
+            required
+          />
+        </label>
+        <p id="email-hint" className={s.fieldHint}>
+          Use an email you can actually access. This is your sign-in email and where we send receipts and course updates, and it updates your record across the platform, including the admin panel. If you mistype it you may lose access to your account or stop receiving our emails.
+        </p>
+        <label className={s.field}>
+          Confirm email
+          <input
+            type="email"
+            value={confirmEmail}
+            onChange={(event) => setConfirmEmail(event.target.value)}
+            autoComplete="off"
+            aria-invalid={!emailsMatch}
+            aria-describedby={emailsMatch ? undefined : "confirm-email-error"}
+            required
+          />
+        </label>
+        {emailsMatch ? null : (
+          <p id="confirm-email-error" className={s.error} role="alert">
+            The two email addresses do not match.
+          </p>
+        )}
         <div className={s.formRow}>
           <label className={s.field}>
             Phone Country Code
@@ -662,7 +710,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
           <input value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="Asia/Karachi" />
         </label>
         {profileMessage ? <p className={s.success}>{profileMessage}</p> : null}
-        {profileError ? <p className={s.error}>{profileError}</p> : null}
+        {profileError ? <p className={s.error} role="alert">{profileError}</p> : null}
         <div className={s.actions}>
           <button type="submit" className={s.btn} disabled={saving}>
             {saving ? "Saving..." : "Save Profile"}
