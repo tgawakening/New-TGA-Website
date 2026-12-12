@@ -110,7 +110,7 @@ export function SessionView({
             <LivePanel summary={s} icsHref={data.icsHref} track={track} />
           ) : s.recording ? (
             <section id="recording" aria-label="Class recording" className="scroll-mt-24">
-              <RecordingPlayer recording={s.recording} title={s.title} track={track} />
+              <RecordingPlayer key={s.recording.key} recording={s.recording} title={s.title} track={track} />
             </section>
           ) : (
             <Card className="flex-row items-center gap-4">
@@ -195,7 +195,7 @@ export function RecordingView({ data, track = true, notes = null }: { data: Reco
 
       <div className="flex min-w-0 max-w-4xl flex-col gap-8">
         <section id="recording" aria-label="Recording" className="scroll-mt-24">
-          <RecordingPlayer recording={data.recording} title={data.title} track={track} />
+          <RecordingPlayer key={data.recording.key} recording={data.recording} title={data.title} track={track} />
         </section>
 
         <section aria-labelledby="recording-content-title" className="flex flex-col gap-3">
