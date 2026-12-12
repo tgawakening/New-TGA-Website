@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth/session";
 import { recordOwnEmailChange } from "@/lib/audit/admin-log";
 import { hostsForIdentity, lmsSessionsAvailable } from "@/lib/lms/schedule";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { isProtectedSuperAdminEmail } from "@/lib/sirah/team-guard";
 import { profileUpdateSchema } from "@/lib/validations/profile";
 
@@ -15,6 +17,21 @@ class EmailInUseError extends Error {}
 async function emailCarriesAccess(email: string) {
   if (isProtectedSuperAdminEmail(email)) return true;
   return (await lmsSessionsAvailable()) && (await hostsForIdentity({ email })).length > 0;
+}
+
+/** The email is the sign-in identity, so changing it needs the account's
+ * current password. Returns the refusal, or null when the password is right. */
+async function passwordRefusal(user: { id: string; passwordHash: string | null }, currentPassword: string | undefined) {
+  const refuse = (error: string, status: number, headers?: HeadersInit) => NextResponse.json({ error }, { status, headers });
+  if (!user.passwordHash)
+    return refuse("Your account has no password yet. Set one first using Forgot password on the sign-in page, then change your email.", 400);
+  if (!currentPassword) return refuse("Enter your current password to change your email.", 400);
+  // Counted before comparing, per account: guessing needs that account's session.
+  const limited = checkRateLimit([{ key: `profile-email-password:user:${user.id}:15m`, limit: 5, windowMs: 15 * 60_000 }]);
+  if (!limited.ok)
+    return refuse("Too many attempts. Please wait a few minutes and try again.", 429, { "Retry-After": String(limited.retryAfterSeconds) });
+  if (!(await bcrypt.compare(currentPassword, user.passwordHash))) return refuse("Current password is incorrect.", 401);
+  return null;
 }
 
 export async function PATCH(request: Request) {
@@ -48,6 +65,10 @@ export async function PATCH(request: Request) {
           { status: 403 },
         );
       }
+      // Before any check on the new address, so "already in use" is only ever
+      // told to the account's owner.
+      const refusal = await passwordRefusal(user, parsed.data.currentPassword);
+      if (refusal) return refusal;
       if (await emailCarriesAccess(newEmail)) {
         return NextResponse.json({ error: EMAIL_IN_USE }, { status: 409 });
       }
