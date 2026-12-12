@@ -7,6 +7,7 @@ import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/components/app/countdown";
+import { BunnyPlayer } from "./bunny-player";
 import { PlayBadge, RecordingThumb, ThumbPlaceholder } from "./recording-thumb";
 
 /* Client pieces of Live Classes. Join links go to the existing join route,
@@ -79,7 +80,7 @@ export function RecordingPlayer({ recording, title, track = true }: { recording:
         </video>
       ) : recording.kind === "bunny" ? (
         embed?.src ? (
-          <iframe src={embed.src} title={title} allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture" allowFullScreen className="aspect-video w-full rounded-lg border-0 bg-black shadow-card" />
+          <BunnyPlayer key={embed.src} src={embed.src} title={title} />
         ) : (
           <button
             type="button"
