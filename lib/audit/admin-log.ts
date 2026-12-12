@@ -71,6 +71,27 @@ export async function recordAdminAction(actor: StaffActor, entry: AdminActionEnt
   }
 }
 
+/** A user changed their own sign-in email: old -> new, in the same log and the
+ * same transaction as the change. Recorded under the user's own role. */
+export async function recordOwnEmailChange(
+  tx: Prisma.TransactionClient,
+  user: { id: string; role: string; email: string },
+  newEmail: string,
+) {
+  // createMany: a plain insert, with no read-back of columns that may not exist yet.
+  await tx.moderationAuditLog.createMany({
+    data: [{
+      actorPrincipalId: user.id,
+      actorLabel: clip(`${user.role} ${user.email}`, 191),
+      action: "ACCOUNT_EMAIL_CHANGED",
+      subjectType: "user",
+      subjectId: user.id,
+      detail: JSON.stringify({ from: user.email, to: newEmail }),
+      ...((await auditColumnsReady()) ? { actorEmail: clip(user.email, 320), actorRole: user.role } : {}),
+    }],
+  });
+}
+
 /* ---------- Reading the log (Activity page) ---------- */
 
 export const ACTIVITY_ROLES = ["SUPER_ADMIN", "ADMIN", "MANAGER", "COMMUNITY_LEAD", "LEGACY"] as const;

@@ -48,6 +48,7 @@
     "test:teacher-earnings": "node --experimental-test-module-mocks --import tsx --test scripts/test-teacher-revenue-access.ts",
     "test:dashboard-lms-card": "node --experimental-test-module-mocks --import tsx --test scripts/test-dashboard-lms-card.ts",
     "test:admin-receipt-upload": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-admin-receipt-upload.ts scripts/test-admin-receipt-upload-api.ts",
+    "test:profile-email": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-profile-email.ts",
     "test:password-reset": "node --conditions=react-server --import tsx --test scripts/test-password-reset.ts",
     "test:messaging": "node --conditions=react-server --import tsx --test scripts/test-messaging-policy.ts scripts/test-messaging-upload.ts",
     "test:messaging-integration": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-messaging-integration.ts",
