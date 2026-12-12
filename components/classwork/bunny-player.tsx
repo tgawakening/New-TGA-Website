@@ -2,19 +2,29 @@
 
 import * as React from "react";
 import { RotateCcwIcon, RotateCwIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 /* The Bunny Stream embed with our own 10-second skip controls. Bunny's frame
  * is cross-origin, so seeking goes through its player.js bridge (postMessage).
  * The controls appear only once the bridge is ready; if the script is blocked
- * or fails, the video plays exactly as it would without them. */
+ * or fails, the video plays exactly as it would without them.
+ *
+ * On touch screens, a double tap on the left or right of the video skips too,
+ * and a single tap there plays or pauses. Fullscreen belongs to Bunny's frame,
+ * so there its own 10-second controls do the skipping. */
 
 const PLAYER_JS = "https://assets.mediadelivery.net/playerjs/player-0.1.0.min.js";
 const SKIP_SECONDS = 10;
+const DOUBLE_TAP_MS = 300;
 
 type BridgePlayer = {
   loaded?: boolean;
-  on(event: "ready", callback: () => void): void;
+  on(event: "ready" | "play", callback: () => void): void;
+  play(): void;
+  pause(): void;
+  getPaused(callback: (paused: boolean) => void): void;
+  getDuration(callback: (seconds: number) => void): void;
   getCurrentTime(callback: (seconds: number) => void): void;
   setCurrentTime(seconds: number): void;
   receive(event: MessageEvent): unknown;
@@ -46,6 +56,80 @@ function loadPlayerJs() {
   return script;
 }
 
+const COARSE_POINTER = "(pointer: coarse)";
+const subscribePointer = (notify: () => void) => {
+  const query = window.matchMedia(COARSE_POINTER);
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+};
+const useCoarsePointer = () => React.useSyncExternalStore(subscribePointer, () => window.matchMedia(COARSE_POINTER).matches, () => false);
+
+type Side = "back" | "forward";
+
+/** The pill that confirms a double tap, then fades. Opacity only, so it is fine with reduced motion. */
+function SkipPill({ side, onDone }: { side: Side; onDone: () => void }) {
+  const pill = React.useRef<HTMLSpanElement>(null);
+  const done = React.useEffectEvent(onDone);
+  React.useEffect(() => {
+    const fade = pill.current?.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 500, easing: "ease-out", fill: "forwards" });
+    if (fade) fade.onfinish = () => done();
+    return () => fade?.cancel();
+  }, []);
+  return (
+    <span ref={pill} data-skip-pill={side} className="rounded-full bg-[rgba(20,22,17,0.6)] px-4 py-2 text-base font-semibold text-[#d9ad4a] ring-1 ring-[#d9ad4a]">
+      {side === "back" ? `« ${SKIP_SECONDS}` : `${SKIP_SECONDS} »`}
+    </span>
+  );
+}
+
+/** Tap zones over the left and right thirds of the video. The middle and the
+ * bottom control bar stay uncovered, so Bunny's own controls keep working. */
+function TapZones({ onSkip, onToggle }: { onSkip: (side: Side) => void; onToggle: () => void }) {
+  const waiting = React.useRef<{ side: Side; timer: number } | null>(null);
+  const [pill, setPill] = React.useState<{ side: Side; id: number } | null>(null);
+
+  React.useEffect(
+    () => () => {
+      if (waiting.current) window.clearTimeout(waiting.current.timer);
+      waiting.current = null;
+    },
+    [],
+  );
+
+  const tap = (side: Side) => {
+    const first = waiting.current;
+    if (first) window.clearTimeout(first.timer);
+    waiting.current = null;
+    if (first?.side === side) {
+      onSkip(side);
+      setPill((last) => ({ side, id: (last?.id ?? 0) + 1 }));
+      return;
+    }
+    // Only a single tap once no second tap has followed.
+    const timer = window.setTimeout(() => {
+      waiting.current = null;
+      onToggle();
+    }, DOUBLE_TAP_MS);
+    waiting.current = { side, timer };
+  };
+
+  // Hidden from assistive technology: the buttons below do the same by name.
+  return (["back", "forward"] as const).map((side) => (
+    <div
+      key={side}
+      aria-hidden="true"
+      data-tap-zone={side}
+      onClick={() => tap(side)}
+      className={cn(
+        "absolute top-0 flex h-[min(70%,calc(100%-60px))] w-1/3 touch-manipulation items-center justify-center select-none [-webkit-tap-highlight-color:transparent]",
+        side === "back" ? "left-0" : "right-0",
+      )}
+    >
+      {pill?.side === side && <SkipPill key={pill.id} side={side} onDone={() => setPill(null)} />}
+    </div>
+  ));
+}
+
 /** Give it `key={src}`, so each recording gets its own frame and bridge. */
 export function BunnyPlayer({ src, title }: { src: string; title: string }) {
   const iframe = React.useRef<HTMLIFrameElement>(null);
@@ -53,6 +137,8 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
   const player = React.useRef<BridgePlayer | null>(null);
   const pending = React.useRef(0);
   const [ready, setReady] = React.useState(false);
+  const [started, setStarted] = React.useState(false);
+  const coarse = useCoarsePointer();
 
   React.useEffect(() => {
     let active = true;
@@ -68,6 +154,11 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
           if (!active) return;
           player.current = bridge;
           setReady(true);
+          // The tap zones wait for the first play: until then a tap must reach
+          // the frame itself, as phones may refuse to start a video from outside it.
+          const start = () => active && setStarted(true);
+          bridge?.on("play", start);
+          bridge?.getPaused((paused) => !paused && start());
         });
       })
       .catch(() => undefined);
@@ -77,6 +168,7 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
       if (bridge) bridge.receive = () => false;
       player.current = null;
       setReady(false);
+      setStarted(false);
     };
   }, []);
 
@@ -86,12 +178,20 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
     // Reading the time is a round trip, so skips made meanwhile add up
     // instead of all starting from the same moment.
     pending.current += seconds;
-    current.getCurrentTime((time) => {
-      if (!pending.current) return;
-      const target = Math.max(0, time + pending.current);
-      pending.current = 0;
-      current.setCurrentTime(target);
-    });
+    current.getCurrentTime((time) =>
+      current.getDuration((duration) => {
+        if (!pending.current) return;
+        const end = duration > 0 ? duration : Infinity;
+        const target = Math.min(end, Math.max(0, time + pending.current));
+        pending.current = 0;
+        current.setCurrentTime(target);
+      }),
+    );
+  };
+
+  const togglePlay = () => {
+    const current = player.current;
+    current?.getPaused((paused) => (paused ? current.play() : current.pause()));
   };
 
   return (
@@ -107,17 +207,20 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
         skip(event.key === "ArrowLeft" ? -SKIP_SECONDS : SKIP_SECONDS);
       }}
     >
-      <iframe
-        ref={iframe}
-        src={src}
-        title={title}
-        onLoad={() => {
-          frameLoaded.current = true;
-        }}
-        allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-        allowFullScreen
-        className="aspect-video w-full rounded-lg border-0 bg-black shadow-card"
-      />
+      <div className="relative">
+        <iframe
+          ref={iframe}
+          src={src}
+          title={title}
+          onLoad={() => {
+            frameLoaded.current = true;
+          }}
+          allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
+          allowFullScreen
+          className="block aspect-video w-full rounded-lg border-0 bg-black shadow-card"
+        />
+        {ready && started && coarse && <TapZones onSkip={(side) => skip(side === "back" ? -SKIP_SECONDS : SKIP_SECONDS)} onToggle={togglePlay} />}
+      </div>
       {ready && (
         <div className="flex items-center justify-center gap-3">
           <Button variant="secondary" className="px-4" aria-label="Back 10 seconds" title="Back 10 seconds" onClick={() => skip(-SKIP_SECONDS)}>
