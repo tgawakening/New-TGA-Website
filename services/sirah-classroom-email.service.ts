@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EmailDeliveryError, sendTransactionalEmail } from "@/lib/email";
 import { emailConfigured } from "@/lib/email-config";
-import { SIRAH_SLUG } from "@/lib/sirah/catalog";
+import { SIRAH_BATCH, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { sirahEnrolmentAllows } from "@/lib/sirah/classroom";
 import { announcementEmail, reminderEmail, welcomeEmail, type RenderedEmail } from "@/lib/sirah/classroom-emails";
 import { canAccessSirahWithPlan } from "./sirah-plan-access.service";
@@ -39,7 +39,11 @@ export async function classroomEmailAvailable() {
   }
 }
 
-/* ---------- Who is enrolled (the same rule as the classroom gate) ---------- */
+/* ---------- Who is enrolled (current batch, then the classroom gate's rule) ---------- */
+
+/** The course is reused across batches and Enrollment has no batch, so only a
+ * non-archived order carrying the current batchCode puts a student in it. */
+const currentBatchOrder = { course: { slug: SIRAH_SLUG }, batchCode: SIRAH_BATCH, archivedAt: null };
 
 const studentSelect = {
   id: true,
@@ -62,7 +66,7 @@ type StudentRow = {
 async function latestOrders(userIds: string[]) {
   if (!userIds.length) return new Map<string, Awaited<ReturnType<typeof prisma.sirahOrder.findFirst>>>();
   const orders = await prisma.sirahOrder.findMany({
-    where: { userId: { in: userIds }, course: { slug: SIRAH_SLUG }, archivedAt: null },
+    where: { userId: { in: userIds }, ...currentBatchOrder },
     orderBy: { createdAt: "desc" },
   });
   const latest = new Map<string, (typeof orders)[number]>();
@@ -84,13 +88,10 @@ const toStudent = (user: StudentRow): Student => ({
   timeZone: user.studentProfile?.timezone ?? null,
 });
 
-/** Every student the classroom gate would admit right now. */
+/** Every current-batch student the classroom gate would admit right now. */
 export async function listEnrolledStudents(now = new Date()): Promise<Student[]> {
-  const [withOrders, withEnrolments] = await Promise.all([
-    prisma.sirahOrder.findMany({ where: { course: { slug: SIRAH_SLUG }, archivedAt: null }, select: { userId: true } }),
-    prisma.enrollment.findMany({ where: { course: { slug: SIRAH_SLUG } }, select: { userId: true } }),
-  ]);
-  const ids = [...new Set([...withOrders, ...withEnrolments].map((row) => row.userId))];
+  const withOrders = await prisma.sirahOrder.findMany({ where: currentBatchOrder, select: { userId: true } });
+  const ids = [...new Set(withOrders.map((row) => row.userId))];
   if (!ids.length) return [];
   const users = (await prisma.user.findMany({ where: { id: { in: ids } }, select: studentSelect })) as StudentRow[];
   const orders = await latestOrders(ids);
@@ -98,7 +99,10 @@ export async function listEnrolledStudents(now = new Date()): Promise<Student[]>
   return users.filter((_, index) => allowed[index]).map(toStudent);
 }
 
+/** This student, if they are in the current batch and the gate admits them. */
 export async function enrolledStudent(userId: string, now = new Date()): Promise<Student | null> {
+  const inBatch = await prisma.sirahOrder.findFirst({ where: { userId, ...currentBatchOrder }, select: { id: true } });
+  if (!inBatch) return null;
   const user = (await prisma.user.findUnique({ where: { id: userId }, select: studentSelect })) as StudentRow | null;
   if (!user) return null;
   const orders = await latestOrders([userId]);
