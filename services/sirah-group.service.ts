@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
+import { FULL_SCHOLARSHIP_ORDERS } from "@/lib/sirah/scholarship-application";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 
@@ -54,10 +55,10 @@ export async function setSirahGroupAdded(
 }
 
 /**
- * The two sets behind "Paid <month>" and "<month> pending" (and the Overview
- * fee-month revenue card, so they always agree). Active paying students on a
- * monthly schedule; paymentState is not required, as some paying students
- * carry a stale UNPAID flag. `monthStart` is this billing month's billing day
+ * The two sets behind "<month> pending" (and the Overview fee-month revenue
+ * card, so they always agree). Active paying students on a monthly schedule;
+ * paymentState is not required, as some paying students carry a stale UNPAID
+ * flag. Full-scholarship students owe nothing and are never in either set. `monthStart` is this billing month's billing day
  * (00:00 Pakistan time): a next billing date past it means the month is paid.
  */
 export function sirahBillingMonthSets(monthStart: Date) {
@@ -67,6 +68,7 @@ export function sirahBillingMonthSets(monthStart: Date) {
     enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
     cancelledAt: null,
     paidCount: { gt: 0 },
+    NOT: FULL_SCHOLARSHIP_ORDERS,
   };
   return {
     paid: { ...payingMonthly, nextBillingAt: { not: null, gt: monthStart } },
@@ -88,7 +90,7 @@ export async function sirahOverviewCounts(monthStart?: Date) {
   const month = sirahBillingMonthSets(monthStart);
   const [
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
-    paidThisMonth, pendingThisMonth,
+    paidThisMonth, pendingThisMonth, scholarships,
   ] =
     await Promise.all([
       prisma.sirahOrder.count({ where: scope }),
@@ -96,6 +98,7 @@ export async function sirahOverviewCounts(monthStart?: Date) {
       prisma.sirahOrder.count({
         where: {
           ...scope,
+          NOT: FULL_SCHOLARSHIP_ORDERS,
           enrolmentState: "PENDING",
           paymentState: {
             in: ["UNPAID", "PROCESSING", "AWAITING_REVIEW", "FAILED", "REJECTED"],
@@ -115,9 +118,19 @@ export async function sirahOverviewCounts(monthStart?: Date) {
       }),
       prisma.sirahOrder.count({ where: month.paid }),
       prisma.sirahOrder.count({ where: month.pending }),
+      // Active full-scholarship students: a separate figure, never part of
+      // the paying or pending numbers.
+      prisma.sirahOrder.count({
+        where: {
+          ...scope,
+          ...FULL_SCHOLARSHIP_ORDERS,
+          enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
+          cancelledAt: null,
+        },
+      }),
     ]);
   return {
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
-    paidThisMonth, pendingThisMonth,
+    paidThisMonth, pendingThisMonth, scholarships,
   };
 }

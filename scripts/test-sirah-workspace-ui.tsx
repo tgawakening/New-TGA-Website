@@ -14,7 +14,7 @@ let role: Role = "SUPER_ADMIN";
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: { usePathname: () => "/admin/sirah/overview", redirect: (url: string) => { throw Error(`redirect:${url}`); } } });
 mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN" }) } });
-mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 4, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, paidThisMonth: 1, pendingThisMonth: 1 }) } });
+mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 4, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, paidThisMonth: 1, pendingThisMonth: 1, scholarships: 3 }) } });
 mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { SirahAdminCohort: () => React.createElement("span", null, "Cohort settings") } });
 const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
 mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { currentSirahBillingMonth: async () => window } });
@@ -30,10 +30,16 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     role = current;
     const html = renderToStaticMarkup(await Overview({ searchParams: Promise.resolve({}) }));
     assert.match(html, /Total registered/);
-    // The revenue card (Super Admin only) and both month cards name the same billing month.
+    // The revenue card (Super Admin only) and the pending card name the same billing month.
     assert.equal(html.includes("December revenue"), current === "SUPER_ADMIN");
-    assert.match(html, /Paid December/);
     assert.match(html, /December pending/);
+    assert.match(html, /Scholarships/);
+    assert.match(html, /On full scholarship/);
+    // Exactly four headline cards: no "Paid", "Paid December" or standalone "Pending".
+    assert.doesNotMatch(html, />Paid December</);
+    assert.doesNotMatch(html, />Paid</);
+    assert.doesNotMatch(html, /Verified payment received/);
+    assert.doesNotMatch(html, /Registered, payment not yet complete/);
     if (current === "SUPER_ADMIN") assert.match(html, /7 December to 6 January/);
     // Overview is a current-month snapshot: no all-time breakdown, no cohort editor.
     assert.ok(!html.includes("All-time totals"));

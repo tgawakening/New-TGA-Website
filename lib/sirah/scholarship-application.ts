@@ -4,6 +4,11 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { catalogue, decimalToMinor } from "./catalog";
 
 export const SCHOLARSHIP_ORDER_VERSION = "scholarship-application-v1";
+/** Prisma filter for full-scholarship orders (no fee): the students shown
+ * with the grey "Scholarship" pill. They owe nothing, so they never count as
+ * paying, paid for a month or pending. A partial scholarship has a fee and
+ * is billed like any other paying student. */
+export const FULL_SCHOLARSHIP_ORDERS = { pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0 };
 export const scholarshipCurrencies = [...new Set(catalogue.map((row) => row[2]))].sort();
 export const scholarshipApplicationSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
