@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { countries } from "countries-list";
 import { priceFor } from "@/lib/sirah/catalog";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
+import { SIRAH_PARTNERS } from "@/lib/sirah/partners";
 import { DirectUpload } from "./uploads/direct-upload";
 import styles from "./admin-add-registration.module.css";
 
@@ -33,7 +34,7 @@ export function AdminAddRegistration({ onClose, onCreated, onExisting }: { onClo
     setBusy(true); setError(""); setExisting(null);
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch("/api/admin/sirah/paid-registration", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: form.get("fullName"), email: form.get("email"), phone: form.get("phone"), country, cohort: form.get("cohort"), plan, amount: form.get("amount"), method: form.get("method"), paymentDate: form.get("paymentDate"), note: form.get("note"), scope, ...(form.get("uploadToken") ? { receiptToken: form.get("uploadToken") } : {}) }) });
+      const response = await fetch("/api/admin/sirah/paid-registration", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fullName: form.get("fullName"), email: form.get("email"), phone: form.get("phone"), country, cohort: form.get("cohort"), plan, amount: form.get("amount"), method: form.get("method"), paymentDate: form.get("paymentDate"), note: form.get("note"), scope, ...(form.get("uploadToken") ? { receiptToken: form.get("uploadToken") } : {}), ...(form.get("partnerCode") ? { partnerCode: form.get("partnerCode") } : {}) }) });
       const result = await response.json();
       if (!response.ok) { if (result.existing) setExisting(result.existing); throw new Error(result.error || "Could not add this registration."); }
       onCreated(result);
@@ -57,6 +58,7 @@ export function AdminAddRegistration({ onClose, onCreated, onExisting }: { onClo
           <label>{plan === "MONTHLY" ? "Monthly amount / first payment" : "Course fee / amount received"} ({currency})<input name="amount" type="number" min="0.001" step="any" required /></label>
           <label>Payment method<select name="method" required defaultValue=""><option value="" disabled>Select method</option><option value="BANK_TRANSFER">Bank transfer</option><option value="JAZZCASH">JazzCash</option><option value="EASYPAISA">easypaisa</option><option value="STRIPE">Stripe</option><option value="CASH">Cash</option><option value="OTHER">Other</option></select></label>
           <label>Payment date<input name="paymentDate" type="date" required max={pakistanCalendarDate(new Date())} /></label>
+          <label>Referral partner (optional)<select name="partnerCode" defaultValue=""><option value="">None</option>{SIRAH_PARTNERS.map(partner => <option key={partner.code} value={partner.code}>{partner.name}</option>)}</select></label>
         </div>
         <label>Note (optional)<textarea name="note" maxLength={1000} rows={3} /></label>
         <div><strong>Receipt (optional)</strong><DirectUpload purpose="admin-registration" scope={scope} /></div>

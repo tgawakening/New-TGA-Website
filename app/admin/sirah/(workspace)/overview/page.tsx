@@ -4,13 +4,18 @@ import { sirahOverviewCounts } from "@/services/sirah-group.service";
 import { SirahFeeMonthCard } from "@/components/sirah/admin-fee-month";
 import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
 import { sirahFeeMonthTotals } from "@/services/sirah-fee-month.service";
+import { parsePartnerFilter } from "@/lib/sirah/partners";
 import styles from "@/components/sirah/admin-overview.module.css";
 
 export const dynamic = "force-dynamic";
 
 const number = (value: number) => value.toLocaleString("en-GB");
 
-export default async function SirahOverviewPage() {
+export default async function SirahOverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ partner?: string | string[] }>;
+}) {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
   // One billing month (the cohort billing day to the next, Pakistan time)
@@ -20,9 +25,11 @@ export default async function SirahOverviewPage() {
   const billing = await currentSirahBillingMonth(now);
   // Match the server-side totals gate.
   const canViewTotals = access.role === "SUPER_ADMIN";
+  // Filters the revenue card only; the counts always cover every student.
+  const partnerFilter = parsePartnerFilter((await searchParams).partner);
   const [counts, feeMonth] = await Promise.all([
     sirahOverviewCounts(billing.start),
-    canViewTotals ? sirahFeeMonthTotals(now) : null,
+    canViewTotals ? sirahFeeMonthTotals(now, partnerFilter) : null,
   ]);
   const pktDay = (at: Date) =>
     at.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Asia/Karachi" });
@@ -121,6 +128,7 @@ export default async function SirahOverviewPage() {
           monthName={feeMonth.monthName}
           rangeLabel={billingRange}
           currencies={feeMonth.currencies}
+          partnerFilter={partnerFilter}
         />
       )}
     </>
