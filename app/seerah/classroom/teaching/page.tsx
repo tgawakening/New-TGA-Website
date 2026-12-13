@@ -70,7 +70,12 @@ function Rows({ sessions, clock, startable, resources }: { sessions: SessionView
                   Resources
                 </a>
               ) : null}
-              {canStart ? (
+              {canStart && session.status === "LIVE" ? (
+                // Live: join beside the host. Opening the start link again would move the host seat.
+                <a className={t.btnLive} href={cohostPath(session.id)} target="_blank" rel="noopener noreferrer">
+                  Join as co-host <span aria-hidden="true">→</span>
+                </a>
+              ) : canStart ? (
                 <a className={t.btnLive} href={session.startPath} target="_blank" rel="noopener noreferrer">
                   Start as host <span aria-hidden="true">→</span>
                 </a>

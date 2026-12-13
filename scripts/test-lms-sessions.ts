@@ -293,7 +293,8 @@ describe("session service", () => {
     assert.equal(create.body?.duration, 90);
     assert.match(String(create.body?.password), /^\d{10}$/);
     const settings = create.body?.settings as Record<string, unknown>;
-    assert.equal(settings.auto_recording, "cloud");
+    // Manual recording: the host starts cloud recording when they choose.
+    assert.equal(settings.auto_recording, "none");
     assert.equal(settings.waiting_room, sessions.LMS_WAITING_ROOM);
     assert.equal(settings.join_before_host, sessions.LMS_JOIN_BEFORE_HOST);
     assert.equal(settings.mute_upon_entry, true);
@@ -590,45 +591,64 @@ describe("start route", () => {
     assert.ok(!JSON.stringify(table("lmsSession")).includes("zak="));
   });
 
-  test("once live, staff are sent to Join as co-host, with the confirm link as the only way to the host seat", async () => {
+  test("a non-assigned staff member (manager or teacher) can start a not-live session before the assigned host", async () => {
+    seedHost({ id: "host_2", zoomUserId: "zoomuser_other", email: "teacher@example.test" });
+    const { row } = seedSession(new Date(Date.now() + 5 * MIN));
+    const { cookie: teacher } = seedUser("teacher@example.test");
+    const response = await start(row.id, withCookie(teacher));
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get("location") ?? "", /^https:\/\/us02web\.zoom\.us\/s\/555\?zak=fresh\d$/);
+  });
+
+  test("a LIVE session routes every start request to the co-host join, never the host start link", async () => {
     const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    seedHost({ id: "host_2", zoomUserId: "zoomuser_other", email: "teacher@example.test" });
     const { cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
-    for (const headers of [{ "x-admin-token": FAKE_ENV.ADMIN_API_TOKEN }, withCookie(reviewer)]) {
+    const { cookie: teacher } = seedUser("teacher@example.test");
+    const { cookie: host } = seedUser("host@example.test");
+    // Everyone, the assigned-host account included, so a second device never kicks the first.
+    for (const headers of [{ "x-admin-token": FAKE_ENV.ADMIN_API_TOKEN }, withCookie(reviewer), withCookie(teacher), withCookie(host)]) {
       const response = await start(row.id, headers);
-      assert.equal(response.status, 409);
-      assert.equal(response.headers.get("location"), null);
-      const html = await response.text();
-      assert.match(html, new RegExp(`/api/sirah/lms/sessions/${row.id}/cohost`));
-      assert.match(html, /start\?confirm=1/);
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), `/api/sirah/lms/sessions/${row.id}/cohost`);
     }
+    // The old ?confirm=1 alone no longer opens the host link.
+    const legacy = await start(row.id, withCookie(host), "?confirm=1");
+    assert.equal(legacy.headers.get("location"), `/api/sirah/lms/sessions/${row.id}/cohost`);
     assert.equal(apiCalls().length, 0, "no start_url is fetched");
-    const override = await start(row.id, withCookie(reviewer), "?confirm=1");
-    assert.equal(override.status, 302);
+  });
+
+  test("force re-host on a live class warns first, and only the confirmed link moves the host seat", async () => {
+    const { cookie } = seedUser("host@example.test");
+    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    const warned = await start(row.id, withCookie(cookie), "?rehost=1");
+    assert.equal(warned.status, 409);
+    assert.equal(warned.headers.get("location"), null);
+    const html = await warned.text();
+    assert.match(html, /disconnect/i);
+    assert.match(html, new RegExp(`/api/sirah/lms/sessions/${row.id}/cohost`));
+    assert.match(html, /start\?rehost=1&amp;confirm=1/);
+    assert.equal(apiCalls().length, 0);
+    const confirmed = await start(row.id, withCookie(cookie), "?rehost=1&confirm=1");
+    assert.equal(confirmed.status, 302);
+    assert.match(confirmed.headers.get("location") ?? "", /^https:\/\/us02web\.zoom\.us\/s\/555\?zak=/);
     assert.deepEqual(apiCalls().map((c) => c.method), ["GET"], "settings are not re-applied mid-class");
   });
 
-  test("started on Zoom before the webhook lands: staff still get Join as co-host, not the host link", async () => {
+  test("started on Zoom before the webhook lands: the start request goes to the co-host join", async () => {
     const { row } = seedSession(new Date(Date.now() - 2 * MIN));
     const { cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
+    const { cookie: host } = seedUser("host@example.test");
     zoomMeetingStatus = "started";
-    const response = await start(row.id, withCookie(reviewer));
-    assert.equal(response.status, 409);
-    assert.equal(response.headers.get("location"), null);
-    assert.match(await response.text(), new RegExp(`/api/sirah/lms/sessions/${row.id}/cohost`));
-    const override = await start(row.id, withCookie(reviewer), "?confirm=1");
-    assert.equal(override.status, 302);
-  });
-
-  test("once live, the host must confirm before the host link opens again, and settings are not re-applied mid-class", async () => {
-    const { cookie } = seedUser("host@example.test");
-    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
-    const warned = await start(row.id, withCookie(cookie));
-    assert.equal(warned.status, 409);
-    assert.match(await warned.text(), /start\?confirm=1/);
-    assert.equal(apiCalls().length, 0);
-    const confirmed = await start(row.id, withCookie(cookie), "?confirm=1");
-    assert.equal(confirmed.status, 302);
-    assert.deepEqual(apiCalls().map((c) => c.method), ["GET"]);
+    for (const headers of [withCookie(reviewer), withCookie(host)]) {
+      const response = await start(row.id, headers);
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), `/api/sirah/lms/sessions/${row.id}/cohost`);
+    }
+    assert.equal((await start(row.id, withCookie(host), "?rehost=1")).status, 409);
+    const forced = await start(row.id, withCookie(host), "?rehost=1&confirm=1");
+    assert.equal(forced.status, 302);
+    assert.match(forced.headers.get("location") ?? "", /zak=/);
   });
 
   test("students, community leads, wrong admin tokens and anonymous users are refused without a Zoom call", async () => {
@@ -691,16 +711,17 @@ describe("co-host route", () => {
     assert.equal((await cohost(row.id, withCookie(cookie))).status, 302);
   });
 
-  test("students and anonymous users are refused; the host is pointed to Start; closed classes do not redirect", async () => {
-    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+  test("students and anonymous users are refused; the assigned-host account joins as co-host; closed classes do not redirect", async () => {
+    const { row, joinUrl } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
     const { cookie: student } = seedUser("student@example.test");
     const { cookie: host } = seedUser("host@example.test");
     const { cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
     assert.equal((await cohost(row.id)).status, 401);
     assert.equal((await cohost(row.id, withCookie(student))).status, 403);
+    // The start route sends a live class's host here, so the co-host route must let them in.
     const own = await cohost(row.id, withCookie(host));
-    assert.equal(own.status, 409);
-    assert.equal(own.headers.get("location"), null);
+    assert.equal(own.status, 302);
+    assert.equal(own.headers.get("location"), joinUrl);
     const later = seedSession(new Date(Date.now() + 120 * MIN)).row;
     assert.equal((await cohost(later.id, withCookie(reviewer))).status, 409);
     const cancelled = seedSession(new Date(Date.now() - 10 * MIN), { status: "CANCELLED" }).row;

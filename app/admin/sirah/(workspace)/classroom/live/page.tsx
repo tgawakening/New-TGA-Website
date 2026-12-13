@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { isAssignedHost } from "@/lib/lms/access";
-import { cohostPath } from "@/lib/lms/cohost";
+import { cohostPath, rehostPath } from "@/lib/lms/cohost";
 import { sirahFont } from "@/lib/sirah/font";
 import { SIRAH_BATCH } from "@/lib/sirah/catalog";
 import { SIRAH_DEFAULT_TIMEZONE, utcToZonedLocal } from "@/lib/sirah/classroom";
@@ -56,7 +56,7 @@ const DURATIONS = [30, 45, 60, 75, 90, 105, 120, 150, 180].map((min) => ({
 const MEETING_SETTINGS_TEXT = [
   `waiting room ${LMS_WAITING_ROOM ? "on" : "off"}`,
   `join before host ${LMS_JOIN_BEFORE_HOST ? "allowed" : "off"}`,
-  `${LMS_MEETING_SETTINGS.auto_recording} recording`,
+  LMS_MEETING_SETTINGS.auto_recording === "none" ? "recording started manually by the host" : `${LMS_MEETING_SETTINGS.auto_recording} auto-recording`,
   LMS_MEETING_SETTINGS.mute_upon_entry ? "muted on entry" : "",
   "passcode set",
   "other licensed hosts as alternative hosts",
@@ -251,7 +251,7 @@ function RecordingPanel({ recordings, session }: { recordings: RecordingAdminVie
   if (!recordings?.length)
     return (
       <p className={styles.emptyLine}>
-        No recording yet. When Zoom finishes processing a cloud recording of this class, it is copied here automatically.
+        No recording yet. Recording is started manually by the host in Zoom (cloud recording); when Zoom finishes processing it, it is copied here automatically. If nobody records, this class has no recording.
       </p>
     );
   return (
@@ -431,20 +431,26 @@ function SessionLedger({
                             >
                               Start the class
                             </a>
-                          ) : isHost ? (
-                            <a href={session.startPath} target="_blank" rel="noopener noreferrer" className={styles.secondarySmall}>
-                              Start as host
-                            </a>
                           ) : (
-                            <a
-                              href={cohostPath(session.id)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={styles.secondarySmall}
-                              title="Joins with your own Zoom identity. Signed in to Zoom as an alternative host you become co-host; otherwise the host promotes you."
-                            >
-                              Join as co-host
-                            </a>
+                            <>
+                              <a
+                                href={cohostPath(session.id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={styles.secondarySmall}
+                                title="Joins with your own Zoom identity; the current host stays where they are. Signed in to Zoom as an alternative host you become co-host; otherwise the host promotes you."
+                              >
+                                Join as co-host
+                              </a>
+                              <a
+                                href={rehostPath(session.id)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Recovery only, if the host's device dropped: moves the host seat to this device and disconnects the current host. Asks you to confirm first."
+                              >
+                                Force re-host
+                              </a>
+                            </>
                           )}
                         </div>
                       ) : null}
