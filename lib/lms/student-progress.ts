@@ -10,15 +10,24 @@ import { SIRAH_BATCH, SIRAH_SLUG } from "@/lib/sirah/catalog";
 
 export type ProgressScope = { kind: "admin" | "teacher"; cohorts: string[] };
 
-/** The teacher portal's existing host identity and assigned-session rule. */
-export async function teacherProgressCohorts(identity: { email: string } | null) {
-  const hosts = await hostsForIdentity(identity);
+/** The cohorts of the sessions these active hosts teach. A batch delivered as
+ * standalone recordings has no sessions, so with none at all the hosts get the
+ * configured cohorts instead. That suits the single-cohort setup; concurrent
+ * cohorts would need an explicit host-to-cohort assignment. */
+async function cohortsForHosts(hosts: { id: string }[]) {
   if (!hosts.length) return [];
   const rows = await prisma.lmsSession.findMany({
     where: { zoomHostId: { in: hosts.map((host) => host.id) } },
     select: { cohortId: true }, distinct: ["cohortId"],
   });
-  return rows.map((row) => row.cohortId).sort();
+  if (rows.length) return rows.map((row) => row.cohortId).sort();
+  const configured = await prisma.sirahCohort.findMany({ select: { batchCode: true } });
+  return [...new Set([SIRAH_BATCH, ...configured.map((cohort) => cohort.batchCode)])].sort();
+}
+
+/** The cohorts a teacher (an active host) may see; none for anyone else. */
+export async function teacherProgressCohorts(identity: { email: string } | null) {
+  return cohortsForHosts(await hostsForIdentity(identity));
 }
 
 export async function progressScope(kind: "admin" | "teacher"): Promise<ProgressScope | null> {
@@ -34,8 +43,7 @@ export async function progressScope(kind: "admin" | "teacher"): Promise<Progress
   if (!identity) return null;
   const hosts = await hostsForIdentity(identity);
   if (!hosts.length) return null;
-  const rows = await prisma.lmsSession.findMany({ where: { zoomHostId: { in: hosts.map((host) => host.id) } }, select: { cohortId: true }, distinct: ["cohortId"] });
-  return { kind, cohorts: rows.map((row) => row.cohortId).sort() };
+  return { kind, cohorts: await cohortsForHosts(hosts) };
 }
 
 /** A file's task and student must belong to a cohort assigned to the host. */

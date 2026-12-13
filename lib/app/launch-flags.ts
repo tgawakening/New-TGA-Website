@@ -15,6 +15,8 @@ import { STAFF_VIEWS, type AppView, type NavItem } from "@/lib/app/nav";
  *     get the real thing. Teachers see Coming soon, like students.
  *   - "reviewers": Review stays live for Super Admin and Managers, who still
  *     review students' work; teachers see Coming soon.
+ *   - "super_admin": Earnings stays live for the Super Admin; a teacher who is a
+ *     revenue partner sees Coming soon.
  *   - "team": the sponsor area is already in use by teachers and staff, so
  *     only students and sponsors see Coming soon.
  *
@@ -24,9 +26,9 @@ import { STAFF_VIEWS, type AppView, type NavItem } from "@/lib/app/nav";
  *
  * To open a feature to students, list it in NEXT_PUBLIC_TGA_OPEN_FEATURES,
  * comma-separated (read at build time, so redeploy after changing it):
- *   NEXT_PUBLIC_TGA_OPEN_FEATURES=majlis,members,sponsor,messages,review   (or "all") */
+ *   NEXT_PUBLIC_TGA_OPEN_FEATURES=majlis,members,sponsor,messages,review,earnings   (or "all") */
 
-export type GatedFeature = "majlis" | "members" | "sponsor" | "messages" | "review";
+export type GatedFeature = "majlis" | "members" | "sponsor" | "messages" | "review" | "earnings";
 
 export const GATED_FEATURES: Record<GatedFeature, { title: string; summary: string }> = {
   majlis: {
@@ -44,6 +46,10 @@ export const GATED_FEATURES: Record<GatedFeature, { title: string; summary: stri
   review: {
     title: "Review",
     summary: "One place to check students' handed-in work, mark it against a rubric and return feedback.",
+  },
+  earnings: {
+    title: "Earnings",
+    summary: "Your agreed share of the course, with any advances, month by month.",
   },
   sponsor: {
     title: "Sponsorship",
@@ -73,7 +79,7 @@ export function isReviewerViewer(views: readonly AppView[]) {
   return views.some((view) => view === "super_admin" || view === "manager");
 }
 
-type Audience = "nobody" | "staff" | "reviewers" | "team";
+type Audience = "nobody" | "staff" | "reviewers" | "super_admin" | "team";
 
 /** Who gets each feature before it is opened with NEXT_PUBLIC_TGA_OPEN_FEATURES. */
 export const PRELAUNCH_AUDIENCE: Record<GatedFeature, Audience> = {
@@ -81,6 +87,7 @@ export const PRELAUNCH_AUDIENCE: Record<GatedFeature, Audience> = {
   members: "staff",
   messages: "nobody",
   review: "reviewers",
+  earnings: "super_admin",
   sponsor: "team",
 };
 
@@ -88,6 +95,7 @@ const AUDIENCE_HAS: Record<Audience, (views: readonly AppView[]) => boolean> = {
   nobody: () => false,
   staff: isStaffViewer,
   reviewers: isReviewerViewer,
+  super_admin: (views) => views.includes("super_admin"),
   team: (views) => !isLearnerOnly(views),
 };
 
@@ -97,7 +105,7 @@ export function featureOpen(feature: GatedFeature, views: readonly AppView[]) {
   return AUDIENCE_HAS[PRELAUNCH_AUDIENCE[feature]](views);
 }
 
-const GATE_BY_NAV_ID: Partial<Record<string, GatedFeature>> = { majlis: "majlis", members: "members", sponsor: "sponsor", messages: "messages", review: "review" };
+const GATE_BY_NAV_ID: Partial<Record<string, GatedFeature>> = { majlis: "majlis", members: "members", sponsor: "sponsor", messages: "messages", review: "review", earnings: "earnings" };
 
 /** Marks nav items this viewer cannot use yet as `soon` (no badge, never a
  * primary tab) and moves them to the end, where the shell lists them apart. */

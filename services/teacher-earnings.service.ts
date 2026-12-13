@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
+import { featureOpen } from "@/lib/app/launch-flags";
 import { hostsForIdentity } from "@/lib/lms/schedule";
 import { outstandingAdvances, resolveSharePercent, SIRAH_TEACHER_SHARE_PERCENT, teacherEarnings } from "@/lib/lms/teacher-earnings";
 import type { RevenuePeriod } from "@/lib/sirah/course-revenue-period";
@@ -37,6 +38,12 @@ export async function teacherEarningsAccess(identity: { email: string } | null) 
   return partners.length
     ? { allowed: true as const, viewer: "PARTNER" as const, hosts: partners.map(toHost) }
     : { allowed: false as const, viewer: null, hosts: [] };
+}
+
+/** Launch gate (lib/app/launch-flags): whether an allowed viewer gets the real
+ * page yet. The Super Admin always does; a revenue partner sees Coming soon. */
+export function teacherEarningsOpen(access: Awaited<ReturnType<typeof teacherEarningsAccess>>) {
+  return access.allowed && (access.viewer === "SUPER_ADMIN" || featureOpen("earnings", ["teacher"]));
 }
 
 /**

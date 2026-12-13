@@ -11,7 +11,7 @@ import { externalRecordingsForSessions } from "@/lib/lms/external-recordings";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page";
-import { teacherEarningsAccess } from "@/services/teacher-earnings.service";
+import { teacherEarningsAccess, teacherEarningsOpen } from "@/services/teacher-earnings.service";
 import c from "@/components/indigo/classroom/classroom.module.css";
 import t from "@/components/indigo/classroom/teaching.module.css";
 import { cohostPath } from "@/lib/lms/cohost";
@@ -105,7 +105,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
   const pastIds = past.map(session => session.id);
   const recordingMap = await recordingsAvailable() ? await recordingsForSessions(pastIds) : new Map<string, RecordingAdminView[]>();
   const external = resources ? await externalRecordingsForSessions(pastIds) : [];
-  const canViewEarnings = (await teacherEarningsAccess(identity)).allowed;
+  const canViewEarnings = teacherEarningsOpen(await teacherEarningsAccess(identity));
   // One schedule form per host and cohort the teacher already teaches.
   const cohorts = [...new Map([...upcoming, ...past].map(session => [`${session.host.id}:${session.cohortId}`, session])).values()];
   const recordings = past.flatMap(session => [
