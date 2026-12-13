@@ -1,7 +1,7 @@
 import { requireAdminAccess } from "@/lib/auth/admin";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
-import { isAssignedHost, isZoomUrl, studentJoinWindow } from "@/lib/lms/access";
+import { isAssignedHost, isZoomUrl, namedGuestJoinUrl, staffDisplayName, studentJoinWindow } from "@/lib/lms/access";
 import { maySupportLiveClass } from "@/lib/lms/cohost";
 import { decryptField, sessionFieldContext } from "@/lib/lms/field-crypto";
 import { lmsNotice, lmsRedirect } from "@/lib/lms/http";
@@ -13,13 +13,15 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/sirah/lms/sessions/[id]/cohost
  * Staff (env Super Admin, workspace Managers, teachers) and the session's
- * assigned-host account -> 302 to the meeting's ordinary join link, so they join with
- * their own Zoom identity and never as the Global Awakening host. Signed in to
- * Zoom as an alternative host of the meeting, Zoom makes them co-host as soon
- * as they join while the host is in; otherwise they join as a participant and
- * the host promotes them. Only while the class is joinable (live, or inside
- * its window). The join URL travels only in the Location header. Staff joins
- * are not student attendance, so no SessionJoinIntent is written.
+ * assigned-host account -> 302 to a Zoom web-client guest join link that
+ * carries their TGA name (fullName, else the email before "@"), so they show
+ * up as themselves and never as a second "The Global Awakening". No Zoom
+ * account or email is needed; the host makes them co-host with one click.
+ * Zoom only uses that name when the browser is NOT signed in to a Zoom
+ * account: a browser signed in to the shared account joins as that account,
+ * and nothing here can override it. Only while the class is joinable (live,
+ * or inside its window). The join URL travels only in the Location header.
+ * Staff joins are not student attendance, so no SessionJoinIntent is written.
  *
  * The start route sends everyone here once a class is live, so a second
  * person or device never opens the start_url and kicks the current host.
@@ -32,7 +34,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const session = await prisma.lmsSession.findUnique({
     where: { id },
-    select: { id: true, title: true, startsAt: true, durationMin: true, status: true, joinUrlEncrypted: true, zoomHost: { select: { email: true, active: true } } },
+    select: { id: true, title: true, zoomMeetingId: true, startsAt: true, durationMin: true, status: true, joinUrlEncrypted: true, zoomHost: { select: { email: true, active: true } } },
   });
   if (!session) return lmsNotice(404, "Class not found", "This class link is not valid.");
   if (!isAssignedHost(identity, session.zoomHost) && !(await maySupportLiveClass(request, identity)))
@@ -53,5 +55,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return lmsNotice(503, "Not available", "The class link could not be opened.");
   }
   if (!isZoomUrl(joinUrl)) return lmsNotice(503, "Not available", "The class link could not be opened.");
-  return lmsRedirect(joinUrl);
+  const guestUrl = namedGuestJoinUrl(joinUrl, staffDisplayName(identity), session.zoomMeetingId);
+  if (!guestUrl || !isZoomUrl(guestUrl)) return lmsNotice(503, "Not available", "The class link could not be opened.");
+  return lmsRedirect(guestUrl);
 }

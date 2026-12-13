@@ -81,3 +81,34 @@ export function isZoomUrl(value: string) {
     return false;
   }
 }
+
+/** The name a staff member shows in Zoom: their TGA name, else the part of
+ * their email before "@", else a generic label (admin-token access). */
+export function staffDisplayName(identity: { fullName?: string | null; email: string } | null) {
+  const name = identity?.fullName?.trim() || identity?.email.split("@")[0]?.trim();
+  return name || "TGA staff";
+}
+
+/**
+ * Zoom web-client guest join link carrying a display name, built from the
+ * meeting's ordinary join_url (https://<host>/j/<number>?pwd=<pwd>):
+ * https://app.zoom.us/wc/<number>/join?pwd=<pwd>&un=<base64url(name)>.
+ * Zoom pre-fills the name from `un` only for a browser NOT signed in to a
+ * Zoom account; a signed-in Zoom session always joins as that account.
+ * Returns null when the join_url has no meeting number.
+ */
+export function namedGuestJoinUrl(joinUrl: string, displayName: string, meetingId?: string | null) {
+  let url: URL;
+  try {
+    url = new URL(joinUrl);
+  } catch {
+    return null;
+  }
+  const number = (meetingId ?? url.pathname.match(/\/(?:j|w|wc)\/(\d{9,12})(?:\/|$)/)?.[1] ?? "").replace(/\D/g, "");
+  if (!number) return null;
+  const guest = new URL(`https://app.zoom.us/wc/${number}/join`);
+  const pwd = url.searchParams.get("pwd");
+  if (pwd) guest.searchParams.set("pwd", pwd);
+  guest.searchParams.set("un", Buffer.from(displayName, "utf8").toString("base64url"));
+  return guest.toString();
+}

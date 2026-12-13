@@ -692,16 +692,46 @@ describe("co-host route", () => {
     seedCohorts();
   });
 
-  test("staff join a live class with the ordinary join link (own identity), never the start link, and it is not student attendance", async () => {
-    const { row, joinUrl } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
-    const { cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
-    for (const headers of [withCookie(reviewer), { "x-admin-token": FAKE_ENV.ADMIN_API_TOKEN }]) {
+  const guestUrl = (meeting: string, pwd: string, name: string) =>
+    `https://app.zoom.us/wc/${meeting}/join?pwd=${pwd}&un=${Buffer.from(name, "utf8").toString("base64url")}`;
+
+  test("staff join a live class as a named guest (their TGA name), never the start link, and it is not student attendance", async () => {
+    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    const { user, cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
+    for (const [headers, name] of [
+      [withCookie(reviewer), user.fullName],
+      [{ "x-admin-token": FAKE_ENV.ADMIN_API_TOKEN }, "TGA staff"],
+    ] as const) {
       const response = await cohost(row.id, headers);
       assert.equal(response.status, 302);
-      assert.equal(response.headers.get("location"), joinUrl);
+      assert.equal(response.headers.get("location"), guestUrl("555", row.id, name));
     }
     assert.equal(apiCalls().length, 0, "no start_url is fetched");
     assert.equal(table("sessionJoinIntent").length, 0);
+  });
+
+  test("the co-host redirect carries the joiner's base64 display name and the meeting pwd, and is a valid Zoom URL", async () => {
+    seedHost({ id: "host_2", zoomUserId: "zoomuser_other", email: "aisha.k@example.test" });
+    const { user, cookie } = seedUser("aisha.k@example.test");
+    user.fullName = "Āisha Khan";
+    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    const location = (await cohost(row.id, withCookie(cookie))).headers.get("location") ?? "";
+    assert.ok(access.isZoomUrl(location));
+    const url = new URL(location);
+    assert.equal(url.hostname, "app.zoom.us");
+    assert.equal(url.pathname, "/wc/555/join");
+    assert.equal(url.searchParams.get("pwd"), row.id);
+    assert.equal(Buffer.from(url.searchParams.get("un") ?? "", "base64url").toString("utf8"), "Āisha Khan");
+    // No full name: the part of the email before "@".
+    user.fullName = "";
+    const fallback = new URL((await cohost(row.id, withCookie(cookie))).headers.get("location") ?? "");
+    assert.equal(Buffer.from(fallback.searchParams.get("un") ?? "", "base64url").toString("utf8"), "aisha.k");
+  });
+
+  test("namedGuestJoinUrl reads the meeting number from the join_url when none is given", () => {
+    const url = new URL(access.namedGuestJoinUrl("https://us02web.zoom.us/j/91234567890?pwd=abc.1", "Sam") ?? "");
+    assert.equal(url.toString(), "https://app.zoom.us/wc/91234567890/join?pwd=abc.1&un=U2Ft");
+    assert.equal(access.namedGuestJoinUrl("https://us02web.zoom.us/my/room", "Sam"), null);
   });
 
   test("a teacher (another active host's account) may join as co-host", async () => {
@@ -712,16 +742,16 @@ describe("co-host route", () => {
   });
 
   test("students and anonymous users are refused; the assigned-host account joins as co-host; closed classes do not redirect", async () => {
-    const { row, joinUrl } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    const { row } = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
     const { cookie: student } = seedUser("student@example.test");
-    const { cookie: host } = seedUser("host@example.test");
+    const { user: hostUser, cookie: host } = seedUser("host@example.test");
     const { cookie: reviewer } = seedUser("manager@example.test", "SIRAH_REVIEWER");
     assert.equal((await cohost(row.id)).status, 401);
     assert.equal((await cohost(row.id, withCookie(student))).status, 403);
     // The start route sends a live class's host here, so the co-host route must let them in.
     const own = await cohost(row.id, withCookie(host));
     assert.equal(own.status, 302);
-    assert.equal(own.headers.get("location"), joinUrl);
+    assert.equal(own.headers.get("location"), guestUrl("555", row.id, hostUser.fullName));
     const later = seedSession(new Date(Date.now() + 120 * MIN)).row;
     assert.equal((await cohost(later.id, withCookie(reviewer))).status, 409);
     const cancelled = seedSession(new Date(Date.now() - 10 * MIN), { status: "CANCELLED" }).row;
