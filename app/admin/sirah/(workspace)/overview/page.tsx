@@ -5,6 +5,7 @@ import { SirahFeeMonthCard } from "@/components/sirah/admin-fee-month";
 import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
 import { sirahFeeMonthTotals } from "@/services/sirah-fee-month.service";
 import { parsePartnerFilter } from "@/lib/sirah/partners";
+import { sirahOverviewTiles } from "@/lib/sirah/overview-tiles";
 import styles from "@/components/sirah/admin-overview.module.css";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +20,8 @@ export default async function SirahOverviewPage({
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
   // One billing month (the cohort billing day to the next, Pakistan time)
-  // for "Paid <month>", "<month> pending" and the revenue card, so all three
-  // name the same month and turn over together on the billing day.
+  // for "<month> pending" and the revenue card, so both name the same month
+  // and turn over together on the billing day.
   const now = new Date();
   const billing = await currentSirahBillingMonth(now);
   // Match the server-side totals gate.
@@ -37,17 +38,7 @@ export default async function SirahOverviewPage({
   const canViewStudents = access.role !== "COMMUNITY_LEAD";
   const groupTotal = counts.groupAdded + counts.groupNotAdded;
   const addedShare = groupTotal ? Math.round((counts.groupAdded / groupTotal) * 100) : 0;
-  const tiles = [
-    { label: "Total registered", value: counts.total, hint: "All Sīrah registrations", href: canViewStudents ? "/admin/sirah" : null },
-    { label: "Paid", value: counts.paid, hint: "Verified payment received", href: canViewStudents ? "/admin/sirah?payment=PAID" : null },
-    { label: "Pending", value: counts.pending, hint: "Registered, payment not yet complete", href: null },
-    { label: "Needs attention", value: counts.needsReview, hint: "Receipts to review, checks or failures", href: canViewStudents ? "/admin/sirah/payments" : null },
-  ];
-  const monthName = billing.monthName;
-  tiles.push(
-    { label: `Paid ${monthName}`, value: counts.paidThisMonth, hint: `Active paying students with ${monthName} covered`, href: null },
-    { label: `${monthName} pending`, value: counts.pendingThisMonth, hint: `Active paying students who still owe ${monthName}`, href: null },
-  );
+  const tiles = sirahOverviewTiles(counts, billing.monthName, canViewStudents);
   return (
     <>
       <section className="ga-admin-workspace-card">
