@@ -28,7 +28,7 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
   const { default: Overview } = await import("../app/admin/sirah/(workspace)/overview/page");
   for (const current of ["SUPER_ADMIN", "MANAGER", "COMMUNITY_LEAD"] as const) {
     role = current;
-    const html = renderToStaticMarkup(await Overview());
+    const html = renderToStaticMarkup(await Overview({ searchParams: Promise.resolve({}) }));
     assert.match(html, /Total registered/);
     // The revenue card (Super Admin only) and both month cards name the same billing month.
     assert.equal(html.includes("December revenue"), current === "SUPER_ADMIN");

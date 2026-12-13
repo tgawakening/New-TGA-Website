@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { decimalToMinor, priceFor, SIRAH_BATCH, SIRAH_MONTHS } from "@/lib/sirah/catalog";
 import { normalizeSirahPhone } from "@/lib/sirah/phone";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
+import { partnerByCode } from "@/lib/sirah/partners";
 import { readDirectUpload, verifyDirectUpload } from "@/lib/sirah/direct-upload";
 import { validateSirahReceipt } from "./sirah-receipts.service";
 import { auditSirah, createSirahOrderRecord, ensureSirahCourse, jsonValue, SirahError } from "./sirah-registration.service";
@@ -29,6 +30,8 @@ export const adminPaidRegistrationSchema = z.object({
   note: z.string().trim().max(1000).optional(),
   scope: z.uuid(),
   receiptToken: z.string().max(8192).optional(),
+  // Referral attribution for revenue reporting only; absent = direct TGA.
+  partnerCode: z.string().refine(value => !!partnerByCode(value)).optional(),
 }).strict();
 
 export class ExistingSirahRegistration extends SirahError {
@@ -89,12 +92,13 @@ export async function createAdminPaidRegistration(input: z.infer<typeof adminPai
       plan: input.plan, method: input.method, currency: price.currency, amountMinor,
       totalMinor: input.plan === "MONTHLY" ? amountMinor * SIRAH_MONTHS : amountMinor,
       pricingVersion: ADMIN_PAID_PRICING_VERSION, ledgerFeeMinor: input.plan === "ANNUAL" ? amountMinor : null, ledgerFeeCurrency: input.plan === "ANNUAL" ? price.currency : null,
+      partnerCode: input.partnerCode ?? null,
       ...(terms ? { terms: jsonValue(terms) } : {}),
     });
     if (receipt) await tx.sirahReceipt.create({ data: { orderId: order.id, revision: 1, ...receipt } });
     await tx.sirahLedgerPayment.create({ data: { orderId: order.id, amountMinor, currency: price.currency, method: input.method, receivedAt, note: input.note || null, createdBy: actor } });
     if (input.plan === "MONTHLY" && !standard) await savePaymentPlan(tx, order.id, price.currency, { monthly: input.amount, arrearsPart: "0", billingDay: receivedAt.getUTCDate(), firstDue: input.paymentDate, openingArrears: "0", changeAt: "" });
-    await auditSirah(tx, order.id, actor, "ADMIN_PAID_REGISTRATION_CREATED", { method: input.method, paymentDate: input.paymentDate, amountMinor, currency: price.currency, note: input.note || null, receipt: !!receipt, ledgerPlan: input.plan === "MONTHLY" && !standard });
+    await auditSirah(tx, order.id, actor, "ADMIN_PAID_REGISTRATION_CREATED", { method: input.method, paymentDate: input.paymentDate, amountMinor, currency: price.currency, note: input.note || null, receipt: !!receipt, ledgerPlan: input.plan === "MONTHLY" && !standard, partnerCode: input.partnerCode ?? null });
     await confirmSirahPaymentInTransaction(tx, { orderId: order.id, eventId: `admin-paid:${randomUUID()}`, provider: input.method, amountMinor, currency: price.currency, actor, note: input.note, receivedAt, cycleAnchorAt: receivedAt, suppressNotices: true });
     return { id: order.id, reference: order.reference, newAccount };
   });

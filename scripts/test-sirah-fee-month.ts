@@ -36,7 +36,7 @@ test("the count cards and the revenue card turn over together on the 7th", () =>
 });
 
 const order = (o: Partial<SirahFeeMonthOrder>): SirahFeeMonthOrder => ({
-  orderId: Math.random().toString(36), currency: "PKR", method: "JAZZCASH", feeMinor: 600000, paid: true, refundMinor: 0, ...o,
+  orderId: Math.random().toString(36), currency: "PKR", method: "JAZZCASH", feeMinor: 600000, paid: true, refundMinor: 0, partnerCode: null, ...o,
 });
 
 test("fee-month revenue: collected from paid students, outstanding from pending, refunds netted", () => {

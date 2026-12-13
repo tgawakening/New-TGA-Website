@@ -8,6 +8,7 @@ import {
   sumSirahFeeMonth,
   type SirahFeeMonthOrder,
 } from "@/lib/sirah/payment-totals";
+import { matchesPartnerFilter, partnerLabel } from "@/lib/sirah/partners";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { sirahBillingMonthSets } from "./sirah-group.service";
 import { sirahCsvCell } from "./sirah-admin.service";
@@ -25,6 +26,9 @@ import { sirahCsvCell } from "./sirah-admin.service";
  * - Refunds: the ledger has no fee-month on a refund, so a refund recorded
  *   (REFUND or REFUND_PENDING) during this billing month is netted off that
  *   student's contribution, capped at their fee.
+ * - Partners: order.partnerCode splits what was collected into direct and
+ *   each referral partner (lib/sirah/partners.ts). It never changes who is in
+ *   the paid or pending set.
  */
 async function feeMonthRows(now = new Date()) {
   const window = await currentSirahBillingMonth(now);
@@ -36,6 +40,7 @@ async function feeMonthRows(now = new Date()) {
     method: true,
     amountMinor: true,
     nextBillingAt: true,
+    partnerCode: true,
     countryName: true,
     user: { select: { fullName: true, email: true } },
     events: {
@@ -62,23 +67,27 @@ async function feeMonthRows(now = new Date()) {
       feeMinor: order.amountMinor,
       paid: isPaid,
       refundMinor: isPaid ? order.events.reduce((sum, event) => sum + event.amountMinor, 0) : 0,
+      partnerCode: order.partnerCode,
     } satisfies SirahFeeMonthOrder,
   }));
   return { window, rows };
 }
 
-export async function sirahFeeMonthTotals(now = new Date()) {
+/** `partnerFilter`: a value from parsePartnerFilter ("all" by default). */
+export async function sirahFeeMonthTotals(now = new Date(), partnerFilter = "all") {
   const { window, rows } = await feeMonthRows(now);
   return {
     monthName: window.monthName,
     start: window.start,
     end: window.end,
-    currencies: sumSirahFeeMonth(rows.map((row) => row.line)),
+    currencies: sumSirahFeeMonth(
+      rows.map((row) => row.line).filter((line) => matchesPartnerFilter(line.partnerCode, partnerFilter)),
+    ),
   };
 }
 
 /** One line per student in the month's paid and pending sets, matching the
- * Overview card. Amounts are plain decimals in the student's own currency. */
+ * Overview card with no partner filter. Amounts are plain decimals in the student's own currency. */
 export async function sirahFeeMonthCsv(now = new Date()) {
   const { window, rows } = await feeMonthRows(now);
   const csv = [
@@ -96,6 +105,7 @@ export async function sirahFeeMonthCsv(now = new Date()) {
       "Outstanding",
       "Status",
       "Next billing date (Pakistan)",
+      "Referral partner",
     ].join(","),
     ...rows.map(({ order, line }) => {
       const refund = line.paid ? Math.min(Math.max(0, line.feeMinor), line.refundMinor) : 0;
@@ -114,6 +124,7 @@ export async function sirahFeeMonthCsv(now = new Date()) {
         money(line.paid ? 0 : line.feeMinor),
         line.paid ? "Paid" : "Pending",
         order.nextBillingAt ? cycleDateLabel(order.nextBillingAt) : "",
+        partnerLabel(line.partnerCode),
       ]
         .map(sirahCsvCell)
         .join(",");

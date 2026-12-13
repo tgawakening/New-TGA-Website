@@ -96,6 +96,41 @@
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
+.net {
+  display: grid;
+  gap: 0.1rem;
+  margin-top: 0.5rem;
+}
+/* Three money columns: scroll inside the card on narrow screens. */
+.scroll {
+  overflow-x: auto;
+  margin-bottom: 0.75rem;
+}
+/* Overview revenue card: All / Direct / one referral partner. */
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+.filter a {
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--adm-control, #8a93a3);
+  border-radius: 999px;
+  color: var(--adm-ink, #1a2233);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.filter a[aria-current] {
+  border-color: var(--adm-teal-ink, #0a5f54);
+  color: var(--adm-teal-ink, #0a5f54);
+  box-shadow: inset 0 0 0 1px var(--adm-teal-ink, #0a5f54);
+}
+.filter a:focus-visible {
+  outline: 2px solid var(--adm-teal, #0b7566);
+  outline-offset: 2px;
+}
 .table {
   width: 100%;
   border-collapse: collapse;
