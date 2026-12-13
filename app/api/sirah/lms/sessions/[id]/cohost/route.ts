@@ -12,14 +12,17 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/sirah/lms/sessions/[id]/cohost
- * Staff (env Super Admin, workspace Managers, teachers) who are NOT the
- * session's host -> 302 to the meeting's ordinary join link, so they join with
+ * Staff (env Super Admin, workspace Managers, teachers) and the session's
+ * assigned-host account -> 302 to the meeting's ordinary join link, so they join with
  * their own Zoom identity and never as the Global Awakening host. Signed in to
  * Zoom as an alternative host of the meeting, Zoom makes them co-host as soon
  * as they join while the host is in; otherwise they join as a participant and
  * the host promotes them. Only while the class is joinable (live, or inside
  * its window). The join URL travels only in the Location header. Staff joins
  * are not student attendance, so no SessionJoinIntent is written.
+ *
+ * The start route sends everyone here once a class is live, so a second
+ * person or device never opens the start_url and kicks the current host.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -32,15 +35,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     select: { id: true, title: true, startsAt: true, durationMin: true, status: true, joinUrlEncrypted: true, zoomHost: { select: { email: true, active: true } } },
   });
   if (!session) return lmsNotice(404, "Class not found", "This class link is not valid.");
-  if (isAssignedHost(identity, session.zoomHost))
-    return lmsNotice(409, "You are this class's host", `Use Start as host for "${session.title}".`, { href: startPath(session.id), label: "Start as host" });
-  if (!(await maySupportLiveClass(request, identity)))
+  if (!isAssignedHost(identity, session.zoomHost) && !(await maySupportLiveClass(request, identity)))
     return lmsNotice(403, "Staff only", "Only the course team can join a class as co-host.");
 
   if (session.status === "CANCELLED") return lmsNotice(410, "Class cancelled", `"${session.title}" has been cancelled.`);
   const window = studentJoinWindow(session);
   if (window === "ended") return lmsNotice(409, "Class has ended", `"${session.title}" has ended.`);
-  if (window === "not_open") return lmsNotice(409, "Not live yet", `"${session.title}" is not live yet. Join as co-host once the host has started it.`);
+  if (window === "not_open")
+    return lmsNotice(409, "Not live yet", `"${session.title}" is not live yet. Start it, or join as co-host once someone has started it.`, { href: startPath(session.id), label: "Start the class" });
 
   if (!session.joinUrlEncrypted) return lmsNotice(503, "Not ready", "This class has no Zoom meeting yet.");
   let joinUrl: string;

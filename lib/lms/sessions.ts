@@ -34,7 +34,10 @@ export const LMS_JOIN_BEFORE_HOST = false;
  * per-meeting API settings: they are Zoom user / account settings.
  */
 export const LMS_MEETING_SETTINGS = {
-  auto_recording: "cloud",
+  // Manual: the host starts cloud recording in Zoom when they choose. The
+  // Bunny pipeline ingests any completed cloud recording, however started; a
+  // class nobody records has no recording.
+  auto_recording: "none",
   waiting_room: LMS_WAITING_ROOM,
   join_before_host: LMS_JOIN_BEFORE_HOST,
   mute_upon_entry: true,

@@ -21,3 +21,8 @@ export async function maySupportLiveClass(request: Request, identity: { email: s
 }
 
 export const cohostPath = (id: string) => `/api/sirah/lms/sessions/${encodeURIComponent(id)}/cohost`;
+
+/** The explicit force re-host: without confirm it shows the warning page; with
+ * confirm it opens the host start_url and moves the host seat to this device. */
+export const rehostPath = (id: string, confirm = false) =>
+  `/api/sirah/lms/sessions/${encodeURIComponent(id)}/start?rehost=1${confirm ? "&confirm=1" : ""}`;
