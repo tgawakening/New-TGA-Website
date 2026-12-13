@@ -20,8 +20,12 @@ test("paid and pending split on this month's billing day and cover everyone once
   assert.ok(inPending(pk("2026-12-07T00:00:00")) && !inPaid(pk("2026-12-07T00:00:00")));
   // Overdue since November.
   assert.ok(inPending(pk("2026-11-07T00:00:00")));
-  // Both sets share every other condition.
-  assert.deepEqual({ ...sets.paid, nextBillingAt: null }, { ...sets.pending, nextBillingAt: null });
+  // Both sets share every other condition, except that collected revenue
+  // needs a payment on record; owing does not (an active payer with nothing
+  // paid yet still owes the month).
+  const { paidCount, ...paidRest } = sets.paid;
+  assert.deepEqual(paidCount, { gt: 0 });
+  assert.deepEqual({ ...paidRest, nextBillingAt: null }, { ...sets.pending, nextBillingAt: null });
 });
 
 test("the count cards and the revenue card turn over together on the 7th", () => {

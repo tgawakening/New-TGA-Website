@@ -1,8 +1,9 @@
 /**
- * Sīrah Overview headline cards: full-scholarship (zero-fee) students owe
- * nothing, so they are never in "<month> pending" (or any paid / pending
- * figure) and are counted only in "Scholarships"; the pending card's month
- * label follows the 7th-based billing cycle. In-memory Prisma stand-in, no
+ * Sīrah Overview headline cards: the funnel reconciles (active students =
+ * <month> paid + <month> pending + scholarships); full-scholarship (zero-fee)
+ * students owe nothing, so they are never in a paid / pending figure and are
+ * counted in "Scholarships" and "Active students"; the month labels follow
+ * the 7th-based billing cycle. In-memory Prisma stand-in, no
  * database.
  */
 import assert from "node:assert/strict";
@@ -10,7 +11,7 @@ import test, { before, beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { installFakePrisma, table, tables, defaults, type Row } from "./fixtures/fake-prisma";
 import { DEFAULT_SIRAH_CYCLE as C, billingMonthWindow } from "../lib/sirah/billing-cycle";
-import { sirahOverviewTiles } from "../lib/sirah/overview-tiles";
+import { sirahOverviewReconcileCaption, sirahOverviewTiles } from "../lib/sirah/overview-tiles";
 import { SCHOLARSHIP_ORDER_VERSION } from "../lib/sirah/scholarship-application";
 
 installFakePrisma();
@@ -63,6 +64,7 @@ test("a zero-fee scholarship is not in month-pending and is in Scholarships", as
   assert.equal(counts.pendingThisMonth, 2, "the paying student and the partial scholarship owe December");
   assert.equal(counts.paidThisMonth, 1, "a full scholarship is never 'paid this month' either");
   assert.equal(counts.scholarships, 2);
+  assert.equal(counts.active, 5, "scholarships are active students");
   assert.equal(counts.total, 5, "Total registered still counts every registration");
 });
 
@@ -80,18 +82,79 @@ test("Scholarships counts only active, in-scope full scholarships", async () => 
   assert.equal(counts.pending, 0, "a full scholarship is never 'payment pending'");
 });
 
-test("the four cards are in order and the pending label follows the billing month", () => {
-  const counts = { total: 10, pendingThisMonth: 4, needsReview: 1, scholarships: 3 };
+/** The funnel identities the Overview caption states. */
+function assertReconciles(counts: Awaited<ReturnType<typeof sirahOverviewCounts>>) {
+  assert.equal(counts.paidThisMonth + counts.pendingThisMonth, counts.activePaying);
+  assert.equal(counts.paidThisMonth + counts.pendingThisMonth + counts.scholarships, counts.active);
+  assert.ok(counts.paidThisMonth >= 0 && counts.pendingThisMonth >= 0);
+}
+
+test("active students = month paid + month pending + scholarships, exactly", async () => {
+  student(); // owes December
+  student({ paymentState: "UNPAID" }); // stale flag, still owes December
+  student({ nextBillingAt: JAN_7 }); // paid December
+  student({ enrolmentState: "COMPLETED", nextBillingAt: JAN_7 }); // completed, paid
+  // Annual payer: paid up front, no next billing date. Covered, so paid.
+  student({ plan: "ANNUAL", amountMinor: 7200000, nextBillingAt: null });
+  // Active with no payment on record yet and a due date in December: owes.
+  student({ paidCount: 0, paymentState: "UNPAID" });
+  // A partial scholarship pays a fee: a paying student, paid for December.
+  student({ pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 100000, nextBillingAt: JAN_7 });
+  // Zero-fee full scholarships, in every billing shape.
+  fullScholarship();
+  fullScholarship({ nextBillingAt: JAN_7 });
+  fullScholarship({ paymentState: "UNPAID", paidCount: 0, nextBillingAt: null });
+  // Not active: counted in Total registered only.
+  student({ enrolmentState: "PENDING", paymentState: "UNPAID", paidCount: 0, nextBillingAt: null });
+  student({ enrolmentState: "CANCELLED", cancelledAt: new Date() });
+  student({ cancelledAt: new Date(), nextBillingAt: JAN_7 });
+  fullScholarship({ enrolmentState: "PENDING", paymentState: "UNPAID", paidCount: 0 });
+  // Out of scope altogether.
+  student({ excludedAt: new Date(), excludedBy: "admin:test" });
+  student({ archivedAt: new Date() });
+
+  const counts = await sirahOverviewCounts(dec.start);
+  assert.equal(counts.total, 14);
+  assert.equal(counts.active, 10);
+  assert.equal(counts.scholarships, 3);
+  assert.equal(counts.activePaying, 7);
+  assert.equal(counts.paidThisMonth, 4);
+  assert.equal(counts.pendingThisMonth, 3);
+  assertReconciles(counts);
+});
+
+test("a zero-fee scholarship moves only Scholarships and Active students", async () => {
+  student();
+  student({ nextBillingAt: JAN_7 });
+  const without = await sirahOverviewCounts(dec.start);
+  fullScholarship(); // shaped like an owing student, but owes nothing
+  const withOne = await sirahOverviewCounts(dec.start);
+  assert.equal(withOne.paidThisMonth, without.paidThisMonth);
+  assert.equal(withOne.pendingThisMonth, without.pendingThisMonth);
+  assert.equal(withOne.scholarships, without.scholarships + 1);
+  assert.equal(withOne.active, without.active + 1);
+  assertReconciles(without);
+  assertReconciles(withOne);
+});
+
+test("the funnel cards are in order and the month labels follow the billing month", () => {
+  const counts = { total: 12, active: 10, paidThisMonth: 4, pendingThisMonth: 3, scholarships: 3, needsReview: 1 };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
   const after = billingMonthWindow(pk("2027-01-07T00:00:00"), C);
   const decTiles = sirahOverviewTiles(counts, before.monthName, true);
-  assert.deepEqual(decTiles.map((t) => t.label), ["Total registered", "December pending", "Needs attention", "Scholarships"]);
-  assert.equal(decTiles[1].hint, "Active paying students who still owe December");
-  assert.equal(decTiles[1].value, 4);
-  assert.deepEqual(decTiles[3], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
+  assert.deepEqual(decTiles.map((t) => t.label), [
+    "Total registered", "Active students", "December paid", "December pending", "Scholarships", "Needs attention",
+  ]);
+  assert.deepEqual(decTiles.map((t) => t.value), [12, 10, 4, 3, 3, 1]);
+  assert.equal(decTiles[0].hint, "All registrations");
+  assert.equal(decTiles[1].hint, "Enrolled with course access");
+  assert.equal(decTiles[3].hint, "Active paying students who still owe December");
+  assert.deepEqual(decTiles[4], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
+  assert.equal(sirahOverviewReconcileCaption(before.monthName), "Active students = December paid + December pending + scholarships.");
   const janTiles = sirahOverviewTiles(counts, after.monthName, true);
-  assert.equal(janTiles[1].label, "January pending");
-  assert.equal(janTiles[1].hint, "Active paying students who still owe January");
+  assert.equal(janTiles[2].label, "January paid");
+  assert.equal(janTiles[3].label, "January pending");
+  assert.equal(janTiles[3].hint, "Active paying students who still owe January");
   // Community leads get no student links.
   assert.ok(sirahOverviewTiles(counts, "December", false).every((t) => t.href === null));
 });
