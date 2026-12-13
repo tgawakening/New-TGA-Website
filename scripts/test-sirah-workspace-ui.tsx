@@ -14,7 +14,7 @@ let role: Role = "SUPER_ADMIN";
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: { usePathname: () => "/admin/sirah/overview", redirect: (url: string) => { throw Error(`redirect:${url}`); } } });
 mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN" }) } });
-mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 4, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, paidThisMonth: 1, pendingThisMonth: 1, scholarships: 3 }) } });
+mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 4, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, scholarships: 3 }) } });
 mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { SirahAdminCohort: () => React.createElement("span", null, "Cohort settings") } });
 const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
 mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { currentSirahBillingMonth: async () => window } });
@@ -35,7 +35,10 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     assert.match(html, /December pending/);
     assert.match(html, /Scholarships/);
     assert.match(html, /On full scholarship/);
-    // Exactly four headline cards: no "Paid", "Paid December" or standalone "Pending".
+    // The funnel: Active students = December paid + December pending + scholarships.
+    assert.match(html, /Active students/);
+    assert.match(html, /December paid/);
+    assert.match(html, /Active students = December paid \+ December pending \+ scholarships\./);
     assert.doesNotMatch(html, />Paid December</);
     assert.doesNotMatch(html, />Paid</);
     assert.doesNotMatch(html, /Verified payment received/);
@@ -46,6 +49,33 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     assert.ok(!html.includes("Cohort settings"));
     if (current === "COMMUNITY_LEAD") assert.doesNotMatch(html, /href="\/admin\/sirah(?:\?|")/);
   }
+});
+test("revenue card shows TGA net and the partner split only for a currency with a partner share", async () => {
+  const { SirahFeeMonthCard } = await import("../components/sirah/admin-fee-month");
+  const method = { method: "JAZZCASH", paidStudents: 1, collectedMinor: 0, refundedMinor: 0, pendingStudents: 0, outstandingMinor: 0 };
+  const currency = (code: string, collectedMinor: number, sources: { partnerCode: string | null; grossMinor: number; tgaShareMinor: number; partnerShareMinor: number }[]) => ({
+    currency: code, paidStudents: sources.length, collectedMinor, refundedMinor: 0, pendingStudents: 0, outstandingMinor: 0,
+    methods: [{ ...method, collectedMinor }],
+    sources: sources.map((s) => ({ ...s, paidStudents: 1 })),
+    tgaNetMinor: sources.reduce((sum, s) => sum + s.tgaShareMinor, 0),
+  });
+  const render = (currencies: ReturnType<typeof currency>[]) =>
+    renderToStaticMarkup(<SirahFeeMonthCard monthName="December" rangeLabel="7 December to 6 January" currencies={currencies} partnerFilter="all" />);
+  // PKR is all direct: collected and outstanding only, no repeated net line or split table.
+  const direct = render([currency("PKR", 14525000, [{ partnerCode: null, grossMinor: 14525000, tgaShareMinor: 14525000, partnerShareMinor: 0 }])]);
+  assert.doesNotMatch(direct, /TGA net revenue</);
+  assert.doesNotMatch(direct, /Partner share/);
+  assert.match(direct, /Outstanding:/);
+  // GBP has a Muslim Identity student: the net line and the split both show.
+  const split = render([
+    currency("PKR", 14525000, [{ partnerCode: null, grossMinor: 14525000, tgaShareMinor: 14525000, partnerShareMinor: 0 }]),
+    currency("GBP", 5000, [
+      { partnerCode: null, grossMinor: 2500, tgaShareMinor: 2500, partnerShareMinor: 0 },
+      { partnerCode: "muslim-identity", grossMinor: 2500, tgaShareMinor: 1750, partnerShareMinor: 750 },
+    ]),
+  ]);
+  assert.equal(split.match(/TGA net revenue</g)?.length, 1, "only the currency with a partner share");
+  assert.equal(split.match(/>Partner share</g)?.length, 1);
 });
 test("workspace navigation follows role access", async () => {
   const { SirahAdminShell } = await import("../components/sirah/admin-shell");

@@ -62,6 +62,12 @@ a.tile:focus-visible {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+.reconcile {
+  margin: 0.75rem 0 0;
+  color: var(--ai-fg-667c92, #667c92);
+  font-size: 0.8125rem;
+}
+
 .hint {
   color: var(--ai-fg-667c92, #667c92);
   font-size: 0.8125rem;
@@ -139,6 +145,6 @@ a.tile:focus-visible {
 
 @media (min-width: 1100px) {
   .grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

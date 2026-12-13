@@ -6,6 +6,12 @@ import styles from "./admin-payment-totals.module.css";
 const count = (value: number) => value.toLocaleString("en-GB");
 const students = (value: number) => `${count(value)} ${value === 1 ? "student" : "students"}`;
 
+/** The referral partners' total share of a currency's collected money. The
+ * TGA-net line and the source breakdown show only when this is above zero;
+ * otherwise TGA net equals collected and the line would only repeat it. */
+export const currencyPartnerShareMinor = (currency: SirahFeeMonthCurrency) =>
+  currency.sources.reduce((sum, source) => sum + source.partnerShareMinor, 0);
+
 /**
  * Overview revenue card: fees booked for the current billing month, collected
  * (the "Paid <month>" students) against outstanding (the "<month> pending"
@@ -34,8 +40,9 @@ export function SirahFeeMonthCard({
             Monthly fees for the {monthName} billing month ({rangeLabel},
             Pakistan time), counted by the month the fee is for, not the day the
             money arrived. Collected is the students in Paid {monthName}, less
-            refunds recorded this month; TGA net revenue is what remains after
-            referral partners&apos; shares; outstanding is the students in{" "}
+            refunds recorded this month; where a currency has referral-partner
+            students, TGA net revenue is what remains after the partners&apos;
+            shares; outstanding is the students in{" "}
             {monthName} pending. Received payments by date are on{" "}
             <a href="/admin/sirah/payments">Payments and reviews</a>.
           </p>
@@ -67,6 +74,7 @@ export function SirahFeeMonthCard({
         <div className={styles.grid}>
           {currencies.map((currency) => {
             const refunds = currency.refundedMinor > 0;
+            const partnerSplit = currencyPartnerShareMinor(currency) > 0;
             const money = (minor: number) => formatSirahMoney(minor, currency.currency);
             return (
               <article key={currency.currency} className={styles.card}>
@@ -81,12 +89,14 @@ export function SirahFeeMonthCard({
                     Outstanding: <strong>{money(currency.outstandingMinor)}</strong> from{" "}
                     {students(currency.pendingStudents)}
                   </span>
-                  <span className={styles.net}>
-                    <span className={styles.sub}>TGA net revenue</span>
-                    <span className={styles.big}>{money(currency.tgaNetMinor)}</span>
-                  </span>
+                  {partnerSplit && (
+                    <span className={styles.net}>
+                      <span className={styles.sub}>TGA net revenue</span>
+                      <span className={styles.big}>{money(currency.tgaNetMinor)}</span>
+                    </span>
+                  )}
                 </div>
-                <div className={styles.scroll}>
+                {partnerSplit && <div className={styles.scroll}>
                   <table className={styles.table}>
                     <caption className={styles.srOnly}>
                       {currency.currency} {monthName} collected revenue by referral source
@@ -120,7 +130,7 @@ export function SirahFeeMonthCard({
                       })}
                     </tbody>
                   </table>
-                </div>
+                </div>}
                 <table className={styles.table}>
                   <caption className={styles.srOnly}>
                     {currency.currency} {monthName} fees by method

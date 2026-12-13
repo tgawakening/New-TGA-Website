@@ -5,7 +5,7 @@ import { SirahFeeMonthCard } from "@/components/sirah/admin-fee-month";
 import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
 import { sirahFeeMonthTotals } from "@/services/sirah-fee-month.service";
 import { parsePartnerFilter } from "@/lib/sirah/partners";
-import { sirahOverviewTiles } from "@/lib/sirah/overview-tiles";
+import { sirahOverviewReconcileCaption, sirahOverviewTiles } from "@/lib/sirah/overview-tiles";
 import styles from "@/components/sirah/admin-overview.module.css";
 
 export const dynamic = "force-dynamic";
@@ -90,6 +90,7 @@ export default async function SirahOverviewPage({
             );
           })}
         </div>
+        <p className={styles.reconcile}>{sirahOverviewReconcileCaption(billing.monthName)}</p>
         <div className={styles.groupCard}>
           <div className={styles.groupHead}>
             <h3>Course group (paid, active students)</h3>
