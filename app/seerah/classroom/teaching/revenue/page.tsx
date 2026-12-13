@@ -5,7 +5,8 @@ import { getSessionIdentity } from "@/lib/auth/session";
 import { SIRAH_TITLE, formatSirahMoney } from "@/lib/sirah/catalog";
 import { karachiMonth, previousMonth, reportPeriod } from "@/lib/sirah/course-revenue-period";
 import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page";
-import { sirahTeacherEarnings, teacherEarningsAccess } from "@/services/teacher-earnings.service";
+import { ComingSoon } from "@/components/app/coming-soon";
+import { sirahTeacherEarnings, teacherEarningsAccess, teacherEarningsOpen } from "@/services/teacher-earnings.service";
 import c from "@/components/indigo/classroom/classroom.module.css";
 import t from "@/components/indigo/classroom/teaching.module.css";
 
@@ -18,7 +19,8 @@ export const metadata: Metadata = {
 /* Teacher earnings: the agreed share of the course's money received after
  * refunds, per currency (never converted) and per month or all time. Visible
  * to the Super Admin and to a host designated as a revenue partner; anyone
- * else gets a 404. Figures come from the admin course report. */
+ * else gets a 404. Until Earnings is opened to teachers (lib/app/launch-flags)
+ * a revenue partner sees Coming soon and no figures are loaded. Figures come from the admin course report. */
 
 const money = (minor: number, currency: string) => {
   try { return formatSirahMoney(minor, currency); } catch { return `${currency} ${minor}`; }
@@ -40,6 +42,13 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
   if (!access.allowed) {
     if (!identity) redirect("/login");
     notFound();
+  }
+  if (!teacherEarningsOpen(access)) {
+    return (
+      <ShellPage activeId="earnings" shell={await loadShell(TEACHER_FIRST)}>
+        <ComingSoon feature="earnings" view="teacher" />
+      </ShellPage>
+    );
   }
   const now = new Date();
   const query = (await searchParams) ?? {};
@@ -157,7 +166,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
             ) : null}
             {access.viewer === "SUPER_ADMIN" ? (
               <p className={t.small}>
-                You are viewing as {access.viewerLabel}. Teachers see this page once you mark them as a revenue partner on <Link href="/admin/sirah/classroom/live#revenue-partners">Live classes</Link>, where you also set each teacher&apos;s share and record advances.{access.hosts.length ? "" : " No teacher is marked as a revenue partner yet, so the course default share is shown with no advances."}
+                You are viewing as {access.viewerLabel}. Earnings is not open to teachers yet: a revenue partner sees Coming soon here. Mark revenue partners on <Link href="/admin/sirah/classroom/live#revenue-partners">Live classes</Link>, where you also set each teacher&apos;s share and record advances.{access.hosts.length ? "" : " No teacher is marked as a revenue partner yet, so the course default share is shown with no advances."}
               </p>
             ) : null}
           </div>

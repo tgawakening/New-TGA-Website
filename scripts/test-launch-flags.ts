@@ -87,3 +87,11 @@ test("a teacher's nav: The Majlis, Messages, Members and Review are Coming soon"
   assert.equal(nav.find((item) => item.id === "majlis")?.primary, false);
   assert.equal(nav.find((item) => item.id === "account")?.href, "/account/profile");
 });
+
+test("Earnings is Coming soon for a revenue-partner teacher and stays live for a Super Admin", () => {
+  const earnings = (views: Parameters<typeof applyLaunchGates>[1]) =>
+    applyLaunchGates(navFor("teacher", views[0], { earnings: true }), views).find((item) => item.id === "earnings");
+  assert.equal(earnings(["teacher"])?.soon, true);
+  assert.equal(earnings(["manager", "teacher"])?.soon, true);
+  assert.equal(earnings(["super_admin", "teacher"])?.soon, undefined);
+});

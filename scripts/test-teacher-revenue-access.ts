@@ -73,11 +73,16 @@ test("managers, community leads, students and non-partner hosts cannot read earn
   assert.equal(reads, 0);
 });
 
-test("the Super Admin and a designated revenue-partner host can read earnings", async () => {
+test("the Super Admin reads earnings; a revenue-partner host sees Coming soon and nothing is read", async () => {
+  const { ComingSoon } = await import("../components/app/coming-soon");
+  const shows = async () => ((await page()) as { props: { children: { type: unknown } } }).props.children.type === ComingSoon;
   role = "SUPER_ADMIN";
-  await page(); assert.equal(reads, 1);
+  assert.equal(await shows(), false); assert.equal(reads, 1);
   role = null; identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
-  await page(); assert.equal(reads, 2);
+  assert.equal(await shows(), true); assert.equal(reads, 1);
+  // A Super Admin who also teaches keeps the real page.
+  role = "SUPER_ADMIN";
+  assert.equal(await shows(), false); assert.equal(reads, 2);
 });
 
 test("earnings use only the current Sīrah programme, after refunds, per currency, with the 70% default", async () => {

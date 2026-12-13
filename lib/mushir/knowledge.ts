@@ -328,8 +328,17 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     id: "teacher-earnings",
     title: "Earnings",
     audiences: ["teacher"],
+    requiresFeature: "earnings",
     keywords: "earnings earn earned pay revenue share advance payout salary money how much",
     body: "If you are a revenue partner, Earnings in the menu shows your share and any advances. If you don't see Earnings, it doesn't apply to your account. For questions about it, email the TGA team.",
+  },
+  {
+    id: "teacher-earnings-soon",
+    title: "Earnings (coming soon)",
+    audiences: ["teacher"],
+    unlessFeature: "earnings",
+    keywords: "earnings earn earned pay revenue share advance payout salary money how much",
+    body: "Earnings isn't open to teachers yet. For questions about your share or an advance, email the TGA team.",
   },
 
   /* ── Staff (Super Admin, Manager, Community Lead) ───────── */

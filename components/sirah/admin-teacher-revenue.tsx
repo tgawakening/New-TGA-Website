@@ -28,7 +28,7 @@ export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, set
       <div className={styles.cardHead}>
         <h3 className={styles.cardTitle}>Revenue partners, shares and advances</h3>
         <p className={styles.cardLede}>
-          A revenue partner sees their own earnings on My earnings. Leave the share empty to use the course default ({SIRAH_TEACHER_SHARE_PERCENT}%). Advances are deducted from the teacher&apos;s share; entries are permanent, so correct a mistake with a further entry.
+          A revenue partner will see their own earnings on My earnings once it opens to teachers; until then they see Coming soon. Leave the share empty to use the course default ({SIRAH_TEACHER_SHARE_PERCENT}%). Advances are deducted from the teacher&apos;s share; entries are permanent, so correct a mistake with a further entry.
         </p>
       </div>
       {!schemaReady ? <p className={styles.help}>Shares and advances become available once the teacher-advances database migration is applied. Until then every partner uses the default {SIRAH_TEACHER_SHARE_PERCENT}%.</p> : null}
