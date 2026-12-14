@@ -19,6 +19,13 @@ mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { Sira
 const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
 mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { currentSirahBillingMonth: async () => window } });
 mock.module(file("../services/sirah-fee-month.service.ts"), { namedExports: { sirahFeeMonthTotals: async () => ({ monthName: window.monthName, currencies: [] }) } });
+const partnerReport = {
+  code: "muslim-identity", name: "Muslim Identity", tgaSharePercent: 70, monthName: window.monthName, start: window.start, end: window.end,
+  students: [], totals: { students: 3, active: 3, paid: 2, pending: 1, scholarships: 0 },
+  revenue: [{ currency: "PKR", paidStudents: 2, collectedMinor: 700000, refundedMinor: 0, pendingStudents: 1, outstandingMinor: 350000, methods: [], tgaNetMinor: 490000,
+    sources: [{ partnerCode: "muslim-identity", paidStudents: 2, grossMinor: 700000, tgaShareMinor: 490000, partnerShareMinor: 210000 }] }],
+};
+mock.module(file("../services/sirah-partners.service.ts"), { namedExports: { sirahPartnerReports: async () => [partnerReport] } });
 mock.module(file("../components/sirah/admin-payment-totals.tsx"), { namedExports: { SirahPaymentsReceived: () => React.createElement("span", null, "All-time totals") } });
 mock.module(file("../components/admin/admin-logout-button.tsx"), { defaultExport: () => null });
 mock.module(file("../components/sirah/admin-app.tsx"), { namedExports: { SirahAppInstallButton: () => null } });
@@ -39,6 +46,12 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     assert.match(html, /Active students/);
     assert.match(html, /December paid/);
     assert.match(html, /Active students = December paid \+ December pending \+ scholarships\./);
+    // Partner students are a separate section, for the Super Admin and Managers.
+    assert.equal(html.includes('id="sirah-partners-title"'), current !== "COMMUNITY_LEAD");
+    if (current !== "COMMUNITY_LEAD") {
+      assert.match(html, /href="\/admin\/sirah\/partners\?partner=muslim-identity">Muslim Identity</);
+      assert.match(html, /PKR\s?7,000\.00 · TGA PKR\s?4,900\.00 · partner PKR\s?2,100\.00/);
+    }
     assert.doesNotMatch(html, />Paid December</);
     assert.doesNotMatch(html, />Paid</);
     assert.doesNotMatch(html, /Verified payment received/);
@@ -89,6 +102,7 @@ test("workspace navigation follows role access", async () => {
     assert.ok(html.includes("Live sessions"));
     assert.ok(html.includes("Resources and notices"));
     assert.equal(html.includes("Course settings"), canManage);
+    assert.equal(html.includes('href="/admin/sirah/partners"'), canManage);
   }
 });
 test("course settings page holds the commencement editor", async () => {

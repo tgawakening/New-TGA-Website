@@ -146,11 +146,11 @@ test("the funnel cards are in order and the month labels follow the billing mont
     "Total registered", "Active students", "December paid", "December pending", "Scholarships", "Needs attention",
   ]);
   assert.deepEqual(decTiles.map((t) => t.value), [12, 10, 4, 3, 3, 1]);
-  assert.equal(decTiles[0].hint, "All registrations");
+  assert.equal(decTiles[0].hint, "All direct registrations");
   assert.equal(decTiles[1].hint, "Enrolled with course access");
   assert.equal(decTiles[3].hint, "Active paying students who still owe December");
   assert.deepEqual(decTiles[4], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
-  assert.equal(sirahOverviewReconcileCaption(before.monthName), "Active students = December paid + December pending + scholarships.");
+  assert.equal(sirahOverviewReconcileCaption(before.monthName), "TGA's own students (referral-partner students are under Partners): Active students = December paid + December pending + scholarships.");
   const janTiles = sirahOverviewTiles(counts, after.monthName, true);
   assert.equal(janTiles[2].label, "January paid");
   assert.equal(janTiles[3].label, "January pending");

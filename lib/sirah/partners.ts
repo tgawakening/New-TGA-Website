@@ -1,7 +1,9 @@
 /**
- * Referral partners for Sīrah registrations. Attribution ONLY: an order's
- * partnerCode says who referred the student, for revenue reporting. It must
- * never affect access, cohort membership, email scoping or student counts.
+ * Referral partners for Sīrah registrations. An order's partnerCode says who
+ * referred the student. It never affects access, cohort membership or email
+ * scoping. Reporting keeps partner students apart from TGA's own ("direct")
+ * students: the Overview counts and the default Students list are direct
+ * only, and each partner's students are on the Partners page.
  *
  * Percentages live here so a partner's split is a one-line change. The current
  * month's report uses the value below, so a change applies from the moment it
@@ -56,3 +58,18 @@ export function parsePartnerFilter(value: unknown): string {
 export function matchesPartnerFilter(partnerCode: string | null, filter: string): boolean {
   return filter === "all" || (filter === "direct" ? !partnerCode : partnerCode === filter);
 }
+
+/** Prisma filter for a partner filter value: everyone, direct students only
+ * (no partnerCode) or one partner's students. */
+export function partnerOrderWhere(filter: string): { partnerCode?: string | null } {
+  if (filter === "all") return {};
+  return { partnerCode: filter === "direct" ? null : filter };
+}
+
+/** Students list "Referral partner" filter: Direct only (the default), each
+ * configured partner, or all. */
+export const STUDENT_PARTNER_FILTERS: readonly { value: string; label: string }[] = [
+  { value: "direct", label: "Direct only (TGA students)" },
+  ...SIRAH_PARTNERS.map(({ code, name }) => ({ value: code, label: name })),
+  { value: "all", label: "All students" },
+];

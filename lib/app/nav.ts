@@ -142,6 +142,7 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         !lead && { id: "review", label: "Review", subtitle: "Students' work across every class", href: "/review", icon: "review", primary: true },
         !lead && { id: "students", label: "Students", subtitle: "Records and enrolments", href: "/admin/sirah", icon: "students" },
         !lead && { id: "payments", label: "Payments", subtitle: "Receipts and reviews", href: "/admin/sirah/payments", icon: "payments" },
+        !lead && { id: "partners", label: "Partners", subtitle: "Referral partners and their students", href: "/admin/sirah/partners", icon: "students" },
         { id: "live", label: "Live Classes", subtitle: "Sessions and recordings", href: "/admin/sirah/classroom/live", icon: "live", primary: true },
         { id: "resources", label: "Resources and notices", short: "Resources", subtitle: "What students can see", href: "/admin/sirah/classroom/content", icon: "resources" },
         !lead && { id: "progress", label: "Student progress", subtitle: "Tasks and submissions", href: "/admin/sirah/progress", icon: "progress" },
