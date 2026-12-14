@@ -4,6 +4,8 @@ import { sirahOverviewCounts } from "@/services/sirah-group.service";
 import { SirahFeeMonthCard } from "@/components/sirah/admin-fee-month";
 import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
 import { sirahFeeMonthTotals } from "@/services/sirah-fee-month.service";
+import { sirahPartnerReports } from "@/services/sirah-partners.service";
+import { SirahPartnersSection } from "@/components/sirah/admin-partners";
 import { parsePartnerFilter } from "@/lib/sirah/partners";
 import { sirahOverviewReconcileCaption, sirahOverviewTiles } from "@/lib/sirah/overview-tiles";
 import styles from "@/components/sirah/admin-overview.module.css";
@@ -26,11 +28,15 @@ export default async function SirahOverviewPage({
   const billing = await currentSirahBillingMonth(now);
   // Match the server-side totals gate.
   const canViewTotals = access.role === "SUPER_ADMIN";
-  // Filters the revenue card only; the counts always cover every student.
+  // The Partners section and page: Super Admin and Managers.
+  const canViewPartners = access.role === "SUPER_ADMIN" || access.role === "MANAGER";
+  // Filters the revenue card only. The counts are TGA's own (direct)
+  // students; referral-partner students are in the Partners section.
   const partnerFilter = parsePartnerFilter((await searchParams).partner);
-  const [counts, feeMonth] = await Promise.all([
-    sirahOverviewCounts(billing.start),
+  const [counts, feeMonth, partners] = await Promise.all([
+    sirahOverviewCounts(billing.start, "direct"),
     canViewTotals ? sirahFeeMonthTotals(now, partnerFilter) : null,
+    canViewPartners ? sirahPartnerReports(now) : null,
   ]);
   const pktDay = (at: Date) =>
     at.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Asia/Karachi" });
@@ -47,7 +53,9 @@ export default async function SirahOverviewPage({
             <p className="ga-admin-kicker">Current batch</p>
             <h2>Sīrah | Beyond Chronology at a glance</h2>
             <p>
-              Live counts from the enrolment records.
+              Live counts of TGA&apos;s own students from the enrolment
+              records. Students referred by a partner are counted separately
+              {canViewPartners ? " under Partners below" : ""}.
               {(access.role === "SUPER_ADMIN" || access.role === "MANAGER") &&
                 counts.excluded > 0 && (
                 <>
@@ -115,6 +123,7 @@ export default async function SirahOverviewPage({
           </div>
         </div>
       </section>
+      {partners && <SirahPartnersSection reports={partners} monthName={billing.monthName} />}
       {feeMonth && (
         <SirahFeeMonthCard
           monthName={feeMonth.monthName}

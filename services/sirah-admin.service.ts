@@ -62,6 +62,7 @@ import { clearAgreedFee, FEE_CHANGE_ACTIONS, getActiveFeeReduction } from "./sir
 import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
+import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
 import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
 import { planSnapshot } from "./sirah-payment-plan.service";
 import { isManualMonthlyMethod, MANUAL_MONTHLY_METHODS } from "@/lib/sirah/standard-monthly";
@@ -125,6 +126,11 @@ export async function sirahAdminOrderWhere(
   const country = (search.get("country") || "").trim().toUpperCase();
   const method = (search.get("method") || "").trim().toUpperCase();
   const group = (search.get("group") || "").trim().toUpperCase();
+  // Referral partner: absent means every source (Payments, totals); the
+  // Students list sends "direct" by default.
+  const partner = (search.get("partner") || "all").trim();
+  if (!PARTNER_FILTERS.some((option) => option.value === partner))
+    throw new SirahError("Choose a valid referral partner.");
   if (group && !["ADDED", "NOT_ADDED"].includes(group))
     throw new SirahError("Choose a valid group status.");
   if (country && !(country in countries))
@@ -159,6 +165,7 @@ export async function sirahAdminOrderWhere(
       : group === "NOT_ADDED"
         ? { groupAddedAt: null }
         : {}),
+    ...partnerOrderWhere(partner),
     ...(enrolment ? { enrolmentState: enrolment } : {}),
     ...(batch ? { batchCode: batch } : {}),
     ...(country ? { countryCode: country } : {}),
@@ -235,6 +242,7 @@ export async function listSirahAdmin(search: URLSearchParams) {
         paidCount: true,
         groupAddedAt: true,
         groupAddedBy: true,
+        partnerCode: true,
         excludedAt: true,
         excludedBy: true,
         archivedAt: true,
@@ -1236,6 +1244,7 @@ type SirahCsvRow = Pick<
   | "customLink"
   | "groupAddedAt"
   | "groupAddedBy"
+  | "partnerCode"
 > & { events?: { kind: string; amountMinor: number }[] };
 
 /** Every record matching the list filters (not just one page), with only the
@@ -1262,6 +1271,7 @@ export async function listSirahAdminForCsv(search: URLSearchParams) {
       discount: true,
       groupAddedAt: true,
       groupAddedBy: true,
+      partnerCode: true,
       user: { select: { fullName: true, email: true } },
       events: { where: { kind: "REFUND_PENDING" }, select: { kind: true, amountMinor: true } },
     },
@@ -1304,6 +1314,7 @@ export function sirahCsv(data: { rows: SirahCsvRow[] }) {
       "Currency",
       "Payment status",
       "Enrolment status",
+      "Referral partner",
       "Source",
       "Catalog price",
       "Custom price",
@@ -1330,6 +1341,7 @@ export function sirahCsv(data: { rows: SirahCsvRow[] }) {
         row.currency,
         `${sirahDisplayPaymentState(row)}${sirahPendingRefundMinor(row) ? " (REFUND PENDING)" : ""}`,
         row.enrolmentState,
+        partnerLabel(row.partnerCode ?? null),
         row.customLink ? "Admin custom link" : "Self-registered",
         row.customLink
           ? formatSirahMoney(

@@ -1,4 +1,5 @@
-/** Referral partners are reporting metadata only. In-memory: no database,
+/** Referral partners never change access, cohort or email audience; for
+ * reporting, partner students are counted apart from direct ones. In-memory: no database,
  * payment provider or email calls. */
 import test, { before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -91,7 +92,7 @@ test("the add form accepts a known partner or none, and refuses an unknown code"
   assert.ok(!ok(input("a@example.test", "unknown")));
 });
 
-test("a partner-tagged student has the same access, cohort, email audience and counts as a direct one", async () => {
+test("a partner-tagged student has the same access, cohort and email audience as a direct one, counted under the partner", async () => {
   await registration.createAdminPaidRegistration(input("direct@example.test"), "admin:test");
   await registration.createAdminPaidRegistration(input("partner@example.test", PARTNER), "admin:test");
   enrolUsers();
@@ -105,18 +106,23 @@ test("a partner-tagged student has the same access, cohort, email audience and c
   const snapshot = async () => ({
     enrolled: (await emails.listEnrolledStudents()).map((s) => s.id).sort(),
     cohort: (await cohort.cohortStudents(SIRAH_BATCH)).map((s) => s.id).sort(),
-    counts: await group.sirahOverviewCounts(),
   });
   const tagged = await snapshot();
   assert.deepEqual(tagged.enrolled, both);
   assert.deepEqual(tagged.cohort, both);
-  assert.equal(tagged.counts.total, 2);
-  assert.equal(tagged.counts.paid, 2);
-  assert.equal(tagged.counts.paidThisMonth + tagged.counts.pendingThisMonth, 2);
+  // The main (direct) counts leave the partner student out; the partner's own
+  // counts have just that student.
+  const direct1 = await group.sirahOverviewCounts();
+  const partner1 = await group.sirahOverviewCounts(undefined, PARTNER);
+  assert.deepEqual([direct1.total, direct1.paid, direct1.paidThisMonth + direct1.pendingThisMonth], [1, 1, 1]);
+  assert.deepEqual([partner1.total, partner1.paid, partner1.paidThisMonth + partner1.pendingThisMonth], [1, 1, 1]);
 
-  // Removing the tag changes none of it.
+  // Removing the tag changes access, cohort and audience not at all; the
+  // student moves into the direct counts.
   partner.partnerCode = null;
   assert.deepEqual(await snapshot(), tagged);
+  assert.equal((await group.sirahOverviewCounts()).total, 2);
+  assert.equal((await group.sirahOverviewCounts(undefined, PARTNER)).total, 0);
 });
 
 test("Overview totals split and filter by the order's partner", async () => {

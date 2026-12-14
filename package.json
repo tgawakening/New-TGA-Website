@@ -21,7 +21,7 @@
     "test:sirah-billing-cycle": "node --conditions=react-server --import tsx --test scripts/test-sirah-billing-cycle.ts",
     "test:sirah-fee-month": "node --conditions=react-server --import tsx --test scripts/test-sirah-fee-month.ts",
     "test:sirah-overview-scholarships": "node --conditions=react-server --import tsx --test scripts/test-sirah-overview-scholarships.ts",
-    "test:sirah-partners": "node --conditions=react-server --import tsx --test scripts/test-sirah-partners.ts",
+    "test:sirah-partners": "node --conditions=react-server --import tsx --test scripts/test-sirah-partners.ts scripts/test-sirah-partners-separation.ts",
     "test:sirah-current-cycle": "node --conditions=react-server --import tsx --test scripts/test-sirah-current-cycle.ts",
     "test:sirah-standard-monthly": "node --conditions=react-server --import tsx --test scripts/test-sirah-standard-monthly.ts",
     "test:admin-paid-monthly": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-admin-paid-monthly.ts",

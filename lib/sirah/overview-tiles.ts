@@ -2,7 +2,9 @@
  * The headline cards on the Sīrah Overview, in funnel order. `monthName` is
  * the current billing month (the 7th-based cycle from currentSirahBillingMonth),
  * so the month cards read "December paid" / "December pending" until
- * 7 January and "January …" from then. The figures reconcile:
+ * 7 January and "January …" from then. They count TGA's own (direct)
+ * students only; referral-partner students are in the Partners section.
+ * The figures reconcile:
  * Active students = <month> paid + <month> pending + Scholarships.
  */
 export type SirahOverviewTile = {
@@ -27,7 +29,7 @@ export function sirahOverviewTiles(
   canViewStudents: boolean,
 ): SirahOverviewTile[] {
   return [
-    { label: "Total registered", value: counts.total, hint: "All registrations", href: canViewStudents ? "/admin/sirah" : null },
+    { label: "Total registered", value: counts.total, hint: "All direct registrations", href: canViewStudents ? "/admin/sirah" : null },
     { label: "Active students", value: counts.active, hint: "Enrolled with course access", href: null },
     { label: `${monthName} paid`, value: counts.paidThisMonth, hint: `Active paying students covered for ${monthName}`, href: null },
     { label: `${monthName} pending`, value: counts.pendingThisMonth, hint: `Active paying students who still owe ${monthName}`, href: null },
@@ -38,4 +40,4 @@ export function sirahOverviewTiles(
 
 /** The one-line caption under the cards. */
 export const sirahOverviewReconcileCaption = (monthName: string) =>
-  `Active students = ${monthName} paid + ${monthName} pending + scholarships.`;
+  `TGA's own students (referral-partner students are under Partners): Active students = ${monthName} paid + ${monthName} pending + scholarships.`;

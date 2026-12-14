@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { FULL_SCHOLARSHIP_ORDERS } from "@/lib/sirah/scholarship-application";
+import { partnerOrderWhere } from "@/lib/sirah/partners";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 
@@ -74,8 +75,8 @@ export const sirahActiveStudents = {
  * revenue. The "<month> paid" card is wider (every active payer who does not
  * owe, annual payers included): see sirahOverviewCounts.
  */
-export function sirahBillingMonthSets(monthStart: Date) {
-  const activePaying = { ...sirahActiveStudents, NOT: FULL_SCHOLARSHIP_ORDERS };
+export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
+  const activePaying = { ...sirahActiveStudents, ...partnerOrderWhere(partner), NOT: FULL_SCHOLARSHIP_ORDERS };
   return {
     paid: { ...activePaying, paidCount: { gt: 0 }, nextBillingAt: { not: null, gt: monthStart } },
     pending: { ...activePaying, nextBillingAt: { not: null, lte: monthStart } },
@@ -83,8 +84,13 @@ export function sirahBillingMonthSets(monthStart: Date) {
 }
 
 /**
- * Overview counts over all Sīrah registrations (same scope as Students).
+ * Overview counts over Sīrah registrations (same scope as Students).
  * `monthStart`: the billing month's start; defaults to the current one.
+ * `partner`: whose students to count, as a partner filter value
+ * (lib/sirah/partners.ts). The default, "direct", is TGA's own students
+ * (no partnerCode): referral-partner students are counted only per partner,
+ * never in the main Overview cards. `excluded` and `archived` are housekeeping
+ * totals and cover every record.
  *
  * The funnel reconciles by construction:
  *   active = activePaying + scholarships
@@ -92,19 +98,21 @@ export function sirahBillingMonthSets(monthStart: Date) {
  * Every active student is either a full scholarship or paying; every active
  * payer either still owes this month (pending) or does not (paid).
  */
-export async function sirahOverviewCounts(monthStart?: Date) {
+export async function sirahOverviewCounts(monthStart?: Date, partner = "direct") {
   monthStart ??= (await currentSirahBillingMonth()).start;
+  const source = partnerOrderWhere(partner);
   // Records a super admin excluded as test / junk do not count.
-  const scope = { course: { slug: SIRAH_SLUG }, ...INCLUDED_ORDERS };
+  const scope = { course: { slug: SIRAH_SLUG }, ...INCLUDED_ORDERS, ...source };
+  const active = { ...sirahActiveStudents, ...source };
   const paidActive = {
     ...scope,
     paymentState: "PAID",
     enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
   };
-  const month = sirahBillingMonthSets(monthStart);
+  const month = sirahBillingMonthSets(monthStart, partner);
   const [
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
-    active, scholarships, pendingThisMonth,
+    activeCount, scholarships, pendingThisMonth,
   ] =
     await Promise.all([
       prisma.sirahOrder.count({ where: scope }),
@@ -130,15 +138,15 @@ export async function sirahOverviewCounts(monthStart?: Date) {
       prisma.sirahOrder.count({
         where: { course: { slug: SIRAH_SLUG }, ...ARCHIVED_ORDERS },
       }),
-      prisma.sirahOrder.count({ where: sirahActiveStudents }),
+      prisma.sirahOrder.count({ where: active }),
       // Active full-scholarship students: never part of paid or pending.
-      prisma.sirahOrder.count({ where: { ...sirahActiveStudents, ...FULL_SCHOLARSHIP_ORDERS } }),
+      prisma.sirahOrder.count({ where: { ...active, ...FULL_SCHOLARSHIP_ORDERS } }),
       prisma.sirahOrder.count({ where: month.pending }),
     ]);
-  const activePaying = active - scholarships;
+  const activePaying = activeCount - scholarships;
   const paidThisMonth = activePaying - pendingThisMonth;
   return {
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
-    active, activePaying, paidThisMonth, pendingThisMonth, scholarships,
+    active: activeCount, activePaying, paidThisMonth, pendingThisMonth, scholarships,
   };
 }

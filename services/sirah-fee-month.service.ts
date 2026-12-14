@@ -30,7 +30,7 @@ import { sirahCsvCell } from "./sirah-admin.service";
  *   each referral partner (lib/sirah/partners.ts). It never changes who is in
  *   the paid or pending set.
  */
-async function feeMonthRows(now = new Date()) {
+export async function sirahFeeMonthRows(now = new Date()) {
   const window = await currentSirahBillingMonth(now);
   const sets = sirahBillingMonthSets(window.start);
   const select = {
@@ -73,9 +73,13 @@ async function feeMonthRows(now = new Date()) {
   return { window, rows };
 }
 
+/** "2026-12": the billing month's start as a Pakistan-time year-month. */
+export const sirahBillingMonthKey = (start: Date) =>
+  new Date(start.getTime() + 5 * 3600 * 1000).toISOString().slice(0, 7);
+
 /** `partnerFilter`: a value from parsePartnerFilter ("all" by default). */
 export async function sirahFeeMonthTotals(now = new Date(), partnerFilter = "all") {
-  const { window, rows } = await feeMonthRows(now);
+  const { window, rows } = await sirahFeeMonthRows(now);
   return {
     monthName: window.monthName,
     start: window.start,
@@ -89,7 +93,7 @@ export async function sirahFeeMonthTotals(now = new Date(), partnerFilter = "all
 /** One line per student in the month's paid and pending sets, matching the
  * Overview card with no partner filter. Amounts are plain decimals in the student's own currency. */
 export async function sirahFeeMonthCsv(now = new Date()) {
-  const { window, rows } = await feeMonthRows(now);
+  const { window, rows } = await sirahFeeMonthRows(now);
   const csv = [
     [
       "Billing month",
@@ -130,6 +134,5 @@ export async function sirahFeeMonthCsv(now = new Date()) {
         .join(",");
     }),
   ].join("\r\n");
-  const ym = new Date(window.start.getTime() + 5 * 3600 * 1000).toISOString().slice(0, 7);
-  return { csv, filename: `sirah-fee-month-${ym}.csv` };
+  return { csv, filename: `sirah-fee-month-${sirahBillingMonthKey(window.start)}.csv` };
 }

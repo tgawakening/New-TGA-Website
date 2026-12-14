@@ -21,6 +21,7 @@ import { AdminAddRegistration } from "./admin-add-registration";
 import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
 import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
+import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
 
@@ -270,6 +271,7 @@ export function SirahAdminStudents({
   canExcludeRecords = false,
   initialExcluded = false,
   initialArchived = false,
+  initialPartner,
 }: {
   view?: "students" | "payments";
   initialOrder?: string;
@@ -288,6 +290,9 @@ export function SirahAdminStudents({
   canExcludeRecords?: boolean;
   initialExcluded?: boolean;
   initialArchived?: boolean;
+  /** Referral partner filter (lib/sirah/partners.ts). The Students view
+   * defaults to "direct" (TGA's own students); Payments always shows all. */
+  initialPartner?: string;
 }) {
   const [data, setData] = useState<Snapshot | null>(null);
   const [q, setQ] = useState(initialOrder);
@@ -297,6 +302,9 @@ export function SirahAdminStudents({
   const [enrolment, setEnrolment] = useState("");
   const [country, setCountry] = useState("");
   const [method, setMethod] = useState("");
+  const [partner, setPartner] = useState(
+    view === "students" ? initialPartner || "direct" : "all",
+  );
   // From / To (YYYY-MM-DD, UTC): the date a payment or refund was recorded.
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -355,6 +363,7 @@ export function SirahAdminStudents({
     group,
     from,
     to,
+    partner,
     ...(recordsView === "ARCHIVED"
       ? { archived: "only" }
       : recordsView === "EXCLUDED"
@@ -543,6 +552,8 @@ export function SirahAdminStudents({
     if (newAccount) setRecordMessage("Account created. The student can use Forgot password to set a password.");
     setQ(record.reference);
     setPage(1);
+    // The record may be a referral-partner student: look across all sources.
+    setPartner("all");
     setRecordsView(record.archived ? "ARCHIVED" : record.excluded ? "EXCLUDED" : "");
     setReload((value) => value + 1);
     try {
@@ -1041,6 +1052,25 @@ export function SirahAdminStudents({
                 <option value="ADDED">Added</option>
               </select>
             </label>
+            {view === "students" && (
+              <label>
+                Referral partner
+                <select
+                  aria-label="Referral partner"
+                  value={partner}
+                  onChange={(event) => {
+                    setPartner(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  {STUDENT_PARTNER_FILTERS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {canExcludeRecords && (
               <label>
                 Records
@@ -1074,6 +1104,7 @@ export function SirahAdminStudents({
               setPayment("");
               setEnrolment("");
               setGroup("");
+              if (view === "students") setPartner("direct");
               setRecordsView("");
               setPage(1);
             }}
