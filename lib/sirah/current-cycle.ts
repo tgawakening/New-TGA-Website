@@ -110,6 +110,10 @@ export type CurrentCycleInput = {
   cancelled: boolean;
   /** The order has a provider subscription (card / PayPal auto-renewal). */
   hasBillingProfile: boolean;
+  /** The order has locked payment terms (SirahOrder.terms). The receipt
+   * endpoint refuses an order without them, and staff record such an order's
+   * months in the ledger (paysMonthlyInApp), so it never gets the upload. */
+  hasTerms: boolean;
   amountMinor: number;
   currency: string;
   /** The next (or owed) due date, as the dashboard already computes it. */
@@ -223,7 +227,8 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
   if (order.paymentState === "PAID") {
     if (!due) return { ...base, state: "PROGRAMME_PAID" };
     const autoCharge = CARD.includes(order.method || "") && order.hasBillingProfile;
-    const earlyPay = !autoCharge && order.early ? earlyPayEligible({ ...order, ...order.early }, now) : null;
+    // Early payment is a receipt upload too, so it needs locked terms.
+    const earlyPay = !autoCharge && order.hasTerms && order.early ? earlyPayEligible({ ...order, ...order.early }, now) : null;
     return {
       ...base,
       state: "PAID",
@@ -250,9 +255,12 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
       failed: order.paymentState === "FAILED",
       ...money,
     };
-    // Bank transfer / JazzCash / EasyPaisa: a receipt for this cycle, through
-    // the same endpoint the registration page uses.
-    if (isManualMonthlyMethod(order.method)) return { ...owed, route: "MANUAL" };
+    // Bank transfer / JazzCash / EasyPaisa with locked terms: a receipt for
+    // this cycle, through the same endpoint the registration page uses. With
+    // no locked terms that endpoint refuses the receipt and staff record the
+    // month in the ledger (paysMonthlyInApp), so the student is sent to
+    // payment support rather than to a form that cannot be submitted.
+    if (isManualMonthlyMethod(order.method)) return { ...owed, route: order.hasTerms ? "MANUAL" : "SUPPORT" };
     // Card / PayPal renew on their own subscription. A failed renewal is
     // retried by the provider on the same subscription: the student updates
     // the card; a second, separate charge is never offered here.

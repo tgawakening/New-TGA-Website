@@ -34,6 +34,8 @@ export const CYCLE_ORDER_SELECT = {
   programmeEnd: true,
   pricingVersion: true,
   refundedMinor: true,
+  // Only whether it is set (hasTerms); never sent to the page.
+  terms: true,
 } as const;
 
 export type CycleOrder = {
@@ -56,6 +58,8 @@ export type CycleOrder = {
   programmeEnd: Date | null;
   pricingVersion: string;
   refundedMinor: number;
+  /** SirahOrder.terms: null when no payment terms are locked. */
+  terms: unknown;
 };
 
 /** The current cycle of each order (non-archived orders only), in order. */
@@ -78,6 +82,7 @@ export async function cyclesForOrders(orders: CycleOrder[], userId: string, now:
         paidCount: order.paidCount,
         cancelled,
         hasBillingProfile: !!order.providerSubscriptionId,
+        hasTerms: order.terms !== null,
         amountMinor: order.amountMinor,
         currency: order.currency,
         nextDueAt: shownDueDate({ plan: order.plan, paidCount: order.paidCount, cancelled, nextBillingAt: order.nextBillingAt, cycle }),

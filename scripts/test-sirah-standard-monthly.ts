@@ -289,7 +289,7 @@ test("after migration the card date, the stored date and the early-pay date are 
     const card = currentCycle(
       {
         id: "o1", plan: "MONTHLY", method: "EASYPAISA", paymentState: "PAID", enrolmentState: "ACTIVE", paidCount: 1, cancelled: false,
-        hasBillingProfile: false, amountMinor, currency: "PKR", nextDueAt: shown, accessEndsAt: result.after.accessEndsAt, cycle,
+        hasBillingProfile: false, hasTerms: true, amountMinor, currency: "PKR", nextDueAt: shown, accessEndsAt: result.after.accessEndsAt, cycle,
         early: { hasPaymentPlan: false, refundedMinor: 0, archived: false, lastPaymentMinor: amountMinor, signals: NO_STAFF_SIGNALS, nextBillingAt: stored, programmeEnd: result.after.programmeEnd },
       },
       pkt(2026, 12, 6),

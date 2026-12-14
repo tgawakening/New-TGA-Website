@@ -26,6 +26,7 @@ import { paymentPlanTypeLabels } from "@/lib/course-payment";
 import { paymentLineLabel } from "@/lib/money-display";
 import { cycleDateLabel } from "@/lib/sirah/billing-cycle";
 import { initialPhone, dialCodeFor } from "./phone-split";
+import { Badge } from "@/components/ui/badge";
 import s from "./student-dashboard.module.css";
 
 /** The student's next live class (read-only, from the dashboard page). */
@@ -59,6 +60,8 @@ type DashboardProps = {
   community?: boolean;
   /** Each enrolled order's current monthly cycle, decided on the server. */
   payThisMonth?: CurrentCycle[];
+  /** The referring partner's name (lib/sirah/partners.ts), or null for a direct student. */
+  partner?: string | null;
   user: {
     id: string;
     currentSirahOnly?: boolean;
@@ -132,7 +135,7 @@ function registrationAmount(registration: RegistrationRow) {
   });
 }
 
-export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, noticeCount = null, resourcePreview = [], serverNow, inbox = null, sponsors = [], community = true, payThisMonth = [] }: DashboardProps) {
+export default function StudentDashboard({ user, nextLiveClass = null, latestRecording = null, recentRecordings = [], resourceCount = null, noticeCount = null, resourcePreview = [], serverNow, inbox = null, sponsors = [], community = true, payThisMonth = [], partner = null }: DashboardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -938,6 +941,11 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
       <div className={s.main} id="dashboard-content" data-stagger>
         <header className={s.hero} aria-labelledby="dashboard-title">
           <p className={s.eyebrow}>{heading.eyebrow}</p>
+          {partner ? (
+            <Badge tone="brand" className="tracking-normal normal-case">
+              In partnership with {partner}
+            </Badge>
+          ) : null}
           <h1 id="dashboard-title" className={s.title} tabIndex={-1} ref={titleRef}>
             {heading.title}
           </h1>

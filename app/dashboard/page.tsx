@@ -24,6 +24,7 @@ import { resolveTodayViewer } from "@/lib/today/viewer";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import { shownDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
 import { cyclesForOrders } from "@/lib/sirah/student-cycles";
+import { partnerByCode } from "@/lib/sirah/partners";
 import {
   processDueManualSubscriptions,
   reconcileMissingStripeSubscriptions,
@@ -88,6 +89,8 @@ export default async function DashboardPage() {
           programmeEnd: true,
           pricingVersion: true,
           refundedMinor: true,
+          terms: true,
+          partnerCode: true,
         },
         orderBy: { createdAt: "desc" },
       })
@@ -175,6 +178,9 @@ export default async function DashboardPage() {
       inbox={inbox}
       sponsors={await sponsorsOf(refreshedUser.id)}
       payThisMonth={payThisMonth}
+      // The referring partner of the newest order, as Today shows it. Display
+      // only; an unknown code shows nothing rather than a raw code.
+      partner={partnerByCode(sirahOrders[0]?.partnerCode)?.name ?? null}
       user={{
         id: refreshedUser.id,
         currentSirahOnly:
@@ -188,13 +194,15 @@ export default async function DashboardPage() {
           ({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt, cancelledAt, nextBillingAt, accessEndsAt, ...row }) => {
             // Server-only: which registration row the order wrote and its
             // provider and plan links (not sent to the page).
-            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, pricingVersion, refundedMinor, ...order } = row;
+            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, pricingVersion, refundedMinor, terms, partnerCode, ...order } = row;
             void registrationId;
             void providerSubscriptionId;
             void paymentPlan;
             void programmeEnd;
             void pricingVersion;
             void refundedMinor;
+            void terms;
+            void partnerCode;
             return {
             ...order,
             createdAt: order.createdAt.toISOString(),
