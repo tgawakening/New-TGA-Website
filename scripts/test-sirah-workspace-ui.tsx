@@ -39,7 +39,7 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
   const { default: Overview } = await import("../app/admin/sirah/(workspace)/overview/page");
   for (const current of ["SUPER_ADMIN", "MANAGER", "COMMUNITY_LEAD"] as const) {
     role = current;
-    const html = renderToStaticMarkup(await Overview({ searchParams: Promise.resolve({}) }));
+    const html = renderToStaticMarkup(await Overview());
     assert.match(html, /Total registered/);
     // The revenue card (Super Admin only) and the pending card name the same billing month.
     assert.equal(html.includes("December revenue"), current === "SUPER_ADMIN");
@@ -50,15 +50,14 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     assert.match(html, /Active students/);
     assert.match(html, /December paid/);
     assert.match(html, /Active students = December paid \+ December pending \+ scholarships\./);
-    // Partner students are a separate section, for the Super Admin and Managers.
-    assert.equal(html.includes('id="sirah-partners-title"'), current !== "COMMUNITY_LEAD");
-    if (current !== "COMMUNITY_LEAD") {
-      assert.match(html, /href="\/admin\/sirah\/partners\?partner=muslim-identity">Muslim Identity</);
-      // Money figures (gross, TGA share, partner share): Super Admin only.
-      assert.equal(/PKR\s?7,000\.00 · TGA PKR\s?4,900\.00 · partner PKR\s?2,100\.00/.test(html), current === "SUPER_ADMIN");
-      assert.equal(html.includes("Revenue (gross"), current === "SUPER_ADMIN");
-      assert.match(html, /December paid<\/th>/);
-    }
+    // TGA only: no referral-partner rows, no partner filter, no partner split.
+    assert.ok(!html.includes('id="sirah-partners-title"'));
+    assert.doesNotMatch(html, /Muslim Identity/);
+    assert.doesNotMatch(html, /partner=/);
+    assert.doesNotMatch(html, /Filter revenue by referral source/);
+    assert.doesNotMatch(html, /Partner share|TGA net revenue/);
+    // Managers and the Super Admin get a pointer to the Partners page.
+    assert.equal(html.includes('href="/admin/sirah/partners"'), current !== "COMMUNITY_LEAD");
     assert.doesNotMatch(html, />Paid December</);
     assert.doesNotMatch(html, />Paid</);
     assert.doesNotMatch(html, /Verified payment received/);
@@ -70,32 +69,27 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     if (current === "COMMUNITY_LEAD") assert.doesNotMatch(html, /href="\/admin\/sirah(?:\?|")/);
   }
 });
-test("revenue card shows TGA net and the partner split only for a currency with a partner share", async () => {
+test("revenue card shows TGA's own collected, outstanding and methods, with no partner filter or split", async () => {
   const { SirahFeeMonthCard } = await import("../components/sirah/admin-fee-month");
-  const method = { method: "JAZZCASH", paidStudents: 1, collectedMinor: 0, refundedMinor: 0, pendingStudents: 0, outstandingMinor: 0 };
-  const currency = (code: string, collectedMinor: number, sources: { partnerCode: string | null; grossMinor: number; tgaShareMinor: number; partnerShareMinor: number }[]) => ({
-    currency: code, paidStudents: sources.length, collectedMinor, refundedMinor: 0, pendingStudents: 0, outstandingMinor: 0,
-    methods: [{ ...method, collectedMinor }],
-    sources: sources.map((s) => ({ ...s, paidStudents: 1 })),
-    tgaNetMinor: sources.reduce((sum, s) => sum + s.tgaShareMinor, 0),
-  });
-  const render = (currencies: ReturnType<typeof currency>[]) =>
-    renderToStaticMarkup(<SirahFeeMonthCard monthName="December" rangeLabel="7 December to 6 January" currencies={currencies} partnerFilter="all" />);
-  // PKR is all direct: collected and outstanding only, no repeated net line or split table.
-  const direct = render([currency("PKR", 14525000, [{ partnerCode: null, grossMinor: 14525000, tgaShareMinor: 14525000, partnerShareMinor: 0 }])]);
-  assert.doesNotMatch(direct, /TGA net revenue</);
-  assert.doesNotMatch(direct, /Partner share/);
-  assert.match(direct, /Outstanding:/);
-  // GBP has a Muslim Identity student: the net line and the split both show.
-  const split = render([
-    currency("PKR", 14525000, [{ partnerCode: null, grossMinor: 14525000, tgaShareMinor: 14525000, partnerShareMinor: 0 }]),
-    currency("GBP", 5000, [
-      { partnerCode: null, grossMinor: 2500, tgaShareMinor: 2500, partnerShareMinor: 0 },
-      { partnerCode: "muslim-identity", grossMinor: 2500, tgaShareMinor: 1750, partnerShareMinor: 750 },
-    ]),
-  ]);
-  assert.equal(split.match(/TGA net revenue</g)?.length, 1, "only the currency with a partner share");
-  assert.equal(split.match(/>Partner share</g)?.length, 1);
+  const html = renderToStaticMarkup(
+    <SirahFeeMonthCard
+      monthName="December"
+      rangeLabel="7 December to 6 January"
+      currencies={[{
+        currency: "PKR", paidStudents: 2, collectedMinor: 700000, refundedMinor: 0, pendingStudents: 1, outstandingMinor: 350000,
+        methods: [{ method: "JAZZCASH", paidStudents: 2, collectedMinor: 700000, refundedMinor: 0, pendingStudents: 1, outstandingMinor: 350000 }],
+        sources: [{ partnerCode: null, paidStudents: 2, grossMinor: 700000, tgaShareMinor: 700000, partnerShareMinor: 0 }],
+        tgaNetMinor: 700000,
+      }]}
+    />,
+  );
+  assert.match(html, /December revenue/);
+  assert.match(html, /Collected from 2 students/);
+  assert.match(html, /Outstanding:/);
+  assert.match(html, /JazzCash/);
+  assert.doesNotMatch(html, /Filter revenue by referral source/);
+  assert.doesNotMatch(html, /overview\?partner=/);
+  assert.doesNotMatch(html, /TGA net revenue|Partner share|after partner/);
 });
 test("workspace navigation follows role access", async () => {
   const { SirahAdminShell } = await import("../components/sirah/admin-shell");
@@ -133,6 +127,11 @@ test("Partners page: roster and counts for Managers, revenue split for the Super
     assert.equal(html.includes("TGA share"), owner);
     assert.equal(/PKR\s?2,100\.00/.test(html), owner, "the partner's share amount");
     assert.equal(html.includes("TGA 70% / partner 30%"), owner);
+    // The roster is a labelled table with one column per field.
+    for (const header of ["Name", "Email", "Phone", "Agreed fee", "December status", "Amount", "Method"])
+      assert.match(html, new RegExp(`<th scope="col"[^>]*>${header}</th>`));
+    assert.match(html, /<span class="badge badgePaid">Paid<\/span>/);
+    assert.match(html, /<td>JazzCash<\/td>/);
   }
   role = "COMMUNITY_LEAD";
   await assert.rejects(Partners({ searchParams: Promise.resolve({}) }), /redirect:\/admin\/sirah\/overview/);

@@ -1,0 +1,334 @@
+/* Partners page: one referral partner's report (header, revenue split,
+ * student roster). Uses the workspace tokens from styles/admin-indigo.css;
+ * contrast: muted #5b6472 6.2:1 on white, gold #6e4a00 on #f8edd0 7.4:1,
+ * ok #13603a on #dcf2e4 6.9:1, warn #7a4100 on #fcefd2 7.6:1. */
+
+.report {
+  display: grid;
+  gap: var(--sp-4, 1rem);
+}
+
+.panel {
+  padding: var(--sp-4, 1rem);
+  border: 1px solid var(--adm-rule, #e3e7ee);
+  border-radius: var(--r-lg, 14px);
+  background: var(--adm-card, #ffffff);
+  box-shadow: var(--adm-shadow-card, none);
+}
+@media (min-width: 640px) {
+  .panel {
+    padding: var(--sp-6, 1.5rem);
+  }
+}
+
+/* Header: partner name, one line, CSV button. */
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3, 0.75rem) var(--sp-4, 1rem);
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.kicker {
+  margin: 0;
+  color: var(--adm-gold, #6e4a00);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.title {
+  margin: 0.25rem 0 0;
+  color: var(--adm-ink, #1a2233);
+  font-family: var(--display, Georgia, serif);
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.lede {
+  margin: 0.35rem 0 0;
+  max-width: 62ch;
+  color: var(--adm-muted, #5b6472);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* Partner selector: pill links. */
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: var(--sp-4, 1rem);
+}
+.picker a {
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--adm-btn-line, #c3cad5);
+  border-radius: 999px;
+  color: var(--adm-ink, #1a2233);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.picker a:hover {
+  border-color: var(--adm-btn-line-hover, #9aa5bf);
+}
+.picker a[aria-current] {
+  border-color: var(--adm-gold, #6e4a00);
+  background: var(--adm-gold-soft, #f8edd0);
+  color: var(--adm-gold, #6e4a00);
+}
+.picker a:focus-visible {
+  outline: 2px solid var(--adm-teal, #0b7566);
+  outline-offset: 2px;
+}
+
+/* Student counts: a strip of stat tiles. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: var(--sp-3, 0.75rem);
+  margin: var(--sp-4, 1rem) 0 0;
+  padding: 0;
+}
+.stat {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--adm-rule, #e3e7ee);
+  border-radius: var(--r-md, 12px);
+  background: var(--adm-panel, #f8f7f4);
+}
+.stat dt {
+  color: var(--adm-muted, #5b6472);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.stat dd {
+  margin: 0;
+  color: var(--adm-ink, #1a2233);
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.statsFoot {
+  margin: var(--sp-3, 0.75rem) 0 0;
+  font-size: 0.8125rem;
+}
+
+/* Section heads inside the revenue and roster panels. */
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.sectionHead h3 {
+  margin: 0;
+  color: var(--adm-ink, #1a2233);
+  font-family: var(--display, Georgia, serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.caption {
+  margin: 0.3rem 0 0;
+  max-width: 68ch;
+  color: var(--adm-muted, #5b6472);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.splitTag {
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: var(--adm-gold-soft, #f8edd0);
+  color: var(--adm-gold, #6e4a00);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.none {
+  margin: var(--sp-4, 1rem) 0 0;
+  color: var(--adm-muted, #5b6472);
+  font-size: 0.875rem;
+}
+
+/* Revenue split: one card per currency. */
+.splitGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3, 0.75rem);
+  margin-top: var(--sp-4, 1rem);
+}
+@media (min-width: 900px) {
+  .splitGrid {
+    grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr));
+  }
+}
+.currency {
+  min-width: 0;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--adm-rule, #e3e7ee);
+  border-radius: var(--r-md, 12px);
+  background: var(--adm-panel, #f8f7f4);
+}
+.code {
+  color: var(--adm-teal-ink, #0a5f54);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-variant: all-small-caps;
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-3, 0.75rem);
+  margin: 0.5rem 0 0;
+}
+@media (max-width: 479px) {
+  .figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.figure {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.figure dt {
+  color: var(--adm-muted, #5b6472);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.figure dd {
+  margin: 0;
+  color: var(--adm-ink, #1a2233);
+  font-family: var(--display, Georgia, serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+.figurePartner dd {
+  color: var(--adm-gold, #6e4a00);
+}
+.currencyFoot {
+  margin: 0.75rem 0 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--adm-rule, #e3e7ee);
+  color: var(--adm-muted, #5b6472);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.currencyFoot strong {
+  color: var(--adm-ink, #1a2233);
+}
+
+/* Student roster: a real table, scrolling sideways inside its frame on
+ * narrow screens rather than squeezing the columns together. */
+.tableFrame {
+  margin-top: var(--sp-4, 1rem);
+  overflow-x: auto;
+  border: 1px solid var(--adm-rule, #e3e7ee);
+  border-radius: var(--r-md, 12px);
+  -webkit-overflow-scrolling: touch;
+}
+.table {
+  width: 100%;
+  min-width: 56rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.table th,
+.table td {
+  padding: 0.7rem 1rem;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--adm-rule, #e3e7ee);
+}
+.table thead th {
+  background: var(--adm-panel, #f8f7f4);
+  color: var(--adm-muted, #5b6472);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-bottom-color: var(--adm-rule-strong, #cfd5df);
+}
+.table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.table tbody tr:hover {
+  background: var(--adm-row-hover, #f6f7fa);
+}
+.table tbody th {
+  color: var(--adm-ink, #1a2233);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.table tbody th a {
+  color: inherit;
+  text-decoration: none;
+}
+.table tbody th a:hover {
+  color: var(--adm-teal-ink, #0a5f54);
+  text-decoration: underline;
+}
+.table td {
+  color: var(--adm-ink, #1a2233);
+}
+.email {
+  overflow-wrap: anywhere;
+}
+.muted {
+  color: var(--adm-muted, #5b6472);
+}
+.table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* December status badges. */
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.badgePaid {
+  border-color: var(--adm-ok-line, #b7e0c6);
+  background: var(--adm-ok-soft, #dcf2e4);
+  color: var(--adm-ok, #13603a);
+}
+.badgePending {
+  border-color: var(--adm-warn-line, #f0d29b);
+  background: var(--adm-warn-soft, #fcefd2);
+  color: var(--adm-warn, #7a4100);
+}
+.badgeScholarship {
+  border-color: var(--adm-gold-soft, #f8edd0);
+  background: var(--adm-gold-soft, #f8edd0);
+  color: var(--adm-gold, #6e4a00);
+}
+.badgeInactive {
+  background: var(--adm-neutral-soft, #eaedf2);
+  color: var(--adm-neutral, #3d4757);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

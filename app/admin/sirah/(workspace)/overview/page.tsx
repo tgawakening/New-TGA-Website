@@ -4,9 +4,6 @@ import { sirahOverviewCounts } from "@/services/sirah-group.service";
 import { SirahFeeMonthCard } from "@/components/sirah/admin-fee-month";
 import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
 import { sirahFeeMonthTotals } from "@/services/sirah-fee-month.service";
-import { sirahPartnerReports } from "@/services/sirah-partners.service";
-import { SirahPartnersSection } from "@/components/sirah/admin-partners";
-import { parsePartnerFilter } from "@/lib/sirah/partners";
 import { sirahOverviewReconcileCaption, sirahOverviewTiles } from "@/lib/sirah/overview-tiles";
 import styles from "@/components/sirah/admin-overview.module.css";
 
@@ -14,11 +11,9 @@ export const dynamic = "force-dynamic";
 
 const number = (value: number) => value.toLocaleString("en-GB");
 
-export default async function SirahOverviewPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ partner?: string | string[] }>;
-}) {
+/** TGA's own (direct) students only: referral-partner students, their
+ * counts and their revenue split are on the Partners page. */
+export default async function SirahOverviewPage() {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
   // One billing month (the cohort billing day to the next, Pakistan time)
@@ -28,15 +23,10 @@ export default async function SirahOverviewPage({
   const billing = await currentSirahBillingMonth(now);
   // Match the server-side totals gate.
   const canViewTotals = access.role === "SUPER_ADMIN";
-  // The Partners section and page: Super Admin and Managers.
-  const canViewPartners = access.role === "SUPER_ADMIN" || access.role === "MANAGER";
-  // Filters the revenue card only. The counts are TGA's own (direct)
-  // students; referral-partner students are in the Partners section.
-  const partnerFilter = parsePartnerFilter((await searchParams).partner);
-  const [counts, feeMonth, partners] = await Promise.all([
+  // The counts and the revenue card are both TGA's own (direct) students.
+  const [counts, feeMonth] = await Promise.all([
     sirahOverviewCounts(billing.start, "direct"),
-    canViewTotals ? sirahFeeMonthTotals(now, partnerFilter) : null,
-    canViewPartners ? sirahPartnerReports(now) : null,
+    canViewTotals ? sirahFeeMonthTotals(now, "direct") : null,
   ]);
   const pktDay = (at: Date) =>
     at.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Asia/Karachi" });
@@ -54,8 +44,15 @@ export default async function SirahOverviewPage({
             <h2>Sīrah | Beyond Chronology at a glance</h2>
             <p>
               Live counts of TGA&apos;s own students from the enrolment
-              records. Students referred by a partner are counted separately
-              {canViewPartners ? " under Partners below" : ""}.
+              records. Students referred by a partner are not included here
+              {access.role === "SUPER_ADMIN" || access.role === "MANAGER" ? (
+                <>
+                  ; they are on <a href="/admin/sirah/partners">Partners</a>
+                </>
+              ) : (
+                ""
+              )}
+              .
               {(access.role === "SUPER_ADMIN" || access.role === "MANAGER") &&
                 counts.excluded > 0 && (
                 <>
@@ -123,19 +120,11 @@ export default async function SirahOverviewPage({
           </div>
         </div>
       </section>
-      {partners && (
-        <SirahPartnersSection
-          reports={canViewTotals ? partners : partners.map((report) => ({ ...report, revenue: [] }))}
-          monthName={billing.monthName}
-          showRevenue={canViewTotals}
-        />
-      )}
       {feeMonth && (
         <SirahFeeMonthCard
           monthName={feeMonth.monthName}
           rangeLabel={billingRange}
           currencies={feeMonth.currencies}
-          partnerFilter={partnerFilter}
         />
       )}
     </>

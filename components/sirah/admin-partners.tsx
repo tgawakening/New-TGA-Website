@@ -1,9 +1,14 @@
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import type { SirahFeeMonthCurrency } from "@/lib/sirah/payment-totals";
-import type { SirahPartnerReport } from "@/services/sirah-partners.service";
-import styles from "./admin-payment-totals.module.css";
+import type {
+  SirahPartnerMonthStatus,
+  SirahPartnerReport,
+  SirahPartnerStudent,
+} from "@/services/sirah-partners.service";
+import styles from "./admin-partners.module.css";
 
 const count = (value: number) => value.toLocaleString("en-GB");
+const students = (value: number) => `${count(value)} ${value === 1 ? "student" : "students"}`;
 
 /** A currency's collected revenue split for one partner's students. The rows
  * were filtered to that partner, so its sources hold only that partner. */
@@ -18,127 +23,109 @@ export const partnerSplitLabel = (report: Pick<SirahPartnerReport, "tgaSharePerc
     ? "No split configured: counted as 100% TGA"
     : `TGA ${report.tgaSharePercent}% / partner ${100 - report.tgaSharePercent}%`;
 
-/** Revenue by currency for one partner: gross collected, TGA share, partner
- * share, and what is still outstanding this billing month. */
-export function SirahPartnerRevenueTable({ report }: { report: SirahPartnerReport }) {
+/** Revenue split for one partner, one card per currency: gross collected,
+ * TGA share and partner share, with what is still outstanding this billing
+ * month underneath. Super Admin only (the caller gates it). */
+export function SirahPartnerRevenueSplit({ report }: { report: SirahPartnerReport }) {
   if (!report.revenue.length)
     return <p className={styles.none}>No paying students from {report.name} in {report.monthName}.</p>;
   return (
-    <div className={styles.scroll}>
-      <table className={styles.table}>
-        <caption className={styles.srOnly}>
-          {report.name} {report.monthName} revenue by currency
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Currency</th>
-            <th scope="col" className={styles.num}>Paid</th>
-            <th scope="col" className={styles.num}>Gross</th>
-            <th scope="col" className={styles.num}>TGA share</th>
-            <th scope="col" className={styles.num}>Partner share</th>
-            <th scope="col" className={styles.num}>Pending</th>
-            <th scope="col" className={styles.num}>Outstanding</th>
-          </tr>
-        </thead>
-        <tbody>
-          {report.revenue.map((currency) => {
-            const split = partnerCurrencySplit(currency);
-            const money = (minor: number) => formatSirahMoney(minor, currency.currency);
-            return (
-              <tr key={currency.currency}>
-                <th scope="row">{currency.currency}</th>
-                <td className={styles.num}>{count(currency.paidStudents)}</td>
-                <td className={styles.num}>{money(split.gross)}</td>
-                <td className={styles.num}>{money(split.tgaShare)}</td>
-                <td className={styles.num}>{money(split.partnerShare)}</td>
-                <td className={styles.num}>{count(currency.pendingStudents)}</td>
-                <td className={styles.num}>{money(currency.outstandingMinor)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div className={styles.splitGrid}>
+      {report.revenue.map((currency) => {
+        const split = partnerCurrencySplit(currency);
+        const money = (minor: number) => formatSirahMoney(minor, currency.currency);
+        return (
+          <article key={currency.currency} className={styles.currency} aria-label={`${currency.currency} revenue split`}>
+            <span className={styles.code}>{currency.currency}</span>
+            <dl className={styles.figures}>
+              <div className={styles.figure}>
+                <dt>Gross collected</dt>
+                <dd>{money(split.gross)}</dd>
+              </div>
+              <div className={styles.figure}>
+                <dt>TGA share</dt>
+                <dd>{money(split.tgaShare)}</dd>
+              </div>
+              <div className={`${styles.figure} ${styles.figurePartner}`}>
+                <dt>Partner share</dt>
+                <dd>{money(split.partnerShare)}</dd>
+              </div>
+            </dl>
+            <p className={styles.currencyFoot}>
+              Paid by <strong>{students(currency.paidStudents)}</strong>
+              {currency.refundedMinor > 0 && <> after {money(currency.refundedMinor)} refunded</>} · Outstanding{" "}
+              <strong>{money(currency.outstandingMinor)}</strong> from {students(currency.pendingStudents)}
+            </p>
+          </article>
+        );
+      })}
     </div>
   );
 }
 
-/**
- * Overview "Partners" section: referral-partner students, kept out of the
- * main cards above, one row per partner with students. Read-only. The revenue
- * column is for the Super Admin only (`showRevenue`), like the revenue card.
- */
-export function SirahPartnersSection({
-  reports,
-  monthName,
-  showRevenue,
+const BADGE: Record<SirahPartnerMonthStatus, string> = {
+  Paid: styles.badgePaid,
+  Pending: styles.badgePending,
+  Scholarship: styles.badgeScholarship,
+  "Not active": styles.badgeInactive,
+};
+
+/** One partner's student roster: name, contact, agreed fee, and this
+ * billing month's status, amount and method. */
+export function SirahPartnerRoster({
+  report,
+  code,
 }: {
-  reports: SirahPartnerReport[];
-  monthName: string;
-  showRevenue: boolean;
+  report: Pick<SirahPartnerReport, "name" | "monthName" | "students">;
+  code: string;
 }) {
+  const month = report.monthName;
+  if (report.students.length === 0) return <p className={styles.none}>No students from {report.name} yet.</p>;
   return (
-    <section className={styles.panel} aria-labelledby="sirah-partners-title">
-      <div className={styles.head}>
-        <div>
-          <h3 id="sirah-partners-title">Partners</h3>
-          <p className={styles.caption}>
-            Students referred by a collaborator. They are not in the counts
-            above, which cover TGA&apos;s own students.
-            {showRevenue && (
-              <>
-                {" "}Revenue is the {monthName} fees collected from each
-                partner&apos;s students, split between TGA and the partner.
-              </>
-            )}
-          </p>
-        </div>
-        <a className="ga-admin-outline-btn" href="/admin/sirah/partners">
-          Open Partners
-        </a>
-      </div>
-      {reports.length === 0 ? (
-        <p className={styles.none}>No referral-partner students yet.</p>
-      ) : (
-        <div className={styles.scroll}>
-          <table className={styles.table}>
-            <caption className={styles.srOnly}>Referral partners, {monthName}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Partner</th>
-                <th scope="col" className={styles.num}>Students</th>
-                <th scope="col" className={styles.num}>{monthName} paid</th>
-                <th scope="col" className={styles.num}>{monthName} pending</th>
-                {showRevenue && <th scope="col">Revenue (gross · TGA share · partner share)</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {reports.map((report) => (
-                <tr key={report.code}>
-                  <th scope="row">
-                    <a href={`/admin/sirah/partners?partner=${encodeURIComponent(report.code)}`}>{report.name}</a>
-                  </th>
-                  <td className={styles.num}>{count(report.totals.students)}</td>
-                  <td className={styles.num}>{count(report.totals.paid)}</td>
-                  <td className={styles.num}>{count(report.totals.pending)}</td>
-                  {showRevenue && <td>
-                    {report.revenue.length === 0
-                      ? "–"
-                      : report.revenue.map((currency) => {
-                          const split = partnerCurrencySplit(currency);
-                          const money = (minor: number) => formatSirahMoney(minor, currency.currency);
-                          return (
-                            <div key={currency.currency}>
-                              {money(split.gross)} · TGA {money(split.tgaShare)} · partner {money(split.partnerShare)}
-                            </div>
-                          );
-                        })}
-                  </td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+    <div className={styles.tableFrame} role="region" aria-label={`${report.name} students`} tabIndex={0}>
+      <table className={styles.table}>
+        <caption className={styles.srOnly}>
+          {report.name} students, {month}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Email</th>
+            <th scope="col">Phone</th>
+            <th scope="col" className={styles.num}>Agreed fee</th>
+            <th scope="col">{month} status</th>
+            <th scope="col" className={styles.num}>Amount</th>
+            <th scope="col">Method</th>
+          </tr>
+        </thead>
+        <tbody>
+          {report.students.map((student: SirahPartnerStudent) => (
+            <tr key={student.id}>
+              <th scope="row">
+                <a
+                  href={`/admin/sirah?order=${encodeURIComponent(student.reference)}&partner=${encodeURIComponent(code)}`}
+                >
+                  {student.name}
+                </a>
+              </th>
+              <td className={styles.email}>{student.email}</td>
+              <td className={student.phone ? undefined : styles.muted}>{student.phone || "–"}</td>
+              <td className={styles.num}>{formatSirahMoney(student.feeMinor, student.currency)}</td>
+              <td>
+                <span className={`${styles.badge} ${BADGE[student.status]}`}>{student.status}</span>
+              </td>
+              <td className={styles.num}>
+                {student.amountMinor === null ? (
+                  <span className={styles.muted}>–</span>
+                ) : (
+                  formatSirahMoney(student.amountMinor, student.currency)
+                )}
+              </td>
+              <td className={student.method ? undefined : styles.muted}>{student.method || "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
