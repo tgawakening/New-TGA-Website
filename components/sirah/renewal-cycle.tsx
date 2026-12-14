@@ -28,6 +28,8 @@ export type RenewalCycleProps = {
   nextBillingAt?: When;
   accessEndsAt?: When;
   className?: string;
+  /** One line for the cycle rule instead of three (the registration page). */
+  compact?: boolean;
 };
 
 const date = (v: When) => (v ? new Date(v) : null);
@@ -35,8 +37,9 @@ const date = (v: When) => (v ? new Date(v) : null);
 const lastDay = (end: Date) => cycleDateLabel(new Date(end.getTime() - 1));
 const pktDay = (d: Date) => Number(new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone: "Asia/Karachi" }).format(d));
 
-function CycleLines({ cycle }: { cycle: BillingCycle }) {
+function CycleLines({ cycle, compact }: { cycle: BillingCycle; compact?: boolean }) {
   const copy = cycleCopy(cycle);
+  if (compact) return <p>{copy.short}</p>;
   return (
     <>
       <p>
@@ -70,7 +73,7 @@ export function RenewalCycle(props: RenewalCycleProps) {
     const paused = props.paid && props.enrolmentState === "PENDING";
     return box(
       <>
-        <CycleLines cycle={props.cycle} />
+        <CycleLines cycle={props.cycle} compact={props.compact} />
         {next && !inGrace && !paused && <p>Next renewal: {cycleDateLabel(next)}.</p>}
         {inGrace && next && end && (
           <p>
@@ -90,11 +93,15 @@ export function RenewalCycle(props: RenewalCycleProps) {
     return props.cohortCycle
       ? box(
           <>
-            <CycleLines cycle={props.cohortCycle} />
-            <p>
-              Your first payment covers the month you join in; your next payment is due on the{" "}
-              {ordinal(props.cohortCycle.billingDay)} of the following month.
-            </p>
+            <CycleLines cycle={props.cohortCycle} compact={props.compact} />
+            {props.compact ? (
+              <p>Your first payment covers the month you join in.</p>
+            ) : (
+              <p>
+                Your first payment covers the month you join in; your next payment is due on the{" "}
+                {ordinal(props.cohortCycle.billingDay)} of the following month.
+              </p>
+            )}
           </>,
         )
       : null;

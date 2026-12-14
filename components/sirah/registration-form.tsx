@@ -9,6 +9,8 @@ import {
 } from "@/lib/sirah/access-consent";
 import { useResidence, saveResidence } from "@/lib/sirah/use-residence";
 import {
+  createContext,
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -35,6 +37,7 @@ import { PasswordFields } from "./password-fields";
 import { AnnualPriceSummary } from "./annual-price-summary";
 import { PaymentMethods } from "./payment-methods";
 import { ManualPaymentFields } from "./manual-payment-fields";
+import { UploadedFilePreview } from "./uploads/direct-upload";
 import { priceFor } from "@/lib/sirah/catalog";
 import { PAYMENT_SUPPORT_URL } from "@/lib/sirah/support";
 import { PhoneControl } from "./phone-control";
@@ -257,6 +260,9 @@ function SubmissionConsent({
   );
 }
 const PAYMENT_TERMS_ID = "sirah-payment-terms";
+/** The cohort the page shows (the saved order's, else the quote's), for the
+ * course-start lines kept inside the terms rather than on the page. */
+const TermsCohort = createContext<Order["cohort"] | null>(null);
 /** The order's locked (versioned) terms, collapsed. */
 function TermsDetails({
   order,
@@ -266,10 +272,30 @@ function TermsDetails({
   children?: ReactNode;
 }) {
   const styles = useRegistrationStyles();
+  const cohort = useContext(TermsCohort);
   if (!order.terms) return null;
   return (
     <details className={styles.paymentTermsDetails} id={PAYMENT_TERMS_ID}>
       <summary>Payment, cancellation &amp; access terms</summary>
+      {cohort?.commencementDate && (
+        <p>
+          <strong>First paid class: </strong>
+          {firstClassDate(cohort.commencementDate)}.
+        </p>
+      )}
+      {cohort?.confirmed ? (
+        <p>
+          Course-start full-refund protection through{" "}
+          {cohort.courseStartFullRefundThrough} inclusive (Pakistan date).
+          Statutory rights remain unchanged.
+        </p>
+      ) : (
+        <p>
+          The free orientation is separate. You can save a pending
+          registration; payments requiring the teaching date remain closed
+          until the confirmed schedule is available here.
+        </p>
+      )}
       {["commitment", "cancellation", "refund", "access", "tax"].map(
         (key) => (
           <p key={key}>
@@ -475,6 +501,9 @@ export function SirahRegistrationForm({
   const [phoneError, setPhoneError] = useState("");
   const [accepted, setAccepted] = useState(false);
   const [accessConsents, setAccessConsents] = useState<SirahAccessConsents>({});
+  // Display only: the uploaded receipt, shown again once it is submitted.
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [submittedReceipt, setSubmittedReceipt] = useState<File | null>(null);
   useEffect(() => {
     setAccessConsents({});
   }, [order?.id, order?.terms?.version, billing, plan, selectedMethod]);
@@ -985,6 +1014,7 @@ export function SirahRegistrationForm({
         body = multipart;
       }
       const result = await api("/api/sirah/orders", { method: "POST", body });
+      if (manual) setSubmittedReceipt(receiptFile);
       try {
         sessionStorage.removeItem(draftKey);
       } catch {}
@@ -1268,6 +1298,7 @@ export function SirahRegistrationForm({
         method: "POST",
         body: data,
       });
+      setSubmittedReceipt(receiptFile);
       setMessage(result.message);
       const current = await api(`/api/sirah/orders/${order.id}`);
       setOrder(current.order);
@@ -1736,46 +1767,6 @@ export function SirahRegistrationForm({
       <p className={styles.introduction}>
         Create your account and choose your payment plan.
       </p>
-      {ready &&
-        (order?.cohort || quote?.cohort) &&
-        // The order summary carries a confirmed date and refund window.
-        !(checkoutLayout && !order && summaryCohort?.confirmed) && (
-        <div className={styles.notice} role="status">
-          <strong>First paid class: </strong>
-          {(order?.cohort || quote?.cohort)?.commencementDate
-            ? new Date(
-                `${(order?.cohort || quote?.cohort)!.commencementDate}T12:00:00Z`,
-              ).toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-                timeZone: "UTC",
-              })
-            : "Pending publication of the confirmed cohort date."}
-          {order?.terms?.cohortCommencementDate &&
-            order.terms.cohortCommencementDate !==
-              order.cohort.commencementDate && (
-              <p>
-                This saved booking retains {order.terms.cohortCommencementDate}{" "}
-                for its recorded refund protection. A schedule correction does
-                not shorten that protection.
-              </p>
-            )}
-          {(order?.cohort || quote?.cohort)?.confirmed ? (
-            <p>
-              Course-start full-refund protection through{" "}
-              {(order?.cohort || quote?.cohort)!.courseStartFullRefundThrough}{" "}
-              inclusive (Pakistan date). Statutory rights remain unchanged.
-            </p>
-          ) : (
-            <p>
-              The free orientation is separate. You can save a pending
-              registration; payments requiring the teaching date remain closed
-              until the confirmed schedule is available here.
-            </p>
-          )}
-        </div>
-      )}
       {ready && !user && !signedOutOrderLink && (
         <p className={styles.signIn}>
           Already have an account?{" "}
@@ -2112,7 +2103,6 @@ export function SirahRegistrationForm({
                         {formatSirahMoney(quote.amountMinor, quote.currency)}
                       </strong>
                     )}
-                    <span>Charge currency: {quote.currency}</span>
                     {plan === "MONTHLY" && (
                       <span>
                         {billing === "PK"
@@ -2194,11 +2184,6 @@ export function SirahRegistrationForm({
                   payments. These are not charged by TGA.
                 </p>
               )}
-              {billing === "PK" && plan === "MONTHLY" && selectedMethod && (
-                <p>
-                  Manual transfers require receipt verification.
-                </p>
-              )}
               {quote?.country === billing &&
                 quote?.plan === plan &&
                 !quote.methods.length && (
@@ -2243,6 +2228,7 @@ export function SirahRegistrationForm({
                       ))}
                     <ManualPaymentFields
                       onScope={(scope) => { requestKey.current = scope; }}
+                      onFileChange={setReceiptFile}
                       errors={shownFields}
                     />
                   </div>
@@ -2414,13 +2400,8 @@ export function SirahRegistrationForm({
               cancelled={!!order.cancelledAt}
               nextBillingAt={order.nextBillingAt}
               accessEndsAt={order.accessEndsAt}
+              compact
             />
-            {order.programmeEnd && (
-              <p>
-                Programme access end:{" "}
-                {new Date(order.programmeEnd).toLocaleDateString()}.
-              </p>
-            )}
             {order.plan === "ANNUAL" ? (
               <AnnualPriceSummary
                 country={order.countryCode}
@@ -2432,18 +2413,6 @@ export function SirahRegistrationForm({
                 {formatSirahMoney(order.amountMinor, order.currency)}{" "}
                 <small>per month</small>
               </h3>
-            )}
-            <p>
-              Charge currency: {order.currency}.{" "}
-              {order.marketCode === "OTHER"
-                ? "Your bank’s local conversion may vary."
-                : order.discount ? "Personal discount applied." : "Fixed regional fee."}
-            </p>
-            {order.plan === "MONTHLY" && (
-              <p>
-                12-payment comparison:{" "}
-                {formatSirahMoney(order.totalMinor, order.currency)}. Renewals are voluntary.
-              </p>
             )}
             {order.countryCode === "PK" &&
               order.plan === "MONTHLY" &&
@@ -2469,6 +2438,12 @@ export function SirahRegistrationForm({
               Awaiting bank transfer verification. TGA will check your transfer
               details and confirm enrolment after receipt is verified.
             </p>
+          )}
+          {order.paymentState === "AWAITING_REVIEW" && submittedReceipt && (
+            <UploadedFilePreview
+              file={submittedReceipt}
+              note="Submitted for verification"
+            />
           )}
           {order.paymentState === "FAILED" && order.hasBillingProfile && (
             <p className={styles.notice} role="status">
@@ -2572,11 +2547,6 @@ export function SirahRegistrationForm({
                           methods={order.methods as SirahMethod[]}
                           value={(order.method || "") as SirahMethod | ""}
                           disabled={busy}
-                          describedBy={
-                            order.countryCode === "PK" && order.plan === "MONTHLY"
-                              ? "sirah-pk-method-pricing"
-                              : undefined
-                          }
                           onChange={(method) =>
                             void reprice(
                               order.countryCode,
@@ -2602,11 +2572,6 @@ export function SirahRegistrationForm({
                           instructions only
                         </p>
                       )}
-                    {order.countryCode === "PK" && order.plan === "MONTHLY" && (
-                      <p className={styles.notice} id="sirah-pk-method-pricing">
-                        Your selected fee is shown above. Manual transfers require receipt verification.
-                      </p>
-                    )}
                     {order.method === "STRIPE" && <p>No Stripe account needed. Wallets appear on eligible devices.</p>}
                     {order.method === "STRIPE" && (
                       <p>
@@ -2725,7 +2690,7 @@ export function SirahRegistrationForm({
                             </p>
                           </div>
                           <form onSubmit={submitEvidence} className={styles.form}>
-                            <ManualPaymentFields orderId={order.id} />
+                            <ManualPaymentFields orderId={order.id} onFileChange={setReceiptFile} />
                             <SubmissionConsent
                               order={order}
                               amount={formatSirahMoney(order.amountMinor, order.currency)}
@@ -2976,11 +2941,16 @@ export function SirahRegistrationForm({
       {(!ready || !available) && feedback}
     </div>
   );
-  if (!checkoutSummary) return experience;
+  if (!checkoutSummary)
+    return (
+      <TermsCohort.Provider value={summaryCohort}>{experience}</TermsCohort.Provider>
+    );
   return (
-    <div className={styles.checkoutShell}>
-      {checkoutSummary(summaryData())}
-      {experience}
-    </div>
+    <TermsCohort.Provider value={summaryCohort}>
+      <div className={styles.checkoutShell}>
+        {checkoutSummary(summaryData())}
+        {experience}
+      </div>
+    </TermsCohort.Provider>
   );
 }

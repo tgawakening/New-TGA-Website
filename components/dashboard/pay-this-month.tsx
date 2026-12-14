@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { CurrentCycle, EarlyPay } from "@/lib/sirah/current-cycle";
 import { cycleDateLabel } from "@/lib/sirah/billing-cycle";
@@ -8,6 +8,7 @@ import { formatSirahMoney, type SirahMethod } from "@/lib/sirah/catalog";
 import { PAYMENT_SUPPORT_URL } from "@/lib/sirah/support";
 import { PaymentMethods } from "@/components/sirah/payment-methods";
 import { ReceiptUploadField } from "@/components/sirah/manual-payment-fields";
+import { UploadedFilePreview } from "@/components/sirah/uploads/direct-upload";
 import { RegistrationStylesProvider } from "@/components/sirah/registration-styles";
 import s from "./student-dashboard.module.css";
 import p from "./pay-this-month.module.css";
@@ -63,9 +64,16 @@ export function PayThisMonth({ cycles }: { cycles: CurrentCycle[] }) {
   );
 }
 
+/** The receipt a student just submitted on this card. The card outlives the
+ * form (a refresh turns DUE into PENDING_VERIFICATION), so it is kept here to
+ * show the receipt on the pending screen too. Display only. */
+const SubmittedReceipt = createContext<(file: File) => void>(() => {});
+
 function CycleCard({ cycle }: { cycle: CurrentCycle }) {
   const due = cycle.state === "DUE";
+  const [submittedReceipt, setSubmittedReceipt] = useState<File | null>(null);
   return (
+    <SubmittedReceipt.Provider value={setSubmittedReceipt}>
     <section className={`${s.card} ${due ? s.cardAttention : ""}`} aria-labelledby={`pay-${cycle.orderId}`}>
       <p className={s.cardTitle}>Pay this month</p>
       {cycle.state === "DUE" ? (
@@ -79,6 +87,11 @@ function CycleCard({ cycle }: { cycle: CurrentCycle }) {
             We have your receipt for <strong>{cycle.month}</strong> ({formatSirahMoney(cycle.amountMinor, cycle.currency)}). The TGA team
             checks it against the account and confirms it here. You don&rsquo;t need to pay again for this month.
           </p>
+          {submittedReceipt ? (
+            <div className={p.manualFields}>
+              <UploadedFilePreview file={submittedReceipt} note="Submitted for verification" />
+            </div>
+          ) : null}
         </>
       ) : cycle.state === "PROCESSING" ? (
         <>
@@ -119,6 +132,7 @@ function CycleCard({ cycle }: { cycle: CurrentCycle }) {
         </h2>
       )}
     </section>
+    </SubmittedReceipt.Provider>
   );
 }
 
@@ -321,6 +335,9 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState(false);
+  // The uploaded receipt, kept to show it again once submitted.
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const keepSubmitted = useContext(SubmittedReceipt);
 
   async function submitReceipt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -337,6 +354,7 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
       const request = evidenceRequest(order, data, cycleDueAt);
       const result = await api<{ message: string }>(request.url, request.init);
       setMessage(result.message);
+      if (receiptFile) keepSubmitted(receiptFile);
       // The server now holds this cycle as pending verification; re-read it.
       router.refresh();
     } catch (err) {
@@ -347,9 +365,16 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
 
   if (message)
     return (
-      <p className={s.notice} role="status">
-        {message}
-      </p>
+      <>
+        <p className={s.notice} role="status">
+          {message}
+        </p>
+        {receiptFile ? (
+          <div className={p.manualFields}>
+            <UploadedFilePreview file={receiptFile} note="Submitted for verification" />
+          </div>
+        ) : null}
+      </>
     );
 
   return (
@@ -363,7 +388,7 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
         verifies it before it counts as paid.
       </p>
       <div className={p.manualFields}>
-        <ReceiptUploadField orderId={order.id} label="Payment receipt (JPG, PNG, WebP or PDF, max 4MB)" onChosenChange={setChosen} />
+        <ReceiptUploadField orderId={order.id} label="Payment receipt (JPG, PNG, WebP or PDF, max 4MB)" onChosenChange={setChosen} onFileChange={setReceiptFile} />
       </div>
       {error ? (
         <p className={s.noticeError} role="alert">

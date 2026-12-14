@@ -8,11 +8,17 @@ type Item = { id: string; file: File; status: "uploading" | "done" | "error" | "
  * or failed), e.g. to enable a submit button; the submit guard below still
  * holds the form until every upload is done. preview: a drop zone, and each
  * chosen file shown as a card (a thumbnail for a photo, a type icon for a PDF
- * or document) with its own Remove button. */
-export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = false, required = false, preview = false, onScope, onChosenChange }: { purpose: UploadPurpose; scope: string; name?: string; multiple?: boolean; required?: boolean; preview?: boolean; onScope?: (scope: string) => void; onChosenChange?: (chosen: boolean) => void }) {
+ * or document) with its own Remove button. thumbnail: the plain picker with
+ * the same thumbnail / PDF icon beside the chosen file, and "Replace file"
+ * once one is chosen (a payment receipt). onFileChange: told the uploaded
+ * file (or null), so a form can still show it after submitting. Display
+ * only: the type and size checks are the same in every mode. */
+export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = false, required = false, preview = false, thumbnail = false, onScope, onChosenChange, onFileChange }: { purpose: UploadPurpose; scope: string; name?: string; multiple?: boolean; required?: boolean; preview?: boolean; thumbnail?: boolean; onScope?: (scope: string) => void; onChosenChange?: (chosen: boolean) => void; onFileChange?: (file: File | null) => void }) {
   const [items, setItems] = useState<Item[]>([]);
   const [dragging, setDragging] = useState(false);
   useEffect(() => { onChosenChange?.(items.length > 0); }, [items, onChosenChange]);
+  const uploaded = items.find(item => item.status === "done")?.file ?? null;
+  useEffect(() => { onFileChange?.(uploaded); }, [uploaded, onFileChange]);
   const [message, setMessage] = useState("");
   const requests = useRef(new Map<string, XMLHttpRequest>());
   const attempts = useRef(new Map<string, string>());
@@ -108,9 +114,10 @@ export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = 
     </div>;
   }
   return <div ref={root} className={styles.root}>
-    <label className={styles.choose}>{multiple ? "Add files" : "Choose file"}<input type="file" accept={accept} multiple={multiple} onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} /></label>
+    <label className={styles.choose}>{multiple ? "Add files" : thumbnail && items.length ? "Replace file" : "Choose file"}<input type="file" accept={accept} multiple={multiple} onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} /></label>
     <small>{limit}</small>
     {items.map(item => <div key={item.id} className={styles.item}>
+      {thumbnail && <FileThumb file={item.file} />}
       <span className={styles.filename}>{item.file.name}</span>
       {item.status === "uploading" && <><progress max={100} value={item.progress} aria-label={`Uploading ${item.file.name}`} /><span>{item.progress}%</span><button type="button" onClick={() => { attempts.current.delete(item.id); requests.current.get(item.id)?.abort(); requests.current.delete(item.id); update(item.id, { status: "cancelled", error: "Upload cancelled." }); }}>Cancel</button></>}
       {item.status === "done" && <><span>Uploaded</span><input type="hidden" name={name} value={item.token} /></>}
@@ -125,6 +132,14 @@ const sizeLabel = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 
 
 /** Browsers can draw these from a local file; HEIC/HEIF usually cannot. */
 const PREVIEWABLE = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+/** A chosen receipt as the upload shows it: thumbnail or PDF icon, name. */
+export function UploadedFilePreview({ file, note }: { file: File; note?: string }) {
+  return <div className={styles.item}>
+    <FileThumb file={file} />
+    <span className={styles.filename}>{file.name}{note ? <><br /><small>{note}</small></> : null}</span>
+  </div>;
+}
 
 /** A photo's thumbnail (a local object URL, freed when the card goes), or an
  * icon for a PDF or document. */
