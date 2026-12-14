@@ -64,14 +64,17 @@ export function SirahPartnerRevenueTable({ report }: { report: SirahPartnerRepor
 
 /**
  * Overview "Partners" section: referral-partner students, kept out of the
- * main cards above, one row per partner with students. Read-only.
+ * main cards above, one row per partner with students. Read-only. The revenue
+ * column is for the Super Admin only (`showRevenue`), like the revenue card.
  */
 export function SirahPartnersSection({
   reports,
   monthName,
+  showRevenue,
 }: {
   reports: SirahPartnerReport[];
   monthName: string;
+  showRevenue: boolean;
 }) {
   return (
     <section className={styles.panel} aria-labelledby="sirah-partners-title">
@@ -80,9 +83,13 @@ export function SirahPartnersSection({
           <h3 id="sirah-partners-title">Partners</h3>
           <p className={styles.caption}>
             Students referred by a collaborator. They are not in the counts
-            above, which cover TGA&apos;s own students. Revenue is the{" "}
-            {monthName} fees collected from each partner&apos;s students, split
-            between TGA and the partner.
+            above, which cover TGA&apos;s own students.
+            {showRevenue && (
+              <>
+                {" "}Revenue is the {monthName} fees collected from each
+                partner&apos;s students, split between TGA and the partner.
+              </>
+            )}
           </p>
         </div>
         <a className="ga-admin-outline-btn" href="/admin/sirah/partners">
@@ -101,7 +108,7 @@ export function SirahPartnersSection({
                 <th scope="col" className={styles.num}>Students</th>
                 <th scope="col" className={styles.num}>{monthName} paid</th>
                 <th scope="col" className={styles.num}>{monthName} pending</th>
-                <th scope="col">Revenue (gross · TGA share · partner share)</th>
+                {showRevenue && <th scope="col">Revenue (gross · TGA share · partner share)</th>}
               </tr>
             </thead>
             <tbody>
@@ -113,7 +120,7 @@ export function SirahPartnersSection({
                   <td className={styles.num}>{count(report.totals.students)}</td>
                   <td className={styles.num}>{count(report.totals.paid)}</td>
                   <td className={styles.num}>{count(report.totals.pending)}</td>
-                  <td>
+                  {showRevenue && <td>
                     {report.revenue.length === 0
                       ? "–"
                       : report.revenue.map((currency) => {
@@ -125,7 +132,7 @@ export function SirahPartnersSection({
                             </div>
                           );
                         })}
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>

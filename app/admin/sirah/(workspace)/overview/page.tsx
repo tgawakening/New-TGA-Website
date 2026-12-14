@@ -123,7 +123,13 @@ export default async function SirahOverviewPage({
           </div>
         </div>
       </section>
-      {partners && <SirahPartnersSection reports={partners} monthName={billing.monthName} />}
+      {partners && (
+        <SirahPartnersSection
+          reports={canViewTotals ? partners : partners.map((report) => ({ ...report, revenue: [] }))}
+          monthName={billing.monthName}
+          showRevenue={canViewTotals}
+        />
+      )}
       {feeMonth && (
         <SirahFeeMonthCard
           monthName={feeMonth.monthName}

@@ -12,7 +12,8 @@ const count = (value: number) => value.toLocaleString("en-GB");
 
 /** Referral partners: each partner's students, their status this billing
  * month, the revenue split, and a CSV to share with the partner. Super Admin
- * and Managers. Read-only. */
+ * and Managers; the revenue split (money totals) is for the Super Admin only,
+ * like the Overview revenue card. Read-only. */
 export default async function SirahPartnersPage({
   searchParams,
 }: {
@@ -21,6 +22,7 @@ export default async function SirahPartnersPage({
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
   if (access.role !== "SUPER_ADMIN" && access.role !== "MANAGER") redirect("/admin/sirah/overview");
+  const canViewTotals = access.role === "SUPER_ADMIN";
   const codes = await sirahPartnerCodes();
   const requested = (await searchParams).partner;
   const code = typeof requested === "string" && codes.includes(requested) ? requested : codes[0];
@@ -42,7 +44,8 @@ export default async function SirahPartnersPage({
             <h2>{report.name}</h2>
             <p>
               Students referred by {report.name}, kept apart from TGA&apos;s own
-              students on the Overview and the Students list. {partnerSplitLabel(report)}.
+              students on the Overview and the Students list.
+              {canViewTotals && <> {partnerSplitLabel(report)}.</>}
             </p>
           </div>
           <a
@@ -73,7 +76,7 @@ export default async function SirahPartnersPage({
         </p>
       </section>
 
-      <section className={styles.panel} aria-labelledby="sirah-partner-revenue-title">
+      {canViewTotals && <section className={styles.panel} aria-labelledby="sirah-partner-revenue-title">
         <div className={styles.head}>
           <div>
             <h3 id="sirah-partner-revenue-title">{month} revenue split</h3>
@@ -85,7 +88,7 @@ export default async function SirahPartnersPage({
           </div>
         </div>
         <SirahPartnerRevenueTable report={report} />
-      </section>
+      </section>}
 
       <section className={styles.panel} aria-labelledby="sirah-partner-roster-title">
         <div className={styles.head}>
