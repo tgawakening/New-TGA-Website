@@ -18,6 +18,7 @@ export function studentFixture(now: Date, clock: ClassroomClock): StudentToday {
     zone: clock.zoneName,
     enrolled: true,
     partner: null,
+    fee: { state: "due", month: "December 2026", amount: "PKR 3,000.00", due: "7 Dec", action: "upload", rejected: false },
     nextClass: cls("s-next", "The Year of Sorrow and the journey to Ṭāʾif", new Date(now.getTime() + 2 * 60 * MIN + 14 * MIN), clock, "upcoming"),
     todayTask: { id: "t1", title: "Reflection: what did patience look like in Makkah?", status: "not_started", href: "#", context: "From Week 6 · The boycott years" },
     continueItem: { title: "Week 6 · The boycott of Banū Hāshim", detail: "Recording · Thu 27 Nov", href: "#", external: false },

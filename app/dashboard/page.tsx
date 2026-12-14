@@ -22,10 +22,8 @@ import { featureOpen } from "@/lib/app/launch-flags";
 import { TEACHER_ACCOUNT_HREF } from "@/lib/app/nav";
 import { resolveTodayViewer } from "@/lib/today/viewer";
 import { classroomClock } from "@/components/indigo/classroom/clock";
-import { currentCycle, shownDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
-import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
-import { readFlatAgreedFacts } from "@/services/sirah-bespoke-signals.service";
-import { planSnapshot } from "@/services/sirah-payment-plan.service";
+import { shownDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
+import { cyclesForOrders } from "@/lib/sirah/student-cycles";
 import {
   processDueManualSubscriptions,
   reconcileMissingStripeSubscriptions,
@@ -96,48 +94,9 @@ export default async function DashboardPage() {
     : [];
   const hasCurrent = sirahOrders.length > 0;
   // "Pay this month": the cycle each enrolled monthly order owes now, decided
-  // here on the server from stored state (lib/sirah/current-cycle.ts). The
+  // on the server from stored state (lib/sirah/student-cycles.ts). The
   // payment endpoints keep their own checks; this only picks the screen.
-  const cycleNow = new Date();
-  const payThisMonth: CurrentCycle[] = [];
-  for (const order of sirahOrders) {
-    const cancelled = !!order.cancelledAt;
-    const onLedger = !!order.paymentPlan && isPaidManualMonthly(order);
-    const ledger = onLedger ? (await planSnapshot(prisma, order.id, cycleNow).catch(() => null))?.periods ?? null : null;
-    // A ledger plan that cannot be read shows nothing rather than a wrong "Paid".
-    if (onLedger && !ledger) continue;
-    const cycle = { cycleBillingDay: order.cycleBillingDay, cycleGraceDay: order.cycleGraceDay, cycleFirstDueAt: order.cycleFirstDueAt };
-    const result = currentCycle(
-      {
-        id: order.id,
-        plan: order.plan,
-        method: order.method,
-        paymentState: order.paymentState,
-        enrolmentState: order.enrolmentState,
-        paidCount: order.paidCount,
-        cancelled,
-        hasBillingProfile: !!order.providerSubscriptionId,
-        amountMinor: order.amountMinor,
-        currency: order.currency,
-        nextDueAt: nextDue({ plan: order.plan, paidCount: order.paidCount, cancelled, nextBillingAt: order.nextBillingAt, cycle }),
-        accessEndsAt: order.accessEndsAt,
-        cycle,
-        ledger,
-        early: {
-          hasPaymentPlan: !!order.paymentPlan,
-          refundedMinor: order.refundedMinor,
-          archived: false, // archived orders are not listed here
-          // Only a flat agreed amount is offered early payment; staff-managed
-          // arrangements are not (lib/sirah/standard-monthly.ts).
-          ...(await readFlatAgreedFacts(prisma, { id: order.id, userId: refreshedUser.id, pricingVersion: order.pricingVersion })),
-          nextBillingAt: order.nextBillingAt,
-          programmeEnd: order.programmeEnd,
-        },
-      },
-      cycleNow,
-    );
-    if (result) payThisMonth.push(result);
-  }
+  const payThisMonth: CurrentCycle[] = await cyclesForOrders(sirahOrders, refreshedUser.id, new Date());
   // Registration rows written by the Sīrah confirmation store amounts in minor
   // units, like their order (lib/money-display.ts). Display only.
   const sirahRegistrationIds = new Set(sirahOrders.flatMap((order) => (order.registrationId ? [order.registrationId] : [])));

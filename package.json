@@ -26,6 +26,7 @@
     "test:sirah-standard-monthly": "node --conditions=react-server --import tsx --test scripts/test-sirah-standard-monthly.ts",
     "test:admin-paid-monthly": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-admin-paid-monthly.ts",
     "test:sirah-flat-agreed-approval": "node --conditions=react-server --import tsx --test scripts/test-sirah-flat-agreed-approval.ts",
+    "test:sirah-lms-receipt-review": "node --conditions=react-server --import tsx --test scripts/test-sirah-lms-receipt-review.ts",
     "test:sirah-ledger-in-app": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-sirah-ledger-in-app.ts",
     "sirah:migrate-standard-monthly": "node --conditions=react-server --import tsx scripts/migrate-standard-monthly-off-plan.ts",
     "sirah:fix-december-due": "node --conditions=react-server --import tsx scripts/sirah-fix-december-due.ts",

@@ -3,6 +3,8 @@
  * lib/today/fixtures.ts. Dates travel as ISO strings plus preformatted labels
  * in the viewer's own time zone. */
 
+import type { StudentFee } from "./fees";
+
 export type ClassPhase = "upcoming" | "live" | "past" | "cancelled";
 
 export type ClassItem = {
@@ -42,6 +44,8 @@ export type StudentToday = {
   enrolled: boolean;
   /** Referral partner's display name, from the order's partnerCode; null for direct students. Display only. */
   partner: string | null;
+  /** "Your monthly fee": receipt-paying students only (lib/today/fees.ts); null otherwise. */
+  fee: StudentFee | null;
   nextClass: ClassItem | null;
   todayTask: TaskItem | null;
   continueItem: { title: string; detail: string; href: string; external: boolean } | null;
