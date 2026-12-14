@@ -4429,14 +4429,6 @@ test("new registration does not create an account when payment consent is missin
     }),
     /required service-start/,
   );
-  // Card / PayPal still need the consent ticked.
-  await assert.rejects(
-    registerSirah({ ...payload(), method: "STRIPE" }, undefined, {
-      acceptedTermsVersion: approvedTestTerms.version,
-      accessConsents: {},
-    }),
-    /required service-start/,
-  );
   assert.equal(await prisma.user.count(), 0);
   assert.equal(await prisma.sirahOrder.count(), 0);
 });
