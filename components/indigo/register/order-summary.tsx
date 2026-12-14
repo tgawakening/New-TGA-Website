@@ -4,8 +4,9 @@ import type { CheckoutSummaryData } from "@/components/sirah/registration-form";
 import { SealMark } from "../ornaments";
 import s from "./order-summary.module.css";
 
-/** The checkout's trust anchor. Presentational: every value comes from the
- * registration form's own state, and a line with no value is left out.
+/** The checkout's trust anchor: course, plan, fee and the secure-payment
+ * note. Presentational: every value comes from the registration form's own
+ * state, and a line with no value is left out.
  * Desktop shows it in full; below 1024px it folds into a one-line bar. */
 export function OrderSummary({ summary }: { summary: CheckoutSummaryData }) {
   const [open, setOpen] = useState(false);
@@ -47,12 +48,6 @@ export function OrderSummary({ summary }: { summary: CheckoutSummaryData }) {
             <dt>Plan</dt>
             <dd>{summary.planLabel}</dd>
           </div>
-          {summary.firstClass && (
-            <div>
-              <dt>First class</dt>
-              <dd>{summary.firstClass}</dd>
-            </div>
-          )}
           {summary.discountLabel && (
             <div>
               <dt>Discount</dt>
@@ -68,11 +63,9 @@ export function OrderSummary({ summary }: { summary: CheckoutSummaryData }) {
           <span className={s.priceNote}>{summary.priceNote}</span>
         </div>
 
-        <p className={s.reassure}>
-          {summary.refundThrough
-            ? `Course-start full-refund protection through ${summary.refundThrough} inclusive (Pakistan date). Statutory rights remain unchanged.`
-            : "You can read the full refund and cancellation terms before you pay."}
-        </p>
+        {/* The first class date, refund window and statutory wording are in
+            the order's payment terms, opened from the line by the pay button. */}
+        <p className={s.reassure}>Refund and cancellation terms are shown before you pay.</p>
 
         <p className={s.secure}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

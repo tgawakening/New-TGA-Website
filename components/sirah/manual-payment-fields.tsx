@@ -12,10 +12,12 @@ export function ManualPaymentFields({
   errors = {},
   orderId,
   onScope,
+  onFileChange,
 }: {
   errors?: Record<string, string[]>;
   orderId?: string;
   onScope?: (scope: string) => void;
+  onFileChange?: (file: File | null) => void;
 }) {
   const styles = useRegistrationStyles();
   const [scope] = useState(() => orderId || crypto.randomUUID());
@@ -25,6 +27,7 @@ export function ManualPaymentFields({
         orderId={orderId}
         scope={scope}
         onScope={onScope}
+        onFileChange={onFileChange}
         label="Payment receipt (JPG, PNG, WebP or PDF, max 4MB)"
         error={
           errors.receipt?.[0] ? (
@@ -51,6 +54,7 @@ export function ReceiptUploadField({
   error,
   label = "Payment receipt (JPG, PNG, WebP or PDF)",
   onChosenChange,
+  onFileChange,
 }: {
   orderId?: string;
   /** Upload scope; defaults to the order id. */
@@ -59,12 +63,13 @@ export function ReceiptUploadField({
   error?: ReactNode;
   label?: string;
   onChosenChange?: (chosen: boolean) => void;
+  onFileChange?: (file: File | null) => void;
 }) {
   const uploadScope = scope || orderId;
   return (
     <div>
       <span>{label}</span>
-      {uploadScope && <DirectUpload purpose={orderId ? "evidence" : "registration"} scope={uploadScope} name="receiptToken" required={Boolean(orderId)} onScope={onScope} onChosenChange={onChosenChange} />}
+      {uploadScope && <DirectUpload purpose={orderId ? "evidence" : "registration"} scope={uploadScope} name="receiptToken" required={Boolean(orderId)} onScope={onScope} onChosenChange={onChosenChange} onFileChange={onFileChange} thumbnail />}
       <small>Keep the amount and transaction reference readable.</small>
       {error}
     </div>

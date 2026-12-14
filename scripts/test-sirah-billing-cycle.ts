@@ -304,6 +304,8 @@ test("the student-facing wording", () => {
     grace: "Grace period: until the 15th",
     explain:
       "Your monthly payment is due on the 7th, the day the cohort's month begins; if it hasn't been paid by then, your access continues until the end of the 15th, and after that it pauses until the payment is received.",
+    short:
+      "Due monthly on the 7th, grace until the 15th; access pauses after that until payment is received.",
   });
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 28].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "28th"]);
   assert.equal(cycleCopy({ billingDay: 1, graceDay: 3 }).due, "Renewal due: 1st of each month");

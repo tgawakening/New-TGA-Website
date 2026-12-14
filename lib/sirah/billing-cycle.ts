@@ -255,6 +255,8 @@ export function cycleCopy(cycle: BillingCycle) {
     due: `Renewal due: ${due} of each month`,
     grace: `Grace period: until the ${grace}`,
     explain: `Your monthly payment is due on the ${due}, the day the cohort's month begins; if it hasn't been paid by then, your access continues until the end of the ${grace}, and after that it pauses until the payment is received.`,
+    /** The same rule in one line, for the registration page. */
+    short: `Due monthly on the ${due}, grace until the ${grace}; access pauses after that until payment is received.`,
   };
 }
 
