@@ -10,7 +10,7 @@ type CreditState = { paidCount: number; paidMinor: number; nextBillingAt: string
 type MonthlyCredit = { currency: string; agreedMinor: number; method: string | null; blocker: string | null; before: CreditState; after: CreditState | null };
 const day = (value: string | null) => (value ? value.slice(0, 10) : "none");
 type Ledger = { monthlyCredit: MonthlyCredit | null; cycle: BillingCycle; paymentPlan: PaymentPlan | null; settlements: { id: string; currency: string; amountMinor: number }[]; currency: string; ledgerFeeMinor: number | null; ledgerFeeCurrency: string | null; agreement: { filename: string } | null; ledgerPayments: { id: string; periodId: string | null; amountMinor: number; currency: string; method: string; receivedAt: string; note: string | null }[] };
-export function AdminLedger({ id, canEdit, canRemovePayment, onFeeSaved, onPlanSaved, onPaymentRemoved }: { id: string; canEdit: boolean; canRemovePayment: boolean; onPaymentRemoved?: () => void; onFeeSaved?: (fee: { ledgerFeeMinor: number | null; ledgerFeeCurrency: string | null }) => void; onPlanSaved?: (planMonthlyMinor: number | null) => void }) {
+export function AdminLedger({ id, orderPlan, canEdit, canRemovePayment, onFeeSaved, onPlanSaved, onPaymentRemoved }: { id: string; orderPlan?: string | null; canEdit: boolean; canRemovePayment: boolean; onPaymentRemoved?: () => void; onFeeSaved?: (fee: { ledgerFeeMinor: number | null; ledgerFeeCurrency: string | null }) => void; onPlanSaved?: (planMonthlyMinor: number | null) => void }) {
   const [data, setData] = useState<Ledger | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -89,7 +89,7 @@ export function AdminLedger({ id, canEdit, canRemovePayment, onFeeSaved, onPlanS
       {currencyMismatch && <p role="alert">The course fee or ledger entries have a different or unknown currency. Reconcile them before relying on the balance or generating a new link.</p>}
       {!data.paymentPlan && <p>Outstanding: {data.ledgerFeeMinor === null ? "Set the course fee first" : currencyMismatch ? "Unavailable: currencies differ" : formatSirahMoney(Math.max(0, data.ledgerFeeMinor - received), data.currency)}</p>}
       </div><p className={styles.hint}>Existing payment records are separate; enter previously received payments here once.</p>
-      <AdminPaymentPlan id={id} currency={data.currency} plan={data.paymentPlan} unlinkedPayments={data.ledgerPayments.filter(payment => !payment.periodId)} canEdit={canEdit} cycle={data.cycle} reload={load} onSaved={onPlanSaved} />
+      <AdminPaymentPlan id={id} orderPlan={orderPlan} currency={data.currency} plan={data.paymentPlan} unlinkedPayments={data.ledgerPayments.filter(payment => !payment.periodId)} canEdit={canEdit} cycle={data.cycle} reload={load} onSaved={onPlanSaved} />
       {canEdit && <>
         {!data.paymentPlan && <>
         <div className={styles.linkSection}><label>Link amount ({data.currency}; leave blank for the full balance) <input type="number" min="0" step="any" value={linkAmount} onChange={event => setLinkAmount(event.target.value)} /></label>{" "}
