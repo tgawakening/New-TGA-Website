@@ -91,3 +91,9 @@ jobs:
         # Pure check: the dashboard Admin Panel link follows the signed-in account.
         if: ${{ !cancelled() }}
         run: npm run test:dashboard-admin-link
+
+      - name: test:sirah-lms-receipt-review
+        # In-memory database; a student's receipt is a pending review item,
+        # only staff approval records the month, Today shows receipt payers only.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-lms-receipt-review

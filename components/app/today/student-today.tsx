@@ -10,6 +10,7 @@ import { CourseCard } from "../course-card";
 import { EmptyState } from "../empty-state";
 import { ProgressRing } from "../progress-ring";
 import { TodayHeader } from "./parts";
+import { FeeCard } from "./fee-card";
 
 /* Student-facing: 18px body (text-lg on the wrapper), 44px+ targets. */
 export function StudentTodayView({ data, date }: { data: StudentToday; date: string }) {
@@ -24,6 +25,11 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
             action={{ label: "Check my registration", href: "/dashboard" }}
           />
         </Card>
+        {data.fee ? (
+          <section aria-labelledby="fee-title" className="mt-5">
+            <FeeCard fee={data.fee} />
+          </section>
+        ) : null}
       </div>
     );
   }
@@ -31,6 +37,13 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
   const { tasks } = data;
   const allDone = tasks.total > 0 && tasks.submitted >= tasks.total;
   const left = tasks.total - tasks.submitted;
+  // A month that is due comes first; otherwise the fee sits beside the course.
+  const feeDue = data.fee?.state === "due";
+  const feeSection = data.fee ? (
+    <section aria-labelledby="fee-title" className={feeDue ? "lg:col-span-2" : undefined}>
+      <FeeCard fee={data.fee} />
+    </section>
+  ) : null;
 
   return (
     <div className="text-lg">
@@ -42,6 +55,7 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
       />
 
       <div className="grid gap-5 lg:grid-cols-2 lg:gap-6" data-stagger>
+        {feeDue ? feeSection : null}
         <section aria-label="Next live class" className="lg:col-span-2">
           {data.nextClass ? (
             <SessionCard session={data.nextClass} external={Boolean(data.nextClass.joinable)} />
@@ -133,6 +147,8 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
             newActivity={data.course.newActivity}
           />
         </section>
+
+        {feeDue ? null : feeSection}
       </div>
     </div>
   );

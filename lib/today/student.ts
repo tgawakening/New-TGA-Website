@@ -8,6 +8,8 @@ import { unreadCount, SCHEDULE_LINK, CLASSROOM_LINK } from "@/lib/lms/notificati
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG, SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { partnerByCode } from "@/lib/sirah/partners";
+import { studentCurrentCycles } from "@/lib/sirah/student-cycles";
+import { studentFee } from "./fees";
 import type { ClassroomClock } from "@/components/indigo/classroom/clock";
 import { toClassItem } from "./time";
 import { studentChip } from "@/lib/classwork/status";
@@ -18,11 +20,15 @@ const taskHref = (id: string) => `/classes/tasks/${encodeURIComponent(id)}`;
 /** The student's Today, from the same paid + active rule the classroom uses.
  * Not allowed -> `enrolled: false` and nothing else is read. */
 export async function loadStudentToday(userId: string, firstName: string, clock: ClassroomClock, now = new Date()): Promise<StudentToday> {
+  // The monthly fee is shown whether or not the classroom is open: a student
+  // paused for an unpaid month needs it most. A read failure hides the tile.
+  const fee = studentFee(await studentCurrentCycles(userId, now).catch(() => []));
   const empty: StudentToday = {
     firstName,
     zone: clock.zoneName,
     enrolled: false,
     partner: null,
+    fee,
     nextClass: null,
     todayTask: null,
     continueItem: null,
@@ -88,6 +94,7 @@ export async function loadStudentToday(userId: string, firstName: string, clock:
     enrolled: true,
     // A code with no config entry shows nothing rather than a raw code.
     partner: partnerByCode(order?.partnerCode)?.name ?? null,
+    fee,
     nextClass,
     todayTask,
     continueItem,
