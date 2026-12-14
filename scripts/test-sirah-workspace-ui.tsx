@@ -87,6 +87,7 @@ test("revenue card shows TGA's own collected, outstanding and methods, with no p
   assert.match(html, /Collected from 2 students/);
   assert.match(html, /Outstanding:/);
   assert.match(html, /JazzCash/);
+  assert.match(html, /CSV covers TGA&#x27;s own students only/);
   assert.doesNotMatch(html, /Filter revenue by referral source/);
   assert.doesNotMatch(html, /overview\?partner=/);
   assert.doesNotMatch(html, /TGA net revenue|Partner share|after partner/);
