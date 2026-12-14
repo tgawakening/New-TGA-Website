@@ -35,6 +35,7 @@ import { AnnotationLayer, type AnnotationColor, type AnnotationTool, type NewAnn
 import { RubricControl } from "./rubric-control";
 import { CommentThread } from "./comment-thread";
 import { VoiceNoteRecorder } from "./voice-note-recorder";
+import { SharedLink } from "./shared-link";
 
 /* The teacher / manager review workspace (Part C).
  * Left: the submitted file in the shared Phase 2 viewer, with the annotation
@@ -411,15 +412,22 @@ export function ReviewWorkspace({ data, actions, onNavigate, resourceSource = RE
               </div>
             ) : null}
 
-            {(current.answer || current.link || !current.files.length) && (
+            {current.link && (
+              <Card className="gap-2">
+                <h2 className="text-sm font-semibold text-muted-foreground">Google Docs link</h2>
+                <SharedLink href={current.link} label="Open the document" />
+              </Card>
+            )}
+            {/* Typed notes: no longer collected, but work handed in with them still shows them. */}
+            {current.answer && (
               <Card>
                 <h2 className="text-sm font-semibold text-muted-foreground">Typed notes</h2>
-                {current.answer ? <p className="text-lg whitespace-pre-wrap">{current.answer}</p> : <p className="text-muted-foreground">No typed notes.</p>}
-                {current.link && (
-                  <a href={current.link} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary hover:underline">
-                    Open the link they shared
-                  </a>
-                )}
+                <p className="text-lg whitespace-pre-wrap">{current.answer}</p>
+              </Card>
+            )}
+            {!current.answer && !current.link && !current.files.length && (
+              <Card>
+                <p className="text-muted-foreground">Nothing was attached to this work.</p>
               </Card>
             )}
             <details className="rounded-lg border border-border bg-card p-4">

@@ -1,6 +1,7 @@
 import type { CurrentCycle } from "@/lib/sirah/current-cycle";
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
+import { STUDENT_ACCOUNT_HREF } from "@/lib/app/nav";
 
 /* "Your monthly fee" on the student's Today: a summary of the cycle My account
  * already shows (lib/sirah/current-cycle.ts), with a link to that card, where
@@ -11,7 +12,7 @@ import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
  * Card and PayPal students are charged automatically, and scholarship orders
  * have no payment method and no monthly cycle, so neither gets this tile. */
 
-export const FEES_HREF = "/dashboard#payments";
+export const FEES_HREF = STUDENT_ACCOUNT_HREF;
 
 export type StudentFee =
   | {

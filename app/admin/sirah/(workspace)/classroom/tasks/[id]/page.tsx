@@ -49,7 +49,7 @@ export default async function AdminTaskDetail({ params, searchParams }: { params
     <section className={styles.card}><h3 className={styles.cardTitle}>Submissions ({task.submissions.length})</h3>
       {task.submissions.length ? <ul className={styles.rows}>{task.submissions.map(submission => <li key={submission.id} className={styles.row}><div>
         <strong>{submission.student.fullName}</strong> · {submission.student.email}<p>Submitted <time dateTime={submission.submittedAt.toISOString()}>{submission.submittedAt.toUTCString()}</time></p>
-        <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{submission.answer}</p>{submission.link && <p><a href={submission.link} target="_blank" rel="noopener noreferrer">Open submitted link</a></p>}{submission.attachments.length > 0 && <ul>{submission.attachments.map(file => <li key={file.id}><a href={`/api/sirah/tasks/attachments/${encodeURIComponent(file.id)}`}>{file.filename}</a></li>)}</ul>}
+        {submission.answer && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{submission.answer}</p>}{submission.link && <p><a href={submission.link} target="_blank" rel="noopener noreferrer">Open the Google Docs link</a></p>}{submission.attachments.length > 0 && <ul>{submission.attachments.map(file => <li key={file.id}><a href={`/api/sirah/tasks/attachments/${encodeURIComponent(file.id)}`}>{file.filename}</a></li>)}</ul>}
       </div></li>)}</ul> : <p>No submissions yet.</p>}
     </section>
   </section>;

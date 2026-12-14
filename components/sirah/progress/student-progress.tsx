@@ -16,8 +16,8 @@ function pill(submitted: boolean) { return <span className={`${s.pill} ${submitt
 function Submission({ submission }: { submission: CohortData["submissions"][number] }) {
   return <div className={s.submission}>
     <p className={s.submittedAt}>Submitted <time dateTime={submission.submittedAt.toISOString()}>{submission.submittedAt.toUTCString()}</time></p>
-    <p className={s.answer}>{submission.answer}</p>
-    {submission.link && <p><a href={submission.link} target="_blank" rel="noopener noreferrer">Open submitted link</a></p>}
+    {submission.answer && <p className={s.answer}>{submission.answer}</p>}
+    {submission.link && <p><a href={submission.link} target="_blank" rel="noopener noreferrer">Open the Google Docs link</a></p>}
     {submission.attachments.length > 0 && <ul className={s.files}>{submission.attachments.map((file) => <li key={file.id}><a href={`/api/sirah/tasks/attachments/${encodeURIComponent(file.id)}`}>{file.filename}</a></li>)}</ul>}
   </div>;
 }

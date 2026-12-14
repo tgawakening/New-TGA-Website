@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sirahStudentCohortAccess } from "./access";
 import { studentMaySubmit } from "@/lib/classwork/status";
+import { checkHandinLink } from "@/lib/classwork/handin-link";
 
 const marker = "video/x-external-recording";
 const idPattern = /^[A-Za-z0-9_-]{1,191}$/;
@@ -30,13 +31,11 @@ export function validateTask(title: string, body: string) {
 
 /** `allowEmpty`: typed notes are optional when the submission has files. */
 export function validateAnswer(answer: string, link: string, allowEmpty = false) {
-  answer = answer.trim(); link = link.trim();
+  answer = answer.trim();
   if ((!answer && !allowEmpty) || answer.length > 50000) throw new Error("Enter an answer of up to 50,000 characters.");
-  if (link) {
-    try { const url = new URL(link); if (url.protocol !== "https:" || url.username || url.password || link.length > 1024) throw new Error(); }
-    catch { throw new Error("Use a valid HTTPS link of up to 1,024 characters."); }
-  }
-  return { answer, link: link || null };
+  const checked = checkHandinLink(link);
+  if (!checked.ok) throw new Error(checked.error);
+  return { answer, link: checked.link };
 }
 
 export function visibleWhere(cohortId: string, now: Date): Prisma.LmsTaskWhereInput {
@@ -72,14 +71,17 @@ export async function studentTaskDetail(studentId: string, taskId: string, now =
 }
 
 /**
- * Submit (or resubmit) the signed-in student's work: typed notes and/or up to
- * 5 files. Phase 3 review rules (lib/classwork/status): editable until a
+ * Submit (or resubmit) the signed-in student's work: up to 5 files and/or a
+ * shared Google Docs link. Typed notes are no longer collected: the student
+ * forms pass `answer` null, which leaves any notes already saved untouched
+ * (a new row stores ""), so earlier submissions still show them. Phase 3 review rules (lib/classwork/status): editable until a
  * teacher starts reviewing, then locked until feedback comes back as "Needs
  * another try". Every (re)submission is status SUBMITTED. Returns the new
  * attachment ids so the caller can queue their previews.
  */
-export async function submitTask(studentId: string, taskId: string, answer: string, link: string, attachments: { key: string; filename: string; type: string; size: number }[] = []) {
-  const input = validateAnswer(answer, link, true);
+export async function submitTask(studentId: string, taskId: string, answer: string | null, link: string, attachments: { key: string; filename: string; type: string; size: number }[] = []) {
+  const typed = answer !== null;
+  const input = validateAnswer(answer ?? "", link, true);
   const access = await sirahStudentCohortAccess(studentId);
   if (!idPattern.test(taskId) || !access.allowed || !access.cohortId || !(await tasksAvailable())) throw new Error("This task is not available.");
   const cohortId = access.cohortId;
@@ -91,12 +93,12 @@ export async function submitTask(studentId: string, taskId: string, answer: stri
     const previous = await tx.lmsTaskSubmission.findUnique({ where: { taskId_studentId: { taskId, studentId } }, select: { id: true, status: true, reviewOutcome: true } });
     if (previous && !studentMaySubmit(previous)) throw new Error("Your teacher is looking at this work now. You can change it if they send it back.");
     const kept = previous ? await tx.lmsTaskAttachment.count({ where: { submissionId: previous.id } }) : 0;
-    if (!input.answer && !attachments.length && !kept) throw new Error("Write your answer or attach a photo or file.");
+    if (!input.answer && !input.link && !attachments.length && !kept) throw new Error(typed ? "Write your answer or attach a photo or file." : "Attach a file or paste a Google Docs link.");
     const cycle = { status: "SUBMITTED", reviewOutcome: null, reviewedAt: null, reviewedByUserId: null };
     const submission = await tx.lmsTaskSubmission.upsert({
       where: { taskId_studentId: { taskId, studentId } },
       create: { taskId, studentId, ...input, ...cycle },
-      update: { ...input, ...cycle, submittedAt: new Date() },
+      update: { ...(typed ? input : { link: input.link }), ...cycle, submittedAt: new Date() },
     });
     const attachmentIds: string[] = [];
     if (attachments.length) {

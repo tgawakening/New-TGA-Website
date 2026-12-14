@@ -16,13 +16,15 @@ type SubmitState = { error?: string; submittedAt?: string };
 export async function submitWork(_state: SubmitState, form: FormData): Promise<SubmitState> {
   const identity = await getSessionIdentity();
   if (!identity) return { error: "Please sign in again before handing in your work." };
-  const id = form.get("taskId"), answer = form.get("answer");
+  // Files and/or a Google Docs link. Typed notes are no longer collected (null
+  // leaves any earlier notes on the submission as they were).
+  const id = form.get("taskId"), link = form.get("link");
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,191}$/.test(id)) return { error: "This task is not available." };
   try {
     const tokens = form.getAll("attachmentToken");
     if (tokens.length > 5 || tokens.some((t) => typeof t !== "string")) throw new Error("Choose up to 5 files.");
     const files = await Promise.all((tokens as string[]).map((token) => verifyDirectUpload(token, "task", id, identity.id)));
-    const result = await submitTask(identity.id, id, typeof answer === "string" ? answer : "", "", files);
+    const result = await submitTask(identity.id, id, null, typeof link === "string" ? link : "", files);
     for (const fileId of result.attachmentIds) await enqueueTargetPreview("task-file", fileId);
   } catch (cause) {
     return { error: cause instanceof Error && !cause.constructor.name.startsWith("Prisma") ? cause.message : "Your work could not be saved. Please try again." };

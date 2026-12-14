@@ -85,3 +85,20 @@ test("submission is scoped to the signed-in student and drafts or other cohorts 
   await assert.rejects(() => tasks.submitTask("studentA", "one", "answer", "javascript:alert(1)"));
   assert.equal(submissions.length, 2);
 });
+
+test("hand-in without typed notes: files or a Google Docs link, and earlier notes are kept as they were", async () => {
+  // A new submission by link only stores no notes.
+  await tasks.submitTask("studentA", "one", null, "docs.google.com/document/d/abc/edit");
+  const mine = () => submissions.find(s => s.studentId === "studentA");
+  assert.equal(mine()?.answer, "");
+  assert.equal(mine()?.link, "https://docs.google.com/document/d/abc/edit");
+  // Nothing at all is refused.
+  await assert.rejects(() => tasks.submitTask("studentA", "one", null, ""), /Attach a file or paste a Google Docs link/);
+  await assert.rejects(() => tasks.submitTask("studentA", "one", null, "not a link"));
+  await assert.rejects(() => tasks.submitTask("studentA", "one", null, "http://docs.google.com/x"));
+  // Work handed in earlier with typed notes keeps them when handed in again.
+  submissions = [{ taskId: "one", studentId: "studentB", answer: "Legacy typed notes", link: null, submittedAt: new Date() }];
+  await tasks.submitTask("studentB", "one", null, "https://drive.google.com/file/d/xyz/view");
+  assert.equal(submissions[0].answer, "Legacy typed notes");
+  assert.equal(submissions[0].link, "https://drive.google.com/file/d/xyz/view");
+});

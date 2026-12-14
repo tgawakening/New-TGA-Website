@@ -14,6 +14,7 @@ import { PreviewSourceProvider, SPONSOR_SOURCE, type PreviewSource } from "@/com
 import { AnnotationLayer } from "@/components/classwork/annotation-layer";
 import { CommentThread } from "@/components/classwork/comment-thread";
 import { RubricControl } from "@/components/classwork/rubric-control";
+import { SharedLink } from "@/components/classwork/shared-link";
 import { initials } from "@/components/majlis/initials";
 import { TaskBar } from "./sponsored-student-card";
 
@@ -116,6 +117,7 @@ export function SponsoredStudentView({ data, basePath, fileSource = SPONSOR_SOUR
               </div>
               <p className="text-sm text-muted-foreground">Handed in {dateFmt.format(new Date(focus.submission.submittedAt))}</p>
               {focus.submission.answer && <p className="rounded-md bg-muted p-3 text-base whitespace-pre-wrap">{focus.submission.answer}</p>}
+              {focus.submission.link && <SharedLink href={focus.submission.link} label="Open the Google Doc" />}
               {focus.submission.files.length > 0 ? (
                 <PreviewSourceProvider value={fileSource}>
                   <ul className="grid gap-2 sm:grid-cols-2">
@@ -139,7 +141,7 @@ export function SponsoredStudentView({ data, basePath, fileSource = SPONSOR_SOUR
                   </ul>
                 </PreviewSourceProvider>
               ) : (
-                !focus.submission.answer && <p className="text-sm text-muted-foreground">No files were attached.</p>
+                !focus.submission.answer && !focus.submission.link && <p className="text-sm text-muted-foreground">No files were attached.</p>
               )}
             </Card>
 
