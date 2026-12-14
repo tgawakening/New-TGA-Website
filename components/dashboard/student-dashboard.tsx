@@ -349,8 +349,21 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
       setSection(SECTIONS.includes(id) ? id : "overview");
     };
     fromHash();
+    // A link to another section of this page (e.g. the sidebar's My account,
+    // /dashboard#payments) changes the hash by pushState, which fires no
+    // hashchange: read the hash again once the navigation has happened.
+    const fromLink = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement)) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.pathname === window.location.pathname && url.hash) window.requestAnimationFrame(fromHash);
+    };
     window.addEventListener("hashchange", fromHash);
-    return () => window.removeEventListener("hashchange", fromHash);
+    document.addEventListener("click", fromLink);
+    return () => {
+      window.removeEventListener("hashchange", fromHash);
+      document.removeEventListener("click", fromLink);
+    };
   }, []);
 
   const go = (id: DashboardSection) => (event: React.MouseEvent<HTMLAnchorElement>) => {

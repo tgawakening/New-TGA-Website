@@ -138,7 +138,7 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     audiences: ["student"],
     chip: "Hand in a task",
     keywords: "task homework assignment upload submit hand in submission photo pdf document file work classwork",
-    body: "Open the task from its class page (under Class content) or from Today. Under \"Hand in your work\" you can type your notes, attach a photo of your page, a PDF or a document, or both. Then press Hand in. You'll see \"Handed in\" when it has gone through.\n\nYou can change your work and press \"Hand in again\" until your teacher starts looking at it. If they send it back for changes, you can update it there.",
+    body: "Open the task from its class page (under Class content) or from Today. Under \"Hand in your work\" you can upload a photo of your page, a PDF or a document (up to 5 files, 25 MB each), or paste a link to a Google Doc, or both. If you share a Google Doc, set its sharing to \"Anyone with the link\" can view, or your teacher can't open it. Then press Hand in. You'll see \"Handed in\" when it has gone through.\n\nYou can change your work and press \"Hand in again\" until your teacher starts looking at it. If they send it back for changes, you can update it there.",
     links: [{ label: "Open Classes", href: "/classes" }],
   },
   {

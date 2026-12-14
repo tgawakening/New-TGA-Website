@@ -1,14 +1,17 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { UPLOAD_MAX_BYTES, uploadFileProblem, type UploadPurpose } from "@/lib/sirah/direct-upload-policy";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { UPLOAD_MAX_BYTES, uploadFileProblem, uploadFileType, type UploadPurpose } from "@/lib/sirah/direct-upload-policy";
 import styles from "./direct-upload.module.css";
 
 type Item = { id: string; file: File; status: "uploading" | "done" | "error" | "cancelled"; progress: number; token?: string; error?: string };
 /** onChosenChange: told whether any file is currently chosen (uploading, done
  * or failed), e.g. to enable a submit button; the submit guard below still
- * holds the form until every upload is done. */
-export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = false, required = false, onScope, onChosenChange }: { purpose: UploadPurpose; scope: string; name?: string; multiple?: boolean; required?: boolean; onScope?: (scope: string) => void; onChosenChange?: (chosen: boolean) => void }) {
+ * holds the form until every upload is done. preview: a drop zone, and each
+ * chosen file shown as a card (a thumbnail for a photo, a type icon for a PDF
+ * or document) with its own Remove button. */
+export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = false, required = false, preview = false, onScope, onChosenChange }: { purpose: UploadPurpose; scope: string; name?: string; multiple?: boolean; required?: boolean; preview?: boolean; onScope?: (scope: string) => void; onChosenChange?: (chosen: boolean) => void }) {
   const [items, setItems] = useState<Item[]>([]);
+  const [dragging, setDragging] = useState(false);
   useEffect(() => { onChosenChange?.(items.length > 0); }, [items, onChosenChange]);
   const [message, setMessage] = useState("");
   const requests = useRef(new Map<string, XMLHttpRequest>());
@@ -56,6 +59,8 @@ export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = 
       xhr.send(item.file);
     } catch { if (attempts.current.get(item.id) === attempt) update(item.id, { status: "error", error: "Upload failed - tap retry." }); }
   }
+  function cancel(id: string) { attempts.current.delete(id); requests.current.get(id)?.abort(); requests.current.delete(id); }
+  function remove(id: string) { cancel(id); const next = current.current.filter(entry => entry.id !== id); current.current = next; setItems(next); setMessage(""); }
   function choose(files: FileList | null) {
     if (!files?.length) return;
     setMessage(""); onScope?.(scope);
@@ -67,9 +72,44 @@ export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = 
     if (files.length > selected.length) setMessage("You can add up to 5 files.");
     for (const item of added) if (!item.error) void start(item);
   }
+  const accept = purpose === "resource" ? ".pdf,.ppt,.pptx" : purpose === "agreement" ? ".pdf" : purpose === "admin-evidence" ? ".jpg,.jpeg,.png,.pdf" : (purpose === "task" || purpose === "note") ? ".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,.doc,.docx" : ".jpg,.jpeg,.png,.webp,.pdf";
+  const limit = `Maximum ${UPLOAD_MAX_BYTES[purpose] / 1024 / 1024} MB per file${multiple ? "; up to 5 files" : ""}.`;
+  if (preview) {
+    const full = multiple && items.length >= 5;
+    return <div ref={root} className={styles.root}>
+      <div
+        className={`${styles.drop} ${dragging ? styles.dropActive : ""}`}
+        onDragOver={event => { if (!full && event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
+        onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+        onDrop={event => { event.preventDefault(); setDragging(false); if (!full) choose(event.dataTransfer.files); }}
+      >
+        <UploadGlyph />
+        <p className={styles.dropTitle}>{full ? "You have added 5 files" : <>Drag files here, or <label className={styles.dropPick}>choose files<input type="file" accept={accept} multiple={multiple} onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} /></label></>}</p>
+        <small>Photo, PDF or Word document. {limit}</small>
+      </div>
+      {items.length > 0 && <ul className={styles.cards} aria-label="Files to hand in">
+        {items.map(item => <li key={item.id} className={`${styles.card} ${item.status === "error" || item.status === "cancelled" ? styles.cardError : ""}`}>
+          <FileThumb file={item.file} />
+          <div className={styles.cardBody}>
+            <span className={styles.filename} title={item.file.name}>{item.file.name}</span>
+            <span className={styles.cardMeta}>
+              {item.status === "uploading" && <><progress max={100} value={item.progress} aria-label={`Uploading ${item.file.name}`} /> {item.progress}%</>}
+              {item.status === "done" && <>{sizeLabel(item.file.size)} · Ready<input type="hidden" name={name} value={item.token} /></>}
+              {(item.status === "error" || item.status === "cancelled") && <span role="alert">{item.error}</span>}
+            </span>
+          </div>
+          <div className={styles.cardActions}>
+            {(item.status === "error" || item.status === "cancelled") && !uploadFileProblem(purpose, item.file.name, item.file.size) && <button type="button" onClick={() => void start(item)}>Retry</button>}
+            <button type="button" onClick={() => remove(item.id)} aria-label={`Remove ${item.file.name}`}>Remove</button>
+          </div>
+        </li>)}
+      </ul>}
+      {message && <p role="alert">{message}</p>}
+    </div>;
+  }
   return <div ref={root} className={styles.root}>
-    <label className={styles.choose}>{multiple ? "Add files" : "Choose file"}<input type="file" accept={purpose === "resource" ? ".pdf,.ppt,.pptx" : purpose === "agreement" ? ".pdf" : purpose === "admin-evidence" ? ".jpg,.jpeg,.png,.pdf" : (purpose === "task" || purpose === "note") ? ".jpg,.jpeg,.png,.webp,.heic,.heif,.pdf,.doc,.docx" : ".jpg,.jpeg,.png,.webp,.pdf"} multiple={multiple} onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} /></label>
-    <small>Maximum {UPLOAD_MAX_BYTES[purpose] / 1024 / 1024} MB per file{multiple ? "; up to 5 files" : ""}.</small>
+    <label className={styles.choose}>{multiple ? "Add files" : "Choose file"}<input type="file" accept={accept} multiple={multiple} onChange={event => { choose(event.currentTarget.files); event.currentTarget.value = ""; }} /></label>
+    <small>{limit}</small>
     {items.map(item => <div key={item.id} className={styles.item}>
       <span className={styles.filename}>{item.file.name}</span>
       {item.status === "uploading" && <><progress max={100} value={item.progress} aria-label={`Uploading ${item.file.name}`} /><span>{item.progress}%</span><button type="button" onClick={() => { attempts.current.delete(item.id); requests.current.get(item.id)?.abort(); requests.current.delete(item.id); update(item.id, { status: "cancelled", error: "Upload cancelled." }); }}>Cancel</button></>}
@@ -79,4 +119,32 @@ export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = 
     </div>)}
     {message && <p role="alert">{message}</p>}
   </div>;
+}
+
+const sizeLabel = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+/** Browsers can draw these from a local file; HEIC/HEIF usually cannot. */
+const PREVIEWABLE = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+/** A photo's thumbnail (a local object URL, freed when the card goes), or an
+ * icon for a PDF or document. */
+function FileThumb({ file }: { file: File }) {
+  const type = uploadFileType(file.name);
+  const attach = useCallback((img: HTMLImageElement | null) => {
+    if (!img) return;
+    const url = URL.createObjectURL(file);
+    img.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  // eslint-disable-next-line @next/next/no-img-element -- a local blob: preview, never optimised
+  if (PREVIEWABLE.has(type)) return <img ref={attach} alt="" className={styles.thumb} />;
+  const kind = type === "application/pdf" ? "PDF" : type.startsWith("image/") ? "IMG" : "DOC";
+  return <span className={`${styles.thumb} ${styles.fileIcon}`} data-kind={kind} aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6" /></svg>
+    <span>{kind}</span>
+  </span>;
+}
+
+function UploadGlyph() {
+  return <svg className={styles.dropIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>;
 }

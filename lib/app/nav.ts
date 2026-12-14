@@ -70,6 +70,11 @@ export type NavFlags = {
   earnings?: boolean;
 };
 
+/** A student's "My account": the account page opened on Payments &
+ * subscription (its other sections, Overview and My course, are tabs there),
+ * not the Overview, which repeats Today. */
+export const STUDENT_ACCOUNT_HREF = "/dashboard#payments";
+
 /** A teacher's "My account": the account page, not the student dashboard. */
 export const TEACHER_ACCOUNT_HREF = "/account/profile";
 
@@ -109,7 +114,7 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         { id: "messages", label: "Messages", subtitle: "Write to your teachers", href: "/seerah/classroom/messages", icon: "messages" },
         members,
         { id: "notifications", label: "Updates", subtitle: "News from your teachers", href: "/seerah/classroom/notifications", icon: "notifications" },
-        { id: "account", label: "My account", subtitle: "Registration and payments", href: "/dashboard", icon: "account" },
+        { id: "account", label: "My account", subtitle: "Profile, payments and subscription", href: STUDENT_ACCOUNT_HREF, icon: "account" },
       ];
     case "teacher":
       return [

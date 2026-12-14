@@ -123,9 +123,11 @@ test("a student whose enrolment is not confirmed sees no lessons and is sent to 
 
 test("a partner-referred student sees the partner badge on My account; a direct student sees none", () => {
   const partnered = render({ user: sirahStudent("ACTIVE"), serverNow: new Date().toISOString(), partner: "Muslim Identity" });
-  assert.match(partnered, /In partnership with Muslim Identity/);
+  // Just the partner's name: no "In partnership with" prefix.
+  assert.match(partnered, /<span class="truncate">Muslim Identity<\/span>/);
+  assert.doesNotMatch(partnered, /partnership/i);
   const direct = render({ user: sirahStudent("ACTIVE"), serverNow: new Date().toISOString(), partner: null });
-  assert.doesNotMatch(direct, /In partnership with/);
+  assert.doesNotMatch(direct, /Muslim Identity/);
   const omitted = render({ user: sirahStudent("ACTIVE"), serverNow: new Date().toISOString() });
-  assert.doesNotMatch(omitted, /In partnership with/);
+  assert.doesNotMatch(omitted, /Muslim Identity/);
 });
