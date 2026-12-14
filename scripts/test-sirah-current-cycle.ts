@@ -21,6 +21,7 @@ function order(over: Partial<CurrentCycleInput> = {}): CurrentCycleInput {
     paidCount,
     cancelled: false,
     hasBillingProfile: false,
+    hasTerms: true,
     amountMinor: 350000,
     currency: "PKR",
     nextDueAt: dueAfterPayments(cycle, paidCount),
@@ -237,4 +238,24 @@ test("early pay: a fee reduction, agreement or plan approval no longer refuses; 
   assert.equal(earlyPayEligible(early({ lastPaymentMinor: 300000 }), today), null);
   assert.equal(earlyPayEligible(early({ lastPaymentMinor: null }), today), null);
   assert.equal(earlyPayEligible(early({ archived: true }), today), null);
+});
+
+test("every manual method with locked terms and no staff plan owing this month gets the upload route", () => {
+  for (const method of ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"])
+    for (const paymentState of ["UNPAID", "REJECTED", "FAILED"]) {
+      const r = currentCycle(order({ method, paymentState }), now);
+      assert.ok(r?.state === "DUE" && r.route === "MANUAL", `${method} ${paymentState}`);
+    }
+});
+
+test("a manual order with no locked terms is sent to payment support, never to a form the endpoint refuses", () => {
+  // submitSirahEvidence refuses an order without locked terms, and staff
+  // record its months in the ledger (paysMonthlyInApp).
+  for (const method of ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"]) {
+    const r = currentCycle(order({ method, paymentState: "UNPAID", hasTerms: false }), now);
+    assert.ok(r?.state === "DUE" && r.route === "SUPPORT", method);
+  }
+  // Nor is early payment offered: it is a receipt upload too.
+  const paid = currentCycle(withEarly({ hasTerms: false }), pkt(2026, 12, 6));
+  assert.ok(paid?.state === "PAID" && paid.earlyPay === null);
 });

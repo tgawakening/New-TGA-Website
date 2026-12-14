@@ -22,7 +22,7 @@ import p from "./pay-this-month.module.css";
  *   - POST /api/sirah/orders/[id]/billing   card / PayPal billing page (update card)
  * Those endpoints decide whether a payment is accepted; nothing here does. */
 
-type LiveOrder = {
+export type LiveOrder = {
   id: string;
   reference: string;
   method: string | null;
@@ -122,8 +122,28 @@ function CycleCard({ cycle }: { cycle: CurrentCycle }) {
   );
 }
 
-function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> }) {
+type DueCycleState = Extract<CurrentCycle, { state: "DUE" }>;
+
+/** Which screen a due month shows once the live order has loaded. The route
+ * comes from the server (lib/sirah/current-cycle.ts); the live order is
+ * re-checked so a form is only offered while the evidence endpoint would
+ * accept it (submitSirahEvidence: manual method, locked terms, UNPAID /
+ * REJECTED / FAILED). UNAVAILABLE only when the order changed after the page
+ * was built. */
+export function dueScreen(route: DueCycleState["route"], order: Pick<LiveOrder, "paymentState" | "manualEvidenceAllowed" | "method">) {
+  if (route === "CARD_UPDATE") return "CARD_UPDATE" as const;
+  if (route === "SUPPORT") return "SUPPORT" as const;
+  if (PAYABLE.includes(order.paymentState) && order.manualEvidenceAllowed && order.method) return "UPLOAD" as const;
+  return "UNAVAILABLE" as const;
+}
+
+function DueCycle({ cycle }: { cycle: DueCycleState }) {
   const { order, loadError } = useLiveOrder(cycle.orderId);
+  return <DueCycleView cycle={cycle} order={order} loadError={loadError} />;
+}
+
+/** The due month, given the live order (exported for tests). */
+export function DueCycleView({ cycle, order, loadError }: { cycle: DueCycleState; order: LiveOrder | null; loadError: string | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -145,7 +165,7 @@ function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> })
     }
   }
 
-  const payable = !!order && PAYABLE.includes(order.paymentState);
+  const screen = order ? dueScreen(cycle.route, order) : null;
 
   return (
     <>
@@ -179,7 +199,7 @@ function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> })
         </p>
       ) : !order ? (
         <p className={s.muted}>Loading your payment options…</p>
-      ) : cycle.route === "CARD_UPDATE" ? (
+      ) : screen === "CARD_UPDATE" ? (
         <>
           <p className={s.muted}>
             Your automatic {cycle.method === "PAYPAL" ? "PayPal" : "card"} payment for {cycle.month} didn&rsquo;t go through. It is retried
@@ -192,7 +212,7 @@ function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> })
             </button>
           </div>
         </>
-      ) : cycle.route === "SUPPORT" ? (
+      ) : screen === "SUPPORT" ? (
         <>
           <ManualAccounts order={order} />
           <p className={s.muted}>
@@ -205,7 +225,7 @@ function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> })
             </a>
           </div>
         </>
-      ) : payable && order.manualEvidenceAllowed && order.method ? (
+      ) : screen === "UPLOAD" ? (
         <ManualReceiptForm order={order} month={cycle.month} />
       ) : (
         <p className={s.muted}>
@@ -280,6 +300,36 @@ function EarlyPayment({ orderId, earlyPay }: { orderId: string; earlyPay: EarlyP
   return <ManualReceiptForm order={order} month={month} cycleDueAt={earlyPay.upcomingDueAt} />;
 }
 
+/** The request the upload form sends: the receipt and its details to the
+ * existing evidence endpoint (submitSirahEvidence), which holds it for staff
+ * review (AWAITING_REVIEW) and records no money. Exported for tests. */
+export function evidenceRequest(
+  order: Pick<LiveOrder, "id" | "revision" | "method" | "terms">,
+  data: FormData,
+  consents: { earlyService: boolean; digitalContent: boolean },
+  cycleDueAt?: string,
+) {
+  data.set(
+    "details",
+    JSON.stringify({
+      revision: order.revision,
+      method: order.method,
+      route: "UPLOAD",
+      payerName: data.get("payerName"),
+      senderAccount: data.get("senderAccount"),
+      transactionReference: data.get("transactionReference") || undefined,
+      paymentDate: data.get("paymentDate") || undefined,
+      amount: data.get("amount") || undefined,
+      note: data.get("note") || undefined,
+      ...(cycleDueAt ? { cycleDueAt } : {}),
+    }),
+  );
+  data.set("acceptedTermsVersion", order.terms?.version || "");
+  data.set("earlyServiceRequested", String(consents.earlyService));
+  data.set("digitalContentConsented", String(consents.digitalContent));
+  return { url: `/api/sirah/orders/${encodeURIComponent(order.id)}/evidence`, init: { method: "POST", body: data } satisfies RequestInit };
+}
+
 /** Bank transfer / JazzCash receipt for one month: the due cycle (no
  * cycleDueAt) or, early, the next cycle the card named (cycleDueAt). */
 function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; month: string; cycleDueAt?: string }) {
@@ -308,25 +358,8 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
     setBusy(true);
     setError(null);
     try {
-      data.set(
-        "details",
-        JSON.stringify({
-          revision: order.revision,
-          method: order.method,
-          route: "UPLOAD",
-          payerName: data.get("payerName"),
-          senderAccount: data.get("senderAccount"),
-          transactionReference: data.get("transactionReference") || undefined,
-          paymentDate: data.get("paymentDate") || undefined,
-          amount: data.get("amount") || undefined,
-          note: data.get("note") || undefined,
-          ...(cycleDueAt ? { cycleDueAt } : {}),
-        }),
-      );
-      data.set("acceptedTermsVersion", terms?.version || "");
-      data.set("earlyServiceRequested", String(earlyService));
-      data.set("digitalContentConsented", String(digitalContent));
-      const result = await api<{ message: string }>(`/api/sirah/orders/${encodeURIComponent(order.id)}/evidence`, { method: "POST", body: data });
+      const request = evidenceRequest(order, data, { earlyService, digitalContent }, cycleDueAt);
+      const result = await api<{ message: string }>(request.url, request.init);
       setMessage(result.message);
       // The server now holds this cycle as pending verification; re-read it.
       router.refresh();

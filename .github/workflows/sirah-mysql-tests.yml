@@ -97,3 +97,14 @@ jobs:
         # only staff approval records the month, Today shows receipt payers only.
         if: ${{ !cancelled() }}
         run: npm run test:sirah-lms-receipt-review
+
+      - name: test:pay-this-month-ui
+        # Rendered to HTML: a manual-method student owing this month with no
+        # staff plan gets the receipt upload, posted to the evidence endpoint.
+        if: ${{ !cancelled() }}
+        run: npm run test:pay-this-month-ui
+
+      - name: test:sirah-current-cycle
+        # Pure: which "Pay this month" route each order gets.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-current-cycle
