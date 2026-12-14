@@ -57,9 +57,16 @@ export const sirahPaymentRegistrationSchema = sirahRegistrationSchema
       });
   });
 
-/** Existing saved registrations must provide the same complete manual evidence. */
-export const sirahRequiredEvidenceSchema = sirahEvidenceSchema.extend({
-  route: z.literal("UPLOAD"),
-  ...sirahManualSenderSchema.shape,
-});
+/** POST /api/sirah/orders/[id]/evidence: the receipt file is the only thing
+ * a student has to send. Every detail is optional: revision and method
+ * default to the order's own, the amount comes from the order's current due
+ * (manualReceiptDueMinor), and the sender fields, when the registration form
+ * sends them, are kept on the evidence record for the reviewer. */
+export const sirahReceiptEvidenceSchema = sirahEvidenceSchema
+  .extend({
+    revision: sirahEvidenceSchema.shape.revision.optional(),
+    method: sirahEvidenceSchema.shape.method.optional(),
+    route: z.literal("UPLOAD").default("UPLOAD"),
+  })
+  .strict();
 export const MAX_SIRAH_RECEIPT_BYTES = 4 * 1024 * 1024;

@@ -28,6 +28,8 @@ export type ShellViewer = {
   earnings: boolean;
   /** Label overrides: a delegated Admin's super_admin view reads "Admin". */
   viewLabels?: ViewLabels;
+  /** Referral partner of a student's newest Sīrah order, shown under the name (display only). */
+  partner?: string | null;
 };
 
 
@@ -154,7 +156,7 @@ export function AppShell({
                 <MushirLanternIcon className="size-4" /> Ask Mushir
               </button>
             )}
-            <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} accountHref={accountHref} />
+            <AccountMenu name={viewer.name} email={viewer.email} partner={viewer.partner} profile={majlisOpen} accountHref={accountHref} />
           </div>
         </aside>
 
@@ -185,7 +187,7 @@ export function AppShell({
                 <span className="sr-only">Ask Mushir, the help guide</span>
               </button>
             )}
-            <AccountMenu name={viewer.name} email={viewer.email} profile={majlisOpen} accountHref={accountHref} compact />
+            <AccountMenu name={viewer.name} email={viewer.email} partner={viewer.partner} profile={majlisOpen} accountHref={accountHref} compact />
           </div>
         </header>
 

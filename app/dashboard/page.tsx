@@ -5,6 +5,7 @@ import { SIRAH_PRICING_VERSION, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { redirect } from "next/navigation";
 import StudentDashboard from "@/components/dashboard/student-dashboard";
 import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
+import { studentPartnerName } from "@/lib/sirah/student-partner";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getCurrentAdmin } from "@/lib/auth/admin-session";
 import { hasActiveAdminGrant } from "@/lib/auth/admin-actor";
@@ -175,6 +176,9 @@ export default async function DashboardPage() {
       inbox={inbox}
       sponsors={await sponsorsOf(refreshedUser.id)}
       payThisMonth={payThisMonth}
+      // The referring partner of the newest order, as Today and the sidebar
+      // show it. Display only; a direct student or unknown code shows nothing.
+      partner={shell ? (shell.viewer.partner ?? null) : await studentPartnerName(refreshedUser.id)}
       user={{
         id: refreshedUser.id,
         currentSirahOnly:

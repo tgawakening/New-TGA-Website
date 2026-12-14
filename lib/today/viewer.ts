@@ -6,6 +6,8 @@ import { hostsForIdentity, lmsSessionsAvailable } from "@/lib/lms/schedule";
 import { teacherEarningsAccess } from "@/services/teacher-earnings.service";
 import { isSponsor } from "@/lib/sponsor/policy";
 import type { AppView, ViewLabels } from "@/lib/app/nav";
+import type { ShellViewer } from "@/components/app/app-shell";
+import { studentPartnerName } from "@/lib/sirah/student-partner";
 
 /* Who is looking at /today, and which views they may switch between.
  * Built only from the existing, server-side access rules (no new roles):
@@ -35,6 +37,8 @@ export type TodayViewer = {
   views: AppView[];
   defaultView: AppView;
   earnings: boolean;
+  /** Referral partner of a student's newest Sīrah order (display only); null otherwise. */
+  partner: string | null;
 };
 
 export const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -64,6 +68,7 @@ export async function resolveTodayViewer(): Promise<TodayViewer | null> {
   const staffLabel = access ? STAFF_ACTOR_LABELS[access.actor.role] : null;
   const viewLabels: ViewLabels = access?.actor.role === "ADMIN" ? { super_admin: STAFF_ACTOR_LABELS.ADMIN } : {};
   const earnings = teacher ? (await teacherEarningsAccess(identity)).allowed : false;
+  const partner = identity && views.includes("student") ? await studentPartnerName(identity.id) : null;
 
   return {
     name,
@@ -76,7 +81,13 @@ export async function resolveTodayViewer(): Promise<TodayViewer | null> {
     views,
     defaultView: views[0],
     earnings,
+    partner,
   };
+}
+
+/** What the AppShell needs from the viewer (sidebar, account menu). */
+export function shellViewerOf(viewer: TodayViewer): ShellViewer {
+  return { name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings, viewLabels: viewer.viewLabels, partner: viewer.partner };
 }
 
 export function pickView(viewer: TodayViewer, requested: string | string[] | undefined): AppView {

@@ -16,6 +16,7 @@ import { dueAfterPayments, type CycleFields } from "../lib/sirah/billing-cycle";
 import { currentCycle, shownDueDate, type CurrentCycleInput } from "../lib/sirah/current-cycle";
 import { sirahOrderReceivedMoney } from "../lib/sirah/course-revenue";
 import { sirahEvidenceSchema } from "../lib/sirah/validation";
+import { sirahReceiptEvidenceSchema } from "../lib/sirah/registration-payment";
 import { studentFee } from "../lib/today/fees";
 import { formatSirahMoney } from "../lib/sirah/catalog";
 const PKR_3000 = formatSirahMoney(300000, "PKR");
@@ -145,6 +146,100 @@ test("a rejected receipt leaves the order unpaid and the student can upload agai
   await upload(order);
   assert.equal(order.paymentState, "AWAITING_REVIEW");
   assert.equal(order.paidCount, paidBefore);
+});
+
+// ── Receipt only: Pay this month sends the file and nothing typed ─────────
+
+/** What Pay this month sends now: the receipt, the order's revision, no
+ * sender details, amount, terms version or consent flags. */
+async function uploadReceiptOnly(order: Order, details: Record<string, unknown> = { revision: order.revision }) {
+  const input = sirahReceiptEvidenceSchema.parse(details);
+  const receipt = { data: new Uint8Array(0), filename: "receipt.pdf", mime: "application/pdf", sha256: randomUUID(), storageKey: `uploads/${randomUUID()}/receipt.pdf` };
+  return receipts.submitSirahEvidence(order.id, order.userId, input, receipt);
+}
+const lastEvidence = (order: Order) =>
+  table("sirahAudit").filter((row) => row.orderId === order.id && row.action === "EVIDENCE_SUBMITTED").at(-1)?.detail as Record<string, unknown>;
+
+test("the receipt alone is enough: pending review, amount from the order, no money recorded", async () => {
+  for (const details of [undefined, {}]) {
+    const order = await addStudent("JAZZCASH");
+    fallDue(order);
+    const before = { paidCount: order.paidCount, paidMinor: order.paidMinor, events: events(order).length, revenue: revenue(order) };
+    await uploadReceiptOnly(order, details);
+    assert.equal(order.paymentState, "AWAITING_REVIEW");
+    assert.equal(order.paidCount, before.paidCount);
+    assert.equal(order.paidMinor, before.paidMinor);
+    assert.equal(events(order).length, before.events, "no payment event");
+    assert.equal(revenue(order), before.revenue);
+    const detail = lastEvidence(order);
+    assert.equal(detail.claimedAmountMinor, order.amountMinor, "the order's current due, not a typed amount");
+    assert.equal(detail.termsVersion, TERMS, "the order's locked terms");
+    assert.equal(detail.route, "UPLOAD");
+    assert.equal(detail.payerName, null);
+    assert.equal(detail.transactionReference, null);
+    assert.equal(table("sirahReceipt").filter((row) => row.orderId === order.id).length, 1);
+  }
+});
+
+test("a receipt-only month is approved and recorded exactly as before", async () => {
+  const order = await addStudent("BANK_TRANSFER");
+  fallDue(order);
+  await uploadReceiptOnly(order);
+  await act(order, "APPROVE");
+  assert.equal(order.paymentState, "PAID");
+  assert.deepEqual(events(order).map((row) => [row.kind, row.amountMinor]), [["FIRST", 300000], ["RENEWAL", 300000]]);
+  assert.equal(revenue(order), 600000);
+});
+
+test("receipt only keeps every guard: state, method, terms, stale revision", async () => {
+  const paid = await addStudent("EASYPAISA");
+  await assert.rejects(() => uploadReceiptOnly(paid), /already being reviewed/, "a PAID month is not taken");
+  const order = await addStudent("JAZZCASH");
+  fallDue(order);
+  await assert.rejects(() => uploadReceiptOnly(order, { revision: order.revision - 1 }), /already being reviewed/, "stale page");
+  await assert.rejects(() => uploadReceiptOnly(order, { method: "BANK_TRANSFER" }), /does not match/);
+  await assert.rejects(
+    () => receipts.submitSirahEvidence(order.id, order.userId, sirahReceiptEvidenceSchema.parse({}), { data: new Uint8Array(0), filename: "r.pdf", mime: "application/pdf", sha256: randomUUID(), storageKey: `uploads/${randomUUID()}/r.pdf` }, "OTHER-VERSION"),
+    /locked payment terms/,
+    "a sent terms version must still match",
+  );
+  const card = order as Order & { method: string };
+  card.method = "STRIPE";
+  await assert.rejects(() => uploadReceiptOnly(card), /does not match/, "never a card order");
+  card.method = "JAZZCASH";
+  (order as Record<string, unknown>).terms = null;
+  await assert.rejects(() => uploadReceiptOnly(order), /locked payment terms/, "locked terms still required");
+  assert.equal(order.paymentState, "UNPAID");
+  assert.equal(table("sirahReceipt").filter((row) => row.orderId === order.id).length, 0);
+});
+
+test("consents: a later month reuses the record; a first payment still needs them", async () => {
+  const consentTerms = { ...monthlyTerms, earlyServiceRequestText: "Start my service now.", digitalContentConsentText: "Recordings consent." };
+  // A later month with the first payment's consents on record: carried forward.
+  const carried = await addStudent("JAZZCASH");
+  (carried as Record<string, unknown>).terms = consentTerms;
+  fallDue(carried);
+  const prior = { id: randomUUID(), orderId: carried.id, action: "TERMS_ACCEPTED", actor: "student:x", createdAt: new Date(), detail: { version: TERMS, earlyServiceRequested: true, digitalContentConsented: true } };
+  table("sirahAudit").push(prior);
+  await uploadReceiptOnly(carried);
+  assert.equal(carried.paymentState, "AWAITING_REVIEW");
+  const detail = lastEvidence(carried);
+  assert.equal(detail.earlyServiceRequested, true);
+  assert.equal(detail.digitalContentConsented, true);
+  assert.equal(detail.accessConsentsFrom, prior.id);
+
+  // A first payment (nothing paid yet) with no consents sent or on record is refused.
+  const first = await addStudent("BANK_TRANSFER");
+  (first as Record<string, unknown>).terms = consentTerms;
+  fallDue(first);
+  first.paidCount = 0;
+  await assert.rejects(() => uploadReceiptOnly(first), /separate service-start/);
+  // Consents the student does send are still checked.
+  await assert.rejects(
+    () => receipts.submitSirahEvidence(first.id, first.userId, sirahReceiptEvidenceSchema.parse({}), { data: new Uint8Array(0), filename: "r.pdf", mime: "application/pdf", sha256: randomUUID(), storageKey: `uploads/${randomUUID()}/r.pdf` }, TERMS, {}),
+    /separate service-start/,
+  );
+  assert.equal(first.paymentState, "UNPAID");
 });
 
 // ── Visibility: receipt payers only ────────────────────────────────────────

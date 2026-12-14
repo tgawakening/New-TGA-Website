@@ -4,10 +4,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { CurrentCycle, EarlyPay } from "@/lib/sirah/current-cycle";
 import { cycleDateLabel } from "@/lib/sirah/billing-cycle";
-import { formatSirahMoney, minorToDecimal, type SirahMethod } from "@/lib/sirah/catalog";
+import { formatSirahMoney, type SirahMethod } from "@/lib/sirah/catalog";
 import { PAYMENT_SUPPORT_URL } from "@/lib/sirah/support";
 import { PaymentMethods } from "@/components/sirah/payment-methods";
-import { ManualPaymentFields } from "@/components/sirah/manual-payment-fields";
+import { ReceiptUploadField } from "@/components/sirah/manual-payment-fields";
 import { RegistrationStylesProvider } from "@/components/sirah/registration-styles";
 import s from "./student-dashboard.module.css";
 import p from "./pay-this-month.module.css";
@@ -281,24 +281,22 @@ function EarlyPayment({ orderId, earlyPay }: { orderId: string; earlyPay: EarlyP
 }
 
 /** Bank transfer / JazzCash receipt for one month: the due cycle (no
- * cycleDueAt) or, early, the next cycle the card named (cycleDueAt). */
+ * cycleDueAt) or, early, the next cycle the card named (cycleDueAt).
+ *
+ * The student only picks the receipt file. Sender details, amount, notes and
+ * the terms confirmations are not asked here: the evidence endpoint takes the
+ * order's locked terms, its current due and the consents recorded at the
+ * first payment (submitSirahEvidence). Staff still verify before it counts. */
 function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; month: string; cycleDueAt?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const [earlyService, setEarlyService] = useState(false);
-  const [digitalContent, setDigitalContent] = useState(false);
+  const [chosen, setChosen] = useState(false);
 
   async function submitReceipt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!order || busy) return;
-    const terms = order.terms;
-    if (!confirmed || (terms?.earlyServiceRequestText && !earlyService) || (terms?.digitalContentConsentText && !digitalContent)) {
-      setError("Please tick each confirmation above before submitting.");
-      return;
-    }
     const data = new FormData(event.currentTarget);
     const receipt = data.get("receiptToken");
     if (typeof receipt !== "string" || !receipt) {
@@ -308,24 +306,9 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
     setBusy(true);
     setError(null);
     try {
-      data.set(
-        "details",
-        JSON.stringify({
-          revision: order.revision,
-          method: order.method,
-          route: "UPLOAD",
-          payerName: data.get("payerName"),
-          senderAccount: data.get("senderAccount"),
-          transactionReference: data.get("transactionReference") || undefined,
-          paymentDate: data.get("paymentDate") || undefined,
-          amount: data.get("amount") || undefined,
-          note: data.get("note") || undefined,
-          ...(cycleDueAt ? { cycleDueAt } : {}),
-        }),
-      );
-      data.set("acceptedTermsVersion", terms?.version || "");
-      data.set("earlyServiceRequested", String(earlyService));
-      data.set("digitalContentConsented", String(digitalContent));
+      // Not typed by the student: the order's revision (so a stale page is
+      // refused) and, for an early payment, the cycle the card showed.
+      data.set("details", JSON.stringify({ revision: order.revision, ...(cycleDueAt ? { cycleDueAt } : {}) }));
       const result = await api<{ message: string }>(`/api/sirah/orders/${encodeURIComponent(order.id)}/evidence`, { method: "POST", body: data });
       setMessage(result.message);
       // The server now holds this cycle as pending verification; re-read it.
@@ -344,7 +327,7 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
     );
 
   return (
-    <form onSubmit={submitReceipt} className={p.form}>
+    <form onSubmit={submitReceipt} className={p.form} aria-label={`Receipt for ${month}`}>
       {order.methods.includes(order.method as SirahMethod) ? (
         <PaymentMethods methods={order.methods.filter((method) => method === order.method)} value={order.method as SirahMethod} onChange={() => {}} />
       ) : null}
@@ -353,37 +336,16 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
         Put <strong>SIRAH BEYOND CHRONOLOGY {order.reference}</strong> in the payment remarks, then upload your receipt below. The team
         verifies it before it counts as paid.
       </p>
-      <ManualPaymentFields orderId={order.id} payerName={order.fullName} amount={minorToDecimal(order.amountMinor, order.currency)} />
-      <label className={p.note}>
-        Notes, if needed
-        <textarea name="note" maxLength={1500} />
-      </label>
-      {order.terms?.earlyServiceRequestText ? (
-        <label className={p.check}>
-          <input type="checkbox" checked={earlyService} onChange={(event) => setEarlyService(event.target.checked)} />
-          <span>{order.terms.earlyServiceRequestText}</span>
-        </label>
-      ) : null}
-      {order.terms?.digitalContentConsentText ? (
-        <label className={p.check}>
-          <input type="checkbox" checked={digitalContent} onChange={(event) => setDigitalContent(event.target.checked)} />
-          <span>{order.terms.digitalContentConsentText}</span>
-        </label>
-      ) : null}
-      <label className={p.check}>
-        <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
-        <span>
-          I paid {formatSirahMoney(order.amountMinor, order.currency)} for {month} under my registration&rsquo;s payment terms
-          (version {order.terms?.version}).
-        </span>
-      </label>
+      <div className={p.manualFields}>
+        <ReceiptUploadField orderId={order.id} label="Payment receipt (JPG, PNG, WebP or PDF, max 4MB)" onChosenChange={setChosen} />
+      </div>
       {error ? (
         <p className={s.noticeError} role="alert">
           {error}
         </p>
       ) : null}
       <div className={s.actions}>
-        <button type="submit" className={s.btn} disabled={busy}>
+        <button type="submit" className={s.btn} disabled={busy || !chosen}>
           {busy ? "Submitting…" : "Submit receipt for verification"}
         </button>
       </div>

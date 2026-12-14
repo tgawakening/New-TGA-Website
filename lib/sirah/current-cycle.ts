@@ -152,6 +152,16 @@ export type CurrentCycle = { orderId: string; method: string | null } & (
   | { state: "PROGRAMME_PAID" }
 );
 
+/** What one month's receipt pays on an order the receipt endpoint accepts
+ * (manual method, no ledger plan): the agreed monthly amount, which is the
+ * amount the "Pay this month" card shows as due (currentCycle) and the amount
+ * an early receipt covers (earlyPayEligible requires a flat agreed amount).
+ * submitSirahEvidence records this as the claimed amount instead of a figure
+ * the student types; admin approval still records its own verified amount. */
+export function manualReceiptDueMinor(order: { amountMinor: number }) {
+  return order.amountMinor;
+}
+
 /** "December 2026" for an instant, in the Pakistan calendar. */
 export function cycleMonthLabel(d: Date) {
   return new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "Asia/Karachi" }).format(d);

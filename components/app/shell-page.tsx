@@ -1,7 +1,7 @@
 import "server-only";
 import type { ReactNode } from "react";
 import { AppShell, type ShellViewer } from "@/components/app/app-shell";
-import { resolveTodayViewer } from "@/lib/today/viewer";
+import { resolveTodayViewer, shellViewerOf } from "@/lib/today/viewer";
 import type { AppView } from "@/lib/app/nav";
 import { lmsContentAvailable } from "@/lib/lms/content";
 import { unreadCount } from "@/lib/lms/notifications";
@@ -22,7 +22,7 @@ export async function loadShell(prefer: AppView[]): Promise<ShellData> {
   const view = prefer.find((item) => viewer.views.includes(item)) ?? viewer.defaultView;
   const updates = view === "student" && viewer.userId && (await lmsContentAvailable()) ? await unreadCount(viewer.userId) : 0;
   return {
-    viewer: { name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings, viewLabels: viewer.viewLabels },
+    viewer: shellViewerOf(viewer),
     view,
     badges: updates ? { notifications: updates } : undefined,
   };
