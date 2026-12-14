@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CircleCheckIcon, PlayCircleIcon } from "lucide-react";
 import type { StudentToday } from "@/lib/today/types";
-import { Badge } from "@/components/ui/badge";
+import { PartnerBadge } from "@/components/app/partner-badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { SessionCard } from "../session-card";
@@ -51,7 +51,7 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
         date={date}
         name={data.firstName}
         intro="Here is your day in the Sīrah classroom."
-        badge={data.partner ? <Badge tone="brand" className="tracking-normal normal-case">In partnership with {data.partner}</Badge> : undefined}
+        badge={data.partner ? <PartnerBadge partner={data.partner} /> : undefined}
       />
 
       <div className="grid gap-5 lg:grid-cols-2 lg:gap-6" data-stagger>

@@ -12,7 +12,7 @@ import { StudentTodayView } from "@/components/app/today/student-today";
 import { TeacherTodayView } from "@/components/app/today/teacher-today";
 import { OpsTodayView } from "@/components/app/today/ops-today";
 import { SponsorDashboard } from "@/components/sponsor/sponsor-dashboard";
-import { pickView, resolveTodayViewer, type TodayViewer } from "@/lib/today/viewer";
+import { pickView, resolveTodayViewer, shellViewerOf, type TodayViewer } from "@/lib/today/viewer";
 import { loadStudentToday } from "@/lib/today/student";
 import { loadTeacherToday } from "@/lib/today/teacher";
 import { loadOpsToday } from "@/lib/today/ops";
@@ -33,7 +33,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
 
   return (
     <AppShell
-      viewer={{ name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings, viewLabels: viewer.viewLabels }}
+      viewer={shellViewerOf(viewer)}
       activeId="today"
     >
       <ViewerTimeZoneSync />

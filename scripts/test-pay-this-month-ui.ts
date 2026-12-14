@@ -95,20 +95,28 @@ test("submitting posts to the existing evidence endpoint, which holds it for rev
   // That endpoint (submitSirahEvidence) moves the order to AWAITING_REVIEW and
   // records no money; staff approval records the month
   // (scripts/test-sirah-lms-receipt-review.ts).
+  // Only the receipt and the order's revision: nothing the student types.
   const data = new FormData();
   data.set("receiptToken", "upload-token-1");
-  data.set("payerName", "Receipt Student");
-  data.set("senderAccount", "03001234567");
-  data.set("transactionReference", "TX-1");
-  data.set("amount", "3000");
-  const request = ui.evidenceRequest(live(), data, { earlyService: false, digitalContent: false });
+  const request = ui.evidenceRequest(live(), data);
   assert.equal(request.url, "/api/sirah/orders/order-1/evidence");
   assert.equal(request.init.method, "POST");
   const body = request.init.body;
   assert.equal(body.get("receiptToken"), "upload-token-1");
-  assert.equal(body.get("acceptedTermsVersion"), "TEST-MONTHLY-TERMS");
-  const details = JSON.parse(String(body.get("details")));
-  assert.deepEqual(details, { revision: 4, method: "JAZZCASH", route: "UPLOAD", payerName: "Receipt Student", senderAccount: "03001234567", transactionReference: "TX-1", amount: "3000" });
+  assert.deepEqual(JSON.parse(String(body.get("details"))), { revision: 4 });
+  for (const field of ["acceptedTermsVersion", "earlyServiceRequested", "digitalContentConsented"]) assert.equal(body.get(field), null, field);
+  const early = ui.evidenceRequest(live(), new FormData(), "2027-01-07T00:00:00.000Z");
+  assert.deepEqual(JSON.parse(String(early.init.body.get("details"))), { revision: 4, cycleDueAt: "2027-01-07T00:00:00.000Z" });
+});
+
+test("the upload form asks only for the receipt", () => {
+  const html = render(due(reported()), live());
+  for (const name of ["payerName", "senderAccount", "transactionReference", "paymentDate", "amount", "note"])
+    assert.ok(!html.includes(`name="${name}"`), `no ${name} field`);
+  assert.ok(!html.includes('type="checkbox"'), "no confirmation checkboxes");
+  assert.match(html, /Payment receipt \(JPG, PNG, WebP or PDF, max 4MB\)/);
+  assert.match(html, /payment remarks/);
+  assert.match(html, /Copy/, "the account card with Copy buttons");
 });
 
 test("a staff payment plan gets the payment support screen, as before", () => {
@@ -127,12 +135,23 @@ test("no locked terms: payment support, not the fallback (the endpoint would ref
   assert.ok(!html.includes(FALLBACK));
 });
 
-test("the fallback is left only for an order that changed after the page was built", () => {
-  assert.equal(ui.dueScreen("MANUAL", { paymentState: "UNPAID", manualEvidenceAllowed: true, method: "JAZZCASH" }), "UPLOAD");
-  assert.equal(ui.dueScreen("MANUAL", { paymentState: "AWAITING_REVIEW", manualEvidenceAllowed: true, method: "JAZZCASH" }), "UNAVAILABLE");
-  assert.equal(ui.dueScreen("MANUAL", { paymentState: "PAID", manualEvidenceAllowed: true, method: "JAZZCASH" }), "UNAVAILABLE");
-  assert.equal(ui.dueScreen("SUPPORT", { paymentState: "UNPAID", manualEvidenceAllowed: true, method: "JAZZCASH" }), "SUPPORT");
+test("only locked terms + manual method + no staff plan + UNPAID/REJECTED/FAILED reach the form; the rest get support", () => {
+  for (const paymentState of ["UNPAID", "REJECTED", "FAILED"])
+    assert.equal(ui.dueScreen("MANUAL", { paymentState, manualEvidenceAllowed: true, method: "JAZZCASH" }), "UPLOAD", paymentState);
+  // The order changed after the page was built: support, never the old fallback.
+  for (const paymentState of ["AWAITING_REVIEW", "PAID", "PROCESSING"])
+    assert.equal(ui.dueScreen("MANUAL", { paymentState, manualEvidenceAllowed: true, method: "JAZZCASH" }), "SUPPORT", paymentState);
+  assert.equal(ui.dueScreen("MANUAL", { paymentState: "UNPAID", manualEvidenceAllowed: false, method: "JAZZCASH" }), "SUPPORT", "no locked terms on the live order");
+  assert.equal(ui.dueScreen("MANUAL", { paymentState: "UNPAID", manualEvidenceAllowed: true, method: null }), "SUPPORT", "no method");
+  assert.equal(ui.dueScreen("SUPPORT", { paymentState: "UNPAID", manualEvidenceAllowed: true, method: "JAZZCASH" }), "SUPPORT", "server said support (no terms / staff plan)");
   assert.equal(ui.dueScreen("CARD_UPDATE", { paymentState: "FAILED", manualEvidenceAllowed: false, method: "STRIPE" }), "CARD_UPDATE");
-  const html = render(due(reported()), live({ paymentState: "AWAITING_REVIEW" }));
-  assert.ok(html.includes(FALLBACK));
+  for (const html of [
+    render(due(reported()), live({ paymentState: "AWAITING_REVIEW" })),
+    render(due(reported({ hasTerms: false })), live({ manualEvidenceAllowed: false })),
+    render(due(reported({ ledger: [{ periodMonth: "2026-12", dueAt: pkt(2026, 12, 7), amountMinor: 300000, paidMinor: 0 }] })), live()),
+  ]) {
+    assert.match(html, new RegExp(WHATSAPP));
+    assert.ok(!html.includes(FALLBACK), "never the old fallback");
+    assert.ok(!html.includes("<form"), "never the upload form");
+  }
 });

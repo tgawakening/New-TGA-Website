@@ -4,8 +4,12 @@ import { UPLOAD_MAX_BYTES, uploadFileProblem, type UploadPurpose } from "@/lib/s
 import styles from "./direct-upload.module.css";
 
 type Item = { id: string; file: File; status: "uploading" | "done" | "error" | "cancelled"; progress: number; token?: string; error?: string };
-export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = false, required = false, onScope }: { purpose: UploadPurpose; scope: string; name?: string; multiple?: boolean; required?: boolean; onScope?: (scope: string) => void }) {
+/** onChosenChange: told whether any file is currently chosen (uploading, done
+ * or failed), e.g. to enable a submit button; the submit guard below still
+ * holds the form until every upload is done. */
+export function DirectUpload({ purpose, scope, name = "uploadToken", multiple = false, required = false, onScope, onChosenChange }: { purpose: UploadPurpose; scope: string; name?: string; multiple?: boolean; required?: boolean; onScope?: (scope: string) => void; onChosenChange?: (chosen: boolean) => void }) {
   const [items, setItems] = useState<Item[]>([]);
+  useEffect(() => { onChosenChange?.(items.length > 0); }, [items, onChosenChange]);
   const [message, setMessage] = useState("");
   const requests = useRef(new Map<string, XMLHttpRequest>());
   const attempts = useRef(new Map<string, string>());

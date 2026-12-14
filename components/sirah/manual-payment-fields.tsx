@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DirectUpload } from "./uploads/direct-upload";
 import { useRegistrationStyles } from "./registration-styles";
 
@@ -27,12 +27,7 @@ export function ManualPaymentFields({
     ) : null;
   return (
     <div className={styles.manualFields}>
-      <div>
-        <span>Payment receipt (JPG, PNG, WebP or PDF)</span>
-        {scope && <DirectUpload purpose={orderId ? "evidence" : "registration"} scope={scope} name="receiptToken" required={Boolean(orderId)} onScope={onScope} />}
-        <small>Keep the amount and transaction reference readable.</small>
-        {error("receipt")}
-      </div>
+      <ReceiptUploadField orderId={orderId} scope={scope} onScope={onScope} error={error("receipt")} />
       <div className={styles.grid}>
         <label>
           Sender name
@@ -82,6 +77,35 @@ export function ManualPaymentFields({
         Your receipt and transfer details are private. Enrolment follows TGA’s
         verification of received funds.
       </small>
+    </div>
+  );
+}
+
+/** The receipt file input (direct upload, sent as receiptToken). Used inside
+ * ManualPaymentFields and, alone, by "Pay this month" on My account. */
+export function ReceiptUploadField({
+  orderId,
+  scope,
+  onScope,
+  error,
+  label = "Payment receipt (JPG, PNG, WebP or PDF)",
+  onChosenChange,
+}: {
+  orderId?: string;
+  /** Upload scope; defaults to the order id. */
+  scope?: string;
+  onScope?: (scope: string) => void;
+  error?: ReactNode;
+  label?: string;
+  onChosenChange?: (chosen: boolean) => void;
+}) {
+  const uploadScope = scope || orderId;
+  return (
+    <div>
+      <span>{label}</span>
+      {uploadScope && <DirectUpload purpose={orderId ? "evidence" : "registration"} scope={uploadScope} name="receiptToken" required={Boolean(orderId)} onScope={onScope} onChosenChange={onChosenChange} />}
+      <small>Keep the amount and transaction reference readable.</small>
+      {error}
     </div>
   );
 }

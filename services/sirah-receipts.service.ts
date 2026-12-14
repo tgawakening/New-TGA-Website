@@ -9,10 +9,9 @@ import { fileTypeFromBuffer } from "file-type";
 import sharp from "sharp";
 import { inspectPdf, type PdfOpenAccess } from "@/lib/sirah/pdf-encryption";
 import { prisma } from "@/lib/prisma";
-import { decimalToMinor } from "@/lib/sirah/catalog";
 
 import { sirahEvidenceSchema } from "@/lib/sirah/validation";
-import { earlyPayEligible } from "@/lib/sirah/current-cycle";
+import { earlyPayEligible, manualReceiptDueMinor } from "@/lib/sirah/current-cycle";
 import { readFlatAgreedFacts } from "./sirah-bespoke-signals.service";
 import { z } from "zod";
 import {
@@ -146,21 +145,76 @@ export async function attachAdminSirahReceipt(
   });
 }
 
+type SirahEvidenceInput = z.infer<typeof sirahEvidenceSchema>;
+/** What the evidence endpoint takes: every detail optional except where the
+ * caller has one (sirahReceiptEvidenceSchema). */
+export type SirahEvidenceSubmission = Omit<SirahEvidenceInput, "revision" | "method" | "route"> &
+  Partial<Pick<SirahEvidenceInput, "revision" | "method" | "route">>;
+
+const MANUAL_EVIDENCE_METHODS: readonly string[] = ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"];
+
+/** The service-start and recording-access choices this order already has on
+ * record for these terms: the newest evidence submission or terms acceptance
+ * that names the same version. Null when there is none. */
+async function recordedAccessConsents(orderId: string, termsVersion: string) {
+  const rows = await prisma.sirahAudit.findMany({
+    where: { orderId, action: { in: ["EVIDENCE_SUBMITTED", "TERMS_ACCEPTED"] } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, action: true, detail: true },
+    take: 50,
+  });
+  for (const row of rows) {
+    const detail = row.detail as {
+      termsVersion?: unknown;
+      version?: unknown;
+      earlyServiceRequested?: unknown;
+      digitalContentConsented?: unknown;
+    } | null;
+    const version = row.action === "TERMS_ACCEPTED" ? detail?.version : detail?.termsVersion;
+    if (version !== termsVersion) continue;
+    return {
+      auditId: row.id,
+      consents: {
+        earlyServiceRequested: detail?.earlyServiceRequested === true,
+        digitalContentConsented: detail?.digitalContentConsented === true,
+      } satisfies SirahAccessConsents,
+    };
+  }
+  return null;
+}
+
+/**
+ * A student's receipt for a manual order: AWAITING_REVIEW until staff verify
+ * it; no money is recorded here. Only the receipt is required from the
+ * student. The rest comes from the order when the request leaves it out:
+ *   - terms version: the order's locked terms (still required to exist);
+ *   - method / revision: the order's own (a sent value must still match);
+ *   - amount: the order's current due (manualReceiptDueMinor), never a typed one;
+ *   - consents: the choices already on record for these terms. A first
+ *     payment (no month paid yet) still needs them complete, sent or on
+ *     record; a later month's receipt reuses what the first payment recorded.
+ */
 export async function submitSirahEvidence(
   orderId: string,
   userId: string,
-  input: z.infer<typeof sirahEvidenceSchema>,
+  input: SirahEvidenceSubmission,
   file: { data: Uint8Array; name: string } | import("./sirah-manual-submission.service").SirahValidatedReceipt | null,
-  acceptedTermsVersion: string,
-  accessConsents: SirahAccessConsents = {},
+  acceptedTermsVersion?: string,
+  sentConsents?: SirahAccessConsents,
 ) {
   const order = await ownedSirahOrder(orderId, userId);
-  if (order.method !== input.method)
+  if (
+    !order.method ||
+    !MANUAL_EVIDENCE_METHODS.includes(order.method) ||
+    (input.method !== undefined && order.method !== input.method)
+  )
     throw new SirahError(
       "The evidence method does not match your locked order.",
     );
+  const route = input.route ?? "UPLOAD";
+  const revision = input.revision ?? order.revision;
   const terms = order.terms as SirahTerms | null;
-  if (!terms?.version || terms.version !== acceptedTermsVersion)
+  if (!terms?.version || (acceptedTermsVersion && terms.version !== acceptedTermsVersion))
     throw new SirahError(
       "Review and accept your locked payment terms before submitting evidence.",
     );
@@ -172,20 +226,30 @@ export async function submitSirahEvidence(
     throw new SirahError(
       "A confirmed course commencement date is required before a new payment submission. Contact support if you already transferred.",
     );
-  if (!sirahAccessConsentsComplete(terms, accessConsents))
+  const recorded = sentConsents
+    ? null
+    : await recordedAccessConsents(orderId, terms.version);
+  const accessConsents: SirahAccessConsents =
+    sentConsents ?? recorded?.consents ?? {};
+  // Choices the student makes now are always checked. Left out, the first
+  // payment still needs them on record; a later month does not ask again.
+  if (
+    (sentConsents || order.paidCount < 1) &&
+    !sirahAccessConsentsComplete(terms, accessConsents)
+  )
     throw new SirahError(
       "Please make the separate service-start and recording-access choices before submitting payment evidence.",
     );
-  if (input.route === "UPLOAD" && !file)
+  if (route === "UPLOAD" && !file)
     throw new SirahError(
       "Choose a receipt file, or select the WhatsApp submission route.",
     );
   const receipt = file
     ? ("name" in file ? await validateSirahReceipt(file.data, file.name) : file)
     : null;
-  const claimedAmount = input.amount
-    ? decimalToMinor(input.amount, order.currency)
-    : null;
+  // The order's current due, not a figure typed into the form. Approval
+  // records its own verified amount (sirah-admin.service), unchanged.
+  const claimedAmount = manualReceiptDueMinor(order);
   // Early payment: the receipt for the next cycle while the order still reads
   // PAID (lib/sirah/current-cycle.ts earlyPayEligible). Only with a receipt.
   const early = input.cycleDueAt !== undefined;
@@ -198,7 +262,7 @@ export async function submitSirahEvidence(
         where: { id: orderId, userId },
         include: { paymentPlan: { select: { id: true } } },
       });
-      if (!current || current.revision !== input.revision || current.paymentState !== "PAID")
+      if (!current || current.revision !== revision || current.paymentState !== "PAID")
         throw new SirahError(
           "This submission has changed or is already being reviewed. Reload before resubmitting.",
           409,
@@ -247,7 +311,7 @@ export async function submitSirahEvidence(
         where: {
           id: orderId,
           userId,
-          revision: input.revision,
+          revision,
           paymentState: "PAID",
           nextBillingAt: current.nextBillingAt,
         },
@@ -264,7 +328,7 @@ export async function submitSirahEvidence(
         where: {
           id: orderId,
           userId,
-          revision: input.revision,
+          revision,
           paymentState: { in: ["UNPAID", "REJECTED", "FAILED"] },
           enrolmentState: { in: ["PENDING", "ACTIVE"] },
         },
@@ -278,7 +342,7 @@ export async function submitSirahEvidence(
     }
     if (receipt)
       await tx.sirahReceipt.create({
-        data: { orderId, revision: input.revision + 1, ...receipt },
+        data: { orderId, revision: revision + 1, ...receipt },
       });
     await auditSirah(tx, orderId, `student:${userId}`, "EVIDENCE_SUBMITTED", {
       termsVersion: terms.version,
@@ -288,7 +352,9 @@ export async function submitSirahEvidence(
       digitalContentConsented: accessConsents.digitalContentConsented === true,
       earlyServiceRequestText: terms.earlyServiceRequestText || null,
       digitalContentConsentText: terms.digitalContentConsentText || null,
-      route: input.route,
+      // Carried from this order's earlier record when the request sent none.
+      ...(recorded ? { accessConsentsFrom: recorded.auditId } : {}),
+      route,
       payerName: input.payerName || null,
       senderAccount:
         "senderAccount" in input ? input.senderAccount || null : null,
@@ -306,7 +372,7 @@ export async function submitSirahEvidence(
       tx,
       orderId,
       "SUBMITTED",
-      String(input.revision + 1),
+      String(revision + 1),
     );
   });
   await dispatchSirahNotifications(orderId).catch(() => {});

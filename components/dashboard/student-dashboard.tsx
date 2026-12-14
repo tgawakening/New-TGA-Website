@@ -26,7 +26,7 @@ import { paymentPlanTypeLabels } from "@/lib/course-payment";
 import { paymentLineLabel } from "@/lib/money-display";
 import { cycleDateLabel } from "@/lib/sirah/billing-cycle";
 import { initialPhone, dialCodeFor } from "./phone-split";
-import { Badge } from "@/components/ui/badge";
+import { PartnerBadge } from "@/components/app/partner-badge";
 import s from "./student-dashboard.module.css";
 
 /** The student's next live class (read-only, from the dashboard page). */
@@ -941,11 +941,7 @@ export default function StudentDashboard({ user, nextLiveClass = null, latestRec
       <div className={s.main} id="dashboard-content" data-stagger>
         <header className={s.hero} aria-labelledby="dashboard-title">
           <p className={s.eyebrow}>{heading.eyebrow}</p>
-          {partner ? (
-            <Badge tone="brand" className="tracking-normal normal-case">
-              In partnership with {partner}
-            </Badge>
-          ) : null}
+          <PartnerBadge partner={partner} />
           <h1 id="dashboard-title" className={s.title} tabIndex={-1} ref={titleRef}>
             {heading.title}
           </h1>

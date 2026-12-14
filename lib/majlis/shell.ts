@@ -1,5 +1,5 @@
 import "server-only";
-import { resolveTodayViewer } from "@/lib/today/viewer";
+import { resolveTodayViewer, shellViewerOf } from "@/lib/today/viewer";
 import type { AppView } from "@/lib/app/nav";
 
 /** The AppShell viewer for Majlis, member and sponsor pages, and which of
@@ -9,7 +9,7 @@ export async function appShellFor(prefer: AppView[]) {
   if (!viewer) return null;
   const view = prefer.find((v) => viewer.views.includes(v)) ?? null;
   if (!view) return null;
-  return { viewer: { name: viewer.name, email: viewer.email, views: viewer.views, defaultView: viewer.defaultView, earnings: viewer.earnings, viewLabels: viewer.viewLabels }, view, userId: viewer.userId };
+  return { viewer: shellViewerOf(viewer), view, userId: viewer.userId };
 }
 
 export const MEMBER_VIEWS: AppView[] = ["super_admin", "manager", "community_lead", "teacher", "student"];

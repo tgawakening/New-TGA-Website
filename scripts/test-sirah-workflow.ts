@@ -3,7 +3,7 @@ import { withManualDiscountTerms } from "../lib/sirah/discount-terms";
 import { discountCodeHash, manualDiscountEligible } from "../lib/sirah/manual-discount";
 import { POST as personalPricing } from "../app/api/pricing/route";
 import { sirahAdminActionSchema } from "../lib/sirah/validation";
-import { sirahPaymentRegistrationSchema, sirahRequiredEvidenceSchema } from "../lib/sirah/registration-payment";
+import { sirahPaymentRegistrationSchema, sirahReceiptEvidenceSchema } from "../lib/sirah/registration-payment";
 import { calculateSirahAnnualRefund, calculateSirahAnnualUnusedMonths } from "../lib/sirah/annual-refund";
 import { quoteSirahAnnualRefund, requestSirahAnnualRefund } from "../services/sirah-refunds.service";
 import { maintainSirahOrders } from "../services/sirah-maintenance.service";
@@ -4266,7 +4266,7 @@ test("new public registrations require a method, current consent and complete ma
     true,
   );
   assert.equal(
-    sirahRequiredEvidenceSchema.safeParse({
+    sirahReceiptEvidenceSchema.safeParse({
       revision: 0,
       method: "BANK_TRANSFER",
       route: "WHATSAPP",
@@ -4275,13 +4275,23 @@ test("new public registrations require a method, current consent and complete ma
     false,
   );
   assert.equal(
-    sirahRequiredEvidenceSchema.safeParse({
+    sirahReceiptEvidenceSchema.safeParse({
       revision: 0,
       method: "BANK_TRANSFER",
       route: "UPLOAD",
       ...sender,
     }).success,
     true,
+  );
+  // The receipt file alone: no details at all, and no sender fields.
+  assert.deepEqual(sirahReceiptEvidenceSchema.parse({}), { route: "UPLOAD" });
+  assert.equal(
+    sirahReceiptEvidenceSchema.safeParse({ revision: 3, method: "JAZZCASH" }).success,
+    true,
+  );
+  assert.equal(
+    sirahReceiptEvidenceSchema.safeParse({ unexpected: "x" }).success,
+    false,
   );
 });
 

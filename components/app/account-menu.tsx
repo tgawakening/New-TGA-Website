@@ -16,6 +16,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { PartnerBadge } from "./partner-badge";
 
 export const initialsOf = (name: string) =>
   name
@@ -47,12 +48,15 @@ export function Avatar({ name, className }: { name: string; className?: string }
 export function AccountMenu({
   name,
   email,
+  partner = null,
   compact = false,
   profile = true,
   accountHref = "/dashboard",
 }: {
   name: string;
   email: string;
+  /** Referral partner of the student's newest Sīrah order; nothing for a direct student. */
+  partner?: string | null;
   compact?: boolean;
   /** The Majlis profile link (off while the Majlis is Coming soon for this viewer). */
   profile?: boolean;
@@ -83,6 +87,7 @@ export function AccountMenu({
           <>
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
               <span className="truncate text-sm font-semibold">{name}</span>
+              <PartnerBadge partner={partner} className="my-0.5 px-2 text-xs" />
               {email && <span className="truncate text-[0.8125rem] text-muted-foreground">{email}</span>}
             </span>
             <ChevronsUpDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -93,6 +98,7 @@ export function AccountMenu({
       <DropdownMenuContent align={compact ? "end" : "start"} side={compact ? "bottom" : "top"} className="w-64">
         <DropdownMenuLabel className="flex flex-col gap-0.5 text-foreground">
           <span className="truncate">{name}</span>
+          <PartnerBadge partner={partner} className="my-0.5 px-2 text-xs" />
           {email && <span className="truncate font-normal text-muted-foreground">{email}</span>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
