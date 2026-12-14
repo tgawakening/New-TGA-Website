@@ -25,10 +25,21 @@ const partnerReport = {
   revenue: [{ currency: "PKR", paidStudents: 2, collectedMinor: 700000, refundedMinor: 0, pendingStudents: 1, outstandingMinor: 350000, methods: [], tgaNetMinor: 490000,
     sources: [{ partnerCode: "muslim-identity", paidStudents: 2, grossMinor: 700000, tgaShareMinor: 490000, partnerShareMinor: 210000 }] }],
 };
+// The roster behind the mocked split: 2 paid (PKR 7,000 gross) and 1 pending (PKR 3,500 outstanding).
+const rosterStudent = (id: string, name: string, status: "Paid" | "Pending" | "Scholarship", amountMinor: number | null, currency = "PKR") => ({
+  id, reference: `SIRAH-${id}`, name, email: `${id}@example.test`, phone: "", country: "Pakistan", plan: "MONTHLY",
+  currency, feeMinor: 350000, status, amountMinor, method: "JazzCash",
+});
+const rosterStudents = [
+  rosterStudent("o1", "Amina", "Paid", 350000),
+  rosterStudent("o2", "Bilal", "Paid", 350000),
+  rosterStudent("o3", "Chen", "Pending", 350000),
+];
+const flat = (html: string) => html.replace(/<!-- -->/g, "");
 mock.module(file("../services/sirah-partners.service.ts"), { namedExports: {
   sirahPartnerReports: async () => [partnerReport],
   sirahPartnerCodes: async () => ["muslim-identity"],
-  sirahPartnerReport: async () => ({ ...partnerReport, students: [{ id: "o1", reference: "SIRAH-1", name: "Amina", email: "amina@example.test", phone: "", country: "Pakistan", plan: "MONTHLY", currency: "PKR", feeMinor: 350000, status: "Paid", amountMinor: 350000, method: "JazzCash" }] }),
+  sirahPartnerReport: async () => ({ ...partnerReport, students: rosterStudents }),
 } });
 mock.module(file("../components/sirah/admin-payment-totals.tsx"), { namedExports: { SirahPaymentsReceived: () => React.createElement("span", null, "All-time totals") } });
 mock.module(file("../components/admin/admin-logout-button.tsx"), { defaultExport: () => null });
@@ -133,7 +144,30 @@ test("Partners page: roster and counts for Managers, revenue split for the Super
       assert.match(html, new RegExp(`<th scope="col"[^>]*>${header}</th>`));
     assert.match(html, /<span class="badge badgePaid">Paid<\/span>/);
     assert.match(html, /<td>JazzCash<\/td>/);
+    // Footer subtotal, for Managers too: it reconciles with the split card
+    // (collected = gross PKR 7,000, owed = outstanding PKR 3,500).
+    const foot = flat(html.slice(html.indexOf("<tfoot"), html.indexOf("</tfoot>")));
+    assert.match(foot, /<tfoot class="totals">/);
+    assert.match(foot, /<th scope="row" colSpan="4">Total · 3 students<\/th>/);
+    assert.match(foot, /Collected \(2 paid\).*Owed \(1 pending\)/);
+    assert.match(foot, /<td class="num"><span class="totalLine">PKR\s?7,000\.00<\/span><span class="totalLine">PKR\s?3,500\.00<\/span><\/td>/);
   }
+  // More than one currency: an overall count, then a subtotal per currency.
+  const { SirahPartnerRoster } = await import("../components/sirah/admin-partners");
+  const mixed = flat(renderToStaticMarkup(
+    <SirahPartnerRoster
+      code="muslim-identity"
+      report={{ name: "Muslim Identity", monthName: "December", students: [
+        ...rosterStudents,
+        rosterStudent("g1", "Dawud", "Paid", 2999, "GBP"),
+        rosterStudent("g2", "Esa", "Scholarship", null, "GBP"),
+      ] }}
+    />,
+  ));
+  const mixedFoot = mixed.slice(mixed.indexOf("<tfoot"));
+  assert.match(mixedFoot, /colSpan="7">Total · 5 students</);
+  assert.match(mixedFoot, /Total PKR · 3 students.*PKR\s?7,000\.00.*PKR\s?3,500\.00/);
+  assert.match(mixedFoot, /Total GBP · 2 students.*Collected \(1 paid\).*Owed \(0 pending\).*GBP\s?29\.99.*GBP\s?0\.00/);
   role = "COMMUNITY_LEAD";
   await assert.rejects(Partners({ searchParams: Promise.resolve({}) }), /redirect:\/admin\/sirah\/overview/);
 });
