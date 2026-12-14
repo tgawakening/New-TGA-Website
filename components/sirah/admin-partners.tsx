@@ -70,8 +70,33 @@ const BADGE: Record<SirahPartnerMonthStatus, string> = {
   "Not active": styles.badgeInactive,
 };
 
+/** Subtotals of the roster's own rows, per currency in first-seen order:
+ * students, and the Amount column summed for Paid rows (collected, which is
+ * the revenue split's gross) and for Pending rows (owed, its outstanding). */
+export function partnerRosterTotals(students: readonly SirahPartnerStudent[]) {
+  const byCurrency = new Map<
+    string,
+    { currency: string; students: number; paid: number; pending: number; collectedMinor: number; owedMinor: number }
+  >();
+  for (const student of students) {
+    const row =
+      byCurrency.get(student.currency) ??
+      { currency: student.currency, students: 0, paid: 0, pending: 0, collectedMinor: 0, owedMinor: 0 };
+    row.students += 1;
+    if (student.status === "Paid") {
+      row.paid += 1;
+      row.collectedMinor += student.amountMinor ?? 0;
+    } else if (student.status === "Pending") {
+      row.pending += 1;
+      row.owedMinor += student.amountMinor ?? 0;
+    }
+    byCurrency.set(student.currency, row);
+  }
+  return [...byCurrency.values()];
+}
+
 /** One partner's student roster: name, contact, agreed fee, and this
- * billing month's status, amount and method. */
+ * billing month's status, amount and method, with a subtotal footer. */
 export function SirahPartnerRoster({
   report,
   code,
@@ -81,6 +106,8 @@ export function SirahPartnerRoster({
 }) {
   const month = report.monthName;
   if (report.students.length === 0) return <p className={styles.none}>No students from {report.name} yet.</p>;
+  const totals = partnerRosterTotals(report.students);
+  const several = totals.length > 1;
   return (
     <div className={styles.tableFrame} role="region" aria-label={`${report.name} students`} tabIndex={0}>
       <table className={styles.table}>
@@ -125,6 +152,34 @@ export function SirahPartnerRoster({
             </tr>
           ))}
         </tbody>
+        <tfoot className={styles.totals}>
+          {several && (
+            <tr>
+              <th scope="row" colSpan={7}>
+                Total · {students(report.students.length)}
+              </th>
+            </tr>
+          )}
+          {totals.map((total) => {
+            const money = (minor: number) => formatSirahMoney(minor, total.currency);
+            return (
+              <tr key={total.currency}>
+                <th scope="row" colSpan={4}>
+                  {several ? <>Total {total.currency}</> : "Total"} · {students(total.students)}
+                </th>
+                <td>
+                  <span className={styles.totalLine}>Collected ({count(total.paid)} paid)</span>
+                  <span className={styles.totalLine}>Owed ({count(total.pending)} pending)</span>
+                </td>
+                <td className={styles.num}>
+                  <span className={styles.totalLine}>{money(total.collectedMinor)}</span>
+                  <span className={styles.totalLine}>{money(total.owedMinor)}</span>
+                </td>
+                <td />
+              </tr>
+            );
+          })}
+        </tfoot>
       </table>
     </div>
   );

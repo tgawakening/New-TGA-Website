@@ -293,6 +293,25 @@
   white-space: nowrap;
 }
 
+/* Subtotal footer: bold, on the panel tint, set off by a strong top rule. */
+.table .totals :is(th, td) {
+  background: var(--adm-panel, #f8f7f4);
+  color: var(--adm-ink, #1a2233);
+  font-weight: 700;
+  border-bottom: 1px solid var(--adm-rule, #e3e7ee);
+}
+.table .totals tr:first-child :is(th, td) {
+  border-top: 2px solid var(--adm-rule-strong, #cfd5df);
+}
+.table .totals tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.totalLine {
+  display: block;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
 /* December status badges. */
 .badge {
   display: inline-block;
