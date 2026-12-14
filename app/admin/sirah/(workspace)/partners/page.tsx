@@ -1,19 +1,22 @@
 import { redirect } from "next/navigation";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
-import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { partnerLabel } from "@/lib/sirah/partners";
 import { sirahPartnerCodes, sirahPartnerReport } from "@/services/sirah-partners.service";
-import { SirahPartnerRevenueTable, partnerSplitLabel } from "@/components/sirah/admin-partners";
-import styles from "@/components/sirah/admin-payment-totals.module.css";
+import {
+  SirahPartnerRevenueSplit,
+  SirahPartnerRoster,
+  partnerSplitLabel,
+} from "@/components/sirah/admin-partners";
+import styles from "@/components/sirah/admin-partners.module.css";
 
 export const dynamic = "force-dynamic";
 
 const count = (value: number) => value.toLocaleString("en-GB");
 
-/** Referral partners: each partner's students, their status this billing
- * month, the revenue split, and a CSV to share with the partner. Super Admin
- * and Managers; the revenue split (money totals) is for the Super Admin only,
- * like the Overview revenue card. Read-only. */
+/** Referral partners: one report per partner, laid out so it can be shown to
+ * the partner's owner: header and CSV, student counts, the revenue split, and
+ * the student roster. Super Admin and Managers; the revenue split (money
+ * totals) is for the Super Admin only. Read-only. */
 export default async function SirahPartnersPage({
   searchParams,
 }: {
@@ -28,24 +31,33 @@ export default async function SirahPartnersPage({
   const code = typeof requested === "string" && codes.includes(requested) ? requested : codes[0];
   if (!code)
     return (
-      <section className="ga-admin-workspace-card">
-        <h2>Partners</h2>
-        <p>No referral partners are configured.</p>
+      <section className={styles.panel}>
+        <p className={styles.kicker}>Referral partners</p>
+        <h2 className={styles.title}>Partners</h2>
+        <p className={styles.lede}>No referral partners are configured.</p>
       </section>
     );
   const report = await sirahPartnerReport(code);
   const month = report.monthName;
+  const stats = [
+    { label: "Students", value: report.totals.students },
+    { label: "Active", value: report.totals.active },
+    { label: `${month} paid`, value: report.totals.paid },
+    { label: `${month} pending`, value: report.totals.pending },
+    { label: "Scholarships", value: report.totals.scholarships },
+  ];
   return (
-    <>
-      <section className="ga-admin-workspace-card">
-        <div className="ga-admin-workspace-head">
+    <div className={styles.report}>
+      <section className={styles.panel} aria-labelledby="sirah-partner-title">
+        <div className={styles.header}>
           <div>
-            <p className="ga-admin-kicker">Referral partners</p>
-            <h2>{report.name}</h2>
-            <p>
-              Students referred by {report.name}, kept apart from TGA&apos;s own
-              students on the Overview and the Students list.
-              {canViewTotals && <> {partnerSplitLabel(report)}.</>}
+            <p className={styles.kicker}>Referral partner report</p>
+            <h2 id="sirah-partner-title" className={styles.title}>
+              {report.name}
+            </h2>
+            <p className={styles.lede}>
+              Students referred by {report.name} to Sīrah | Beyond Chronology and
+              their {month} fees, kept apart from TGA&apos;s own students.
             </p>
           </div>
           <a
@@ -55,89 +67,57 @@ export default async function SirahPartnersPage({
             Export {report.name} students (CSV)
           </a>
         </div>
-        <nav className={styles.filter} aria-label="Choose a referral partner">
-          {codes.map((value) => (
-            <a
-              key={value}
-              href={`/admin/sirah/partners?partner=${encodeURIComponent(value)}`}
-              aria-current={value === code ? "true" : undefined}
-            >
-              {partnerLabel(value)}
-            </a>
+        {codes.length > 1 && (
+          <nav className={styles.picker} aria-label="Choose a referral partner">
+            {codes.map((value) => (
+              <a
+                key={value}
+                href={`/admin/sirah/partners?partner=${encodeURIComponent(value)}`}
+                aria-current={value === code ? "true" : undefined}
+              >
+                {partnerLabel(value)}
+              </a>
+            ))}
+          </nav>
+        )}
+        <dl className={styles.stats}>
+          {stats.map((stat) => (
+            <div key={stat.label} className={styles.stat}>
+              <dt>{stat.label}</dt>
+              <dd>{count(stat.value)}</dd>
+            </div>
           ))}
-        </nav>
-        <p>
-          <strong>{count(report.totals.students)}</strong> students ·{" "}
-          <strong>{count(report.totals.active)}</strong> active ·{" "}
-          {month} paid <strong>{count(report.totals.paid)}</strong> ·{" "}
-          {month} pending <strong>{count(report.totals.pending)}</strong> · scholarships{" "}
-          <strong>{count(report.totals.scholarships)}</strong>.{" "}
-          <a href={`/admin/sirah?partner=${encodeURIComponent(code)}`}>Open in Students</a>
+        </dl>
+        <p className={styles.statsFoot}>
+          <a href={`/admin/sirah?partner=${encodeURIComponent(code)}`}>Open {report.name} in Students</a>
         </p>
       </section>
 
-      {canViewTotals && <section className={styles.panel} aria-labelledby="sirah-partner-revenue-title">
-        <div className={styles.head}>
-          <div>
+      {canViewTotals && (
+        <section className={styles.panel} aria-labelledby="sirah-partner-revenue-title">
+          <div className={styles.sectionHead}>
             <h3 id="sirah-partner-revenue-title">{month} revenue split</h3>
-            <p className={styles.caption}>
-              Fees for the {month} billing month collected from {report.name}&apos;s
-              students, less refunds recorded this month, split {partnerSplitLabel(report)}.
-              Outstanding is the {month} pending students&apos; fees.
-            </p>
+            <span className={styles.splitTag}>{partnerSplitLabel(report)}</span>
           </div>
-        </div>
-        <SirahPartnerRevenueTable report={report} />
-      </section>}
+          <p className={styles.caption}>
+            Fees for the {month} billing month collected from {report.name}&apos;s
+            students, less refunds recorded this month, split between TGA and{" "}
+            {report.name}. Outstanding is the {month} pending students&apos; fees.
+          </p>
+          <SirahPartnerRevenueSplit report={report} />
+        </section>
+      )}
 
       <section className={styles.panel} aria-labelledby="sirah-partner-roster-title">
-        <div className={styles.head}>
-          <div>
-            <h3 id="sirah-partner-roster-title">Students</h3>
-            <p className={styles.caption}>
-              Amount is what was collected for {month} (paid) or is still owed
-              (pending), in the student&apos;s own currency.
-            </p>
-          </div>
+        <div className={styles.sectionHead}>
+          <h3 id="sirah-partner-roster-title">Students</h3>
         </div>
-        {report.students.length === 0 ? (
-          <p className={styles.none}>No students from {report.name} yet.</p>
-        ) : (
-          <div className={styles.scroll}>
-            <table className={styles.table}>
-              <caption className={styles.srOnly}>{report.name} students, {month}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Email</th>
-                  <th scope="col">Phone</th>
-                  <th scope="col" className={styles.num}>Agreed fee</th>
-                  <th scope="col">{month} status</th>
-                  <th scope="col" className={styles.num}>Amount</th>
-                  <th scope="col">Method</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.students.map((student) => (
-                  <tr key={student.id}>
-                    <th scope="row">
-                      <a href={`/admin/sirah?order=${encodeURIComponent(student.reference)}&partner=${encodeURIComponent(code)}`}>{student.name}</a>
-                    </th>
-                    <td>{student.email}</td>
-                    <td>{student.phone || "–"}</td>
-                    <td className={styles.num}>{formatSirahMoney(student.feeMinor, student.currency)}</td>
-                    <td>{student.status}</td>
-                    <td className={styles.num}>
-                      {student.amountMinor === null ? "–" : formatSirahMoney(student.amountMinor, student.currency)}
-                    </td>
-                    <td>{student.method}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <p className={styles.caption}>
+          Amount is what was collected for {month} (paid) or is still owed
+          (pending), in the student&apos;s own currency.
+        </p>
+        <SirahPartnerRoster report={report} code={code} />
       </section>
-    </>
+    </div>
   );
 }
