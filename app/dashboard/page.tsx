@@ -89,6 +89,7 @@ export default async function DashboardPage() {
           programmeEnd: true,
           pricingVersion: true,
           refundedMinor: true,
+          terms: true,
         },
         orderBy: { createdAt: "desc" },
       })
@@ -192,13 +193,14 @@ export default async function DashboardPage() {
           ({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt, cancelledAt, nextBillingAt, accessEndsAt, ...row }) => {
             // Server-only: which registration row the order wrote and its
             // provider and plan links (not sent to the page).
-            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, pricingVersion, refundedMinor, ...order } = row;
+            const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, pricingVersion, refundedMinor, terms, ...order } = row;
             void registrationId;
             void providerSubscriptionId;
             void paymentPlan;
             void programmeEnd;
             void pricingVersion;
             void refundedMinor;
+            void terms;
             return {
             ...order,
             createdAt: order.createdAt.toISOString(),

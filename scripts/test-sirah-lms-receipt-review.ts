@@ -82,7 +82,7 @@ function feeOf(order: Order, now = new Date()) {
   const cycle = { cycleBillingDay: order.cycleBillingDay, cycleGraceDay: order.cycleGraceDay, cycleFirstDueAt: order.cycleFirstDueAt };
   const result = currentCycle({
     id: order.id, plan: order.plan, method: order.method, paymentState: order.paymentState, enrolmentState: order.enrolmentState,
-    paidCount: order.paidCount, cancelled: false, hasBillingProfile: false, amountMinor: order.amountMinor, currency: order.currency,
+    paidCount: order.paidCount, cancelled: false, hasBillingProfile: false, hasTerms: order.terms != null, amountMinor: order.amountMinor, currency: order.currency,
     nextDueAt: shownDueDate({ plan: order.plan, paidCount: order.paidCount, cancelled: false, nextBillingAt: order.nextBillingAt, cycle }),
     accessEndsAt: null, cycle,
   }, now);
@@ -249,7 +249,7 @@ const cycleFields: CycleFields = { cycleBillingDay: 7, cycleGraceDay: 14, cycleF
 function input(over: Partial<CurrentCycleInput>): CurrentCycleInput {
   return {
     id: randomUUID(), plan: "MONTHLY", method: "JAZZCASH", paymentState: "UNPAID", enrolmentState: "ACTIVE", paidCount: 1, cancelled: false,
-    hasBillingProfile: false, amountMinor: 300000, currency: "PKR", nextDueAt: new Date("2026-12-07T00:00:00Z"), accessEndsAt: null, cycle: cycleFields, ...over,
+    hasBillingProfile: false, hasTerms: true, amountMinor: 300000, currency: "PKR", nextDueAt: new Date("2026-12-07T00:00:00Z"), accessEndsAt: null, cycle: cycleFields, ...over,
   };
 }
 const fee = (over: Partial<CurrentCycleInput>) => {

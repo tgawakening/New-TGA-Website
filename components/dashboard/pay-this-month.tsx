@@ -22,7 +22,7 @@ import p from "./pay-this-month.module.css";
  *   - POST /api/sirah/orders/[id]/billing   card / PayPal billing page (update card)
  * Those endpoints decide whether a payment is accepted; nothing here does. */
 
-type LiveOrder = {
+export type LiveOrder = {
   id: string;
   reference: string;
   method: string | null;
@@ -122,8 +122,32 @@ function CycleCard({ cycle }: { cycle: CurrentCycle }) {
   );
 }
 
-function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> }) {
+type DueCycleState = Extract<CurrentCycle, { state: "DUE" }>;
+
+/** Which screen a due month shows once the live order has loaded.
+ *
+ * UPLOAD (the receipt form) only when all hold:
+ *   - the server routed it MANUAL (lib/sirah/current-cycle.ts): a manual
+ *     method, locked terms, no staff payment plan, UNPAID / REJECTED / FAILED;
+ *   - the live order still agrees: UNPAID / REJECTED / FAILED, and
+ *     manualEvidenceAllowed (manual method and the order's own locked terms).
+ * That is what the evidence endpoint accepts (submitSirahEvidence).
+ * A card order with a billing profile gets CARD_UPDATE. Everything else,
+ * including an order without locked terms, one on a staff plan, or one that
+ * changed after the page was built, gets SUPPORT (accounts and WhatsApp). */
+export function dueScreen(route: DueCycleState["route"], order: Pick<LiveOrder, "paymentState" | "manualEvidenceAllowed" | "method">) {
+  if (route === "CARD_UPDATE") return "CARD_UPDATE" as const;
+  if (route === "MANUAL" && PAYABLE.includes(order.paymentState) && order.manualEvidenceAllowed && order.method) return "UPLOAD" as const;
+  return "SUPPORT" as const;
+}
+
+function DueCycle({ cycle }: { cycle: DueCycleState }) {
   const { order, loadError } = useLiveOrder(cycle.orderId);
+  return <DueCycleView cycle={cycle} order={order} loadError={loadError} />;
+}
+
+/** The due month, given the live order (exported for tests). */
+export function DueCycleView({ cycle, order, loadError }: { cycle: DueCycleState; order: LiveOrder | null; loadError: string | null }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -145,7 +169,7 @@ function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> })
     }
   }
 
-  const payable = !!order && PAYABLE.includes(order.paymentState);
+  const screen = order ? dueScreen(cycle.route, order) : null;
 
   return (
     <>
@@ -179,7 +203,7 @@ function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> })
         </p>
       ) : !order ? (
         <p className={s.muted}>Loading your payment options…</p>
-      ) : cycle.route === "CARD_UPDATE" ? (
+      ) : screen === "CARD_UPDATE" ? (
         <>
           <p className={s.muted}>
             Your automatic {cycle.method === "PAYPAL" ? "PayPal" : "card"} payment for {cycle.month} didn&rsquo;t go through. It is retried
@@ -192,7 +216,7 @@ function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> })
             </button>
           </div>
         </>
-      ) : cycle.route === "SUPPORT" ? (
+      ) : screen === "SUPPORT" ? (
         <>
           <ManualAccounts order={order} />
           <p className={s.muted}>
@@ -205,16 +229,8 @@ function DueCycle({ cycle }: { cycle: Extract<CurrentCycle, { state: "DUE" }> })
             </a>
           </div>
         </>
-      ) : payable && order.manualEvidenceAllowed && order.method ? (
-        <ManualReceiptForm order={order} month={cycle.month} />
       ) : (
-        <p className={s.muted}>
-          This payment can&rsquo;t be taken here right now. Reload the page, or contact{" "}
-          <a href={order.paymentSupportUrl || PAYMENT_SUPPORT_URL} target="_blank" rel="noopener noreferrer">
-            payment support
-          </a>
-          .
-        </p>
+        <ManualReceiptForm order={order} month={cycle.month} />
       )}
       {error ? (
         <p className={s.noticeError} role="alert">
@@ -280,6 +296,18 @@ function EarlyPayment({ orderId, earlyPay }: { orderId: string; earlyPay: EarlyP
   return <ManualReceiptForm order={order} month={month} cycleDueAt={earlyPay.upcomingDueAt} />;
 }
 
+/** The request the upload form sends to the existing evidence endpoint
+ * (submitSirahEvidence), which holds it for staff review (AWAITING_REVIEW) and
+ * records no money. Only the receipt (receiptToken, already in `data`) plus
+ * what the student never types: the order's revision, so a stale page is
+ * refused, and for an early payment the cycle the card showed. The endpoint
+ * takes the terms, method, amount and recorded consents from the order.
+ * Exported for tests. */
+export function evidenceRequest(order: Pick<LiveOrder, "id" | "revision">, data: FormData, cycleDueAt?: string) {
+  data.set("details", JSON.stringify({ revision: order.revision, ...(cycleDueAt ? { cycleDueAt } : {}) }));
+  return { url: `/api/sirah/orders/${encodeURIComponent(order.id)}/evidence`, init: { method: "POST", body: data } satisfies RequestInit };
+}
+
 /** Bank transfer / JazzCash receipt for one month: the due cycle (no
  * cycleDueAt) or, early, the next cycle the card named (cycleDueAt).
  *
@@ -306,10 +334,8 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
     setBusy(true);
     setError(null);
     try {
-      // Not typed by the student: the order's revision (so a stale page is
-      // refused) and, for an early payment, the cycle the card showed.
-      data.set("details", JSON.stringify({ revision: order.revision, ...(cycleDueAt ? { cycleDueAt } : {}) }));
-      const result = await api<{ message: string }>(`/api/sirah/orders/${encodeURIComponent(order.id)}/evidence`, { method: "POST", body: data });
+      const request = evidenceRequest(order, data, cycleDueAt);
+      const result = await api<{ message: string }>(request.url, request.init);
       setMessage(result.message);
       // The server now holds this cycle as pending verification; re-read it.
       router.refresh();

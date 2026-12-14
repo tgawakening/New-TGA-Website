@@ -3234,7 +3234,7 @@ async function cardDates(orderId: string, now = new Date()) {
   const card = currentCycle(
     {
       id: order.id, plan: order.plan, method: order.method, paymentState: order.paymentState, enrolmentState: order.enrolmentState, paidCount: order.paidCount,
-      cancelled: !!order.cancelledAt, hasBillingProfile: !!order.providerSubscriptionId, amountMinor: order.amountMinor, currency: order.currency,
+      cancelled: !!order.cancelledAt, hasBillingProfile: !!order.providerSubscriptionId, hasTerms: order.terms !== null, amountMinor: order.amountMinor, currency: order.currency,
       nextDueAt: shown, accessEndsAt: order.accessEndsAt, cycle,
       early: {
         hasPaymentPlan: !!order.paymentPlan, refundedMinor: order.refundedMinor, archived: !!order.archivedAt,

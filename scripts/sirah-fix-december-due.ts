@@ -103,6 +103,7 @@ function payThisMonth(row: Loaded, now: Date) {
       paidCount: order.paidCount,
       cancelled: !!order.cancelledAt,
       hasBillingProfile: !!order.providerSubscriptionId,
+      hasTerms: order.terms !== null,
       amountMinor: order.amountMinor,
       currency: order.currency,
       nextDueAt: dates.nextBillingAt,
