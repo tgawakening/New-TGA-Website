@@ -6,7 +6,10 @@ import styles from "./admin-ledger.module.css";
 
 export type PaymentPlan = { currentMonthlyMinor: number; billingDay: number; firstDueAt: string; monthlyMinor: number; arrearsPartMinor: number; openingArrearsMinor: number; remainingArrearsMinor: number; outstandingMinor: number; changeAt: string | null; nextMonthlyMinor: number | null; nextArrearsMinor: number | null; periods: { id: string | null; periodMonth: string; dueAt: string; amountMinor: number; arrearsPartMinor: number; paidMinor: number; status: string }[] };
 
-export function AdminPaymentPlan({ id, currency, plan, unlinkedPayments, canEdit, cycle, reload, onSaved }: { cycle: BillingCycle; id: string; currency: string; plan: PaymentPlan | null; unlinkedPayments: { id: string; amountMinor: number; currency: string; method: string; receivedAt: string }[]; canEdit: boolean; reload: () => Promise<{ paymentPlan: PaymentPlan | null }>; onSaved?: (planMonthlyMinor: number | null) => void }) {
+// Label for an order with no formal SirahPaymentPlan, based on its billing model.
+export const noPlanLabel = (orderPlan: string | null | undefined) => orderPlan === "MONTHLY" ? "Monthly (cohort cycle)" : "One-off course fee";
+
+export function AdminPaymentPlan({ id, orderPlan, currency, plan, unlinkedPayments, canEdit, cycle, reload, onSaved }: { cycle: BillingCycle; id: string; orderPlan?: string | null; currency: string; plan: PaymentPlan | null; unlinkedPayments: { id: string; amountMinor: number; currency: string; method: string; receivedAt: string }[]; canEdit: boolean; reload: () => Promise<{ paymentPlan: PaymentPlan | null }>; onSaved?: (planMonthlyMinor: number | null) => void }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const current = plan?.periods.at(-1);
   const value = (n: number | null | undefined) => n == null ? "" : minorToDecimal(n, currency);
@@ -34,7 +37,7 @@ export function AdminPaymentPlan({ id, currency, plan, unlinkedPayments, canEdit
       <p>Existing payments remain in total received. Partial period payments cover the regular fee first, then arrears. Each part of the opening arrears is scheduled only once; once fully scheduled, later periods contain the regular fee only. Outstanding includes opening arrears and unpaid regular charges for elapsed/current periods.</p>
       {unlinkedPayments.length > 0 && <div role="alert"><p>{unlinkedPayments.length} {unlinkedPayments.length === 1 ? "payment needs" : "payments need"} manual reconciliation. These payments are included in total received but are not applied to any period.</p><ul>{unlinkedPayments.map(payment => <li key={payment.id}>{payment.receivedAt.slice(0, 10)} · {formatSirahMoney(payment.amountMinor, payment.currency)} · {payment.method}</li>)}</ul></div>}
       <ul>{plan.periods.map(period => <li key={period.periodMonth}>{period.periodMonth}: {formatSirahMoney(period.paidMinor, currency)} / {formatSirahMoney(period.amountMinor, currency)} — {period.status.toLowerCase()}</li>)}</ul>
-    </> : <p>No monthly plan. This registration uses the one-off course fee.</p>}
+    </> : <p>{orderPlan === "MONTHLY" ? "Monthly (cohort cycle). This student pays monthly on the cohort billing day; no per-student plan is set." : "One-off course fee. This registration has no monthly plan."}</p>}
     {canEdit && <button type="button" onClick={() => setOpen(!open)}>{open ? "Close plan form" : plan ? "Edit plan" : "Set monthly plan"}</button>}
     {open && <form className={styles.paymentForm} onSubmit={event => void save(event)}>
       <h5>{plan ? "Edit future plan terms" : "Set monthly plan"}</h5>

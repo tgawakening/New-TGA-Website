@@ -16,6 +16,7 @@ import {
   sirahRefundedAmountText,
 } from "@/lib/sirah/refund-display";
 import { AdminLedger } from "./admin-ledger";
+import { noPlanLabel } from "./admin-payment-plan";
 import { AdminReceiptUpload } from "./admin-receipt-upload";
 import { AdminAddRegistration } from "./admin-add-registration";
 import { AdminOverduePlans } from "./admin-overdue-plans";
@@ -1316,7 +1317,7 @@ export function SirahAdminStudents({
                       <strong className={styles.method}>
                         {student.method ? label(student.method) : "No method selected"}
                       </strong>
-                      <p className={styles.plan}>{student.hasMonthlyPlan ? "Monthly plan" : "No monthly plan"}</p>
+                      <p className={styles.plan}>{student.hasMonthlyPlan ? "Monthly plan" : noPlanLabel(student.plan)}</p>
                       <PaymentStatus order={student} now={data.now} />
                     </div>
                     <div className={`${styles.cAccess} ${styles.pillCell}`}>
@@ -1608,7 +1609,7 @@ export function SirahAdminStudents({
                   <Status value={selected.enrolmentState} />
                 </p>
                 <p>
-                  <strong>Plan:</strong> {selected.hasMonthlyPlan ? "Monthly plan" : "No monthly plan"} ·{" "}
+                  <strong>Plan:</strong> {selected.hasMonthlyPlan ? "Monthly plan" : noPlanLabel(selected.plan)} ·{" "}
                   {selected.method
                     ? label(selected.method)
                     : "No method selected"}
@@ -1994,7 +1995,7 @@ export function SirahAdminStudents({
             )}
 
             <div className={`ga-admin-modal-section ${styles.records}`}>
-              <AdminLedger key={`${selected.id}-${selected.revision}`} id={selected.id} canEdit={canManageEnrolments} canRemovePayment={canManageRecords} onPaymentRemoved={() => {
+              <AdminLedger key={`${selected.id}-${selected.revision}`} id={selected.id} orderPlan={selected.plan} canEdit={canManageEnrolments} canRemovePayment={canManageRecords} onPaymentRemoved={() => {
                 const { id, reference } = selected;
                 setReload((current) => current + 1);
                 void readSnapshot(new URLSearchParams({ q: reference }).toString()).then((detail) => {
