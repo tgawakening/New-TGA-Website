@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Countdown } from "@/components/app/countdown";
 import { EmptyState } from "@/components/app/empty-state";
+import { AccessPausedNotice } from "@/components/app/access-paused-notice";
 import { LiveBadge } from "@/components/app/session-card";
 import { PlayBadge, RecordingThumb, ThumbPlaceholder } from "./recording-thumb";
 import { JoinButton } from "./live-parts";
@@ -269,9 +270,7 @@ export function LiveClassesView({ data, segment, layout = "grid", basePath = "/c
       </header>
 
       {!data.allowed ? (
-        <Card>
-          <EmptyState illustration="path" title="Live classes open as soon as your enrolment is confirmed." action={{ label: "Check my registration", href: "/dashboard" }} />
-        </Card>
+        <AccessPausedNotice paused={data.paused ?? null} />
       ) : (
         <>
           <nav aria-label="Classes" className="-mx-1 overflow-x-auto px-1">

@@ -9,6 +9,8 @@ import { studentTaskList } from "@/lib/lms/tasks";
 import type { ClassroomClock } from "@/components/indigo/classroom/clock";
 import { studentChip, parseTaskType, type TaskType } from "./status";
 import type { TaskStatus } from "@/lib/today/types";
+import type { AccessPaused } from "@/lib/sirah/access-paused";
+import { studentAccessPaused } from "@/lib/sirah/access-paused.server";
 
 /* Live Classes for a student (Part A). Everything starts from the existing
  * paid + active rule (studentSchedule): not allowed -> nothing is read. */
@@ -41,6 +43,8 @@ export type ClassSummary = {
 
 export type LiveClassesData = {
   allowed: boolean;
+  /** When not allowed: why the classroom is closed (display only); null when unknown. */
+  paused?: AccessPaused | null;
   zone: string;
   live: ClassSummary[];
   next: ClassSummary | null;
@@ -129,7 +133,7 @@ function summary(ctx: NonNullable<Context>, session: StudentSessionView, clock: 
 export async function liveClasses(userId: string, clock: ClassroomClock, now = new Date()): Promise<LiveClassesData> {
   const empty: LiveClassesData = { allowed: false, zone: clock.zoneName, live: [], next: null, upcoming: [], past: [], extras: [] };
   const ctx = await loadContext(userId, now);
-  if (!ctx) return empty;
+  if (!ctx) return (await lmsSessionsAvailable()) ? { ...empty, paused: await studentAccessPaused(userId, now) } : empty;
   const live = ctx.schedule.upcoming.filter((s) => s.phase === "live").map((s) => summary(ctx, s, clock));
   const coming = ctx.schedule.upcoming.filter((s) => s.phase === "upcoming").map((s) => summary(ctx, s, clock));
   const past = ctx.schedule.past.filter((s) => s.phase === "past").map((s) => summary(ctx, s, clock));

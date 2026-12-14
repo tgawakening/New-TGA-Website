@@ -11,6 +11,7 @@ import { EmptyState } from "../empty-state";
 import { ProgressRing } from "../progress-ring";
 import { TodayHeader } from "./parts";
 import { FeeCard } from "./fee-card";
+import { AccessPausedNotice } from "@/components/app/access-paused-notice";
 
 /* Student-facing: 18px body (text-lg on the wrapper), 44px+ targets. */
 export function StudentTodayView({ data, date }: { data: StudentToday; date: string }) {
@@ -18,13 +19,7 @@ export function StudentTodayView({ data, date }: { data: StudentToday; date: str
     return (
       <div className="text-lg">
         <TodayHeader date={date} name={data.firstName} intro="Welcome to the Sīrah classroom." />
-        <Card>
-          <EmptyState
-            illustration="path"
-            title="Your classroom opens as soon as your enrolment is confirmed."
-            action={{ label: "Check my registration", href: "/dashboard" }}
-          />
-        </Card>
+        <AccessPausedNotice paused={data.access ?? null} />
         {data.fee ? (
           <section aria-labelledby="fee-title" className="mt-5">
             <FeeCard fee={data.fee} />

@@ -108,3 +108,8 @@ jobs:
         # Pure: which "Pay this month" route each order gets.
         if: ${{ !cancelled() }}
         run: npm run test:sirah-current-cycle
+
+      - name: test:sirah-access-paused
+        # Pure: why a closed classroom is closed, and what the student is told.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-access-paused

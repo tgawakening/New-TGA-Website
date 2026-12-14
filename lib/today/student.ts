@@ -10,6 +10,7 @@ import { SIRAH_SLUG, SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { partnerByCode } from "@/lib/sirah/partners";
 import { studentCurrentCycles } from "@/lib/sirah/student-cycles";
 import { studentFee } from "./fees";
+import { studentAccessPaused } from "@/lib/sirah/access-paused.server";
 import type { ClassroomClock } from "@/components/indigo/classroom/clock";
 import { toClassItem } from "./time";
 import { studentChip } from "@/lib/classwork/status";
@@ -37,7 +38,8 @@ export async function loadStudentToday(userId: string, firstName: string, clock:
   };
   if (!(await lmsSessionsAvailable())) return empty;
   const schedule = await studentSchedule(userId, now);
-  if (!schedule.allowed) return empty;
+  // Closed: say why. Display only: the access check above already decided.
+  if (!schedule.allowed) return { ...empty, access: await studentAccessPaused(userId, now) };
 
   const contentAvailable = await lmsContentAvailable();
   const [tasks, recordings, external, unread, order] = await Promise.all([
