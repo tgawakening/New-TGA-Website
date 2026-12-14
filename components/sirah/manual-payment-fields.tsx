@@ -3,79 +3,40 @@ import { useState, type ReactNode } from "react";
 import { DirectUpload } from "./uploads/direct-upload";
 import { useRegistrationStyles } from "./registration-styles";
 
-/** Shared by initial submission and a saved registration's receipt correction. */
+/** The receipt for a manual payment on the registration page: a new
+ * registration (upload scope chosen here, reported through onScope) and a
+ * saved registration's first payment or correction (scope = order id).
+ * Only the file is asked for: sender details, amount and notes are not. The
+ * amount, method and terms come from the order on the server. */
 export function ManualPaymentFields({
-  payerName = "",
-  amount,
   errors = {},
   orderId,
   onScope,
 }: {
-  payerName?: string;
-  amount: string;
   errors?: Record<string, string[]>;
   orderId?: string;
   onScope?: (scope: string) => void;
 }) {
   const styles = useRegistrationStyles();
   const [scope] = useState(() => orderId || crypto.randomUUID());
-  const error = (key: string) =>
-    errors[key]?.[0] ? (
-      <small className={styles.fieldError} role="alert">
-        {errors[key][0]}
-      </small>
-    ) : null;
   return (
     <div className={styles.manualFields}>
-      <ReceiptUploadField orderId={orderId} scope={scope} onScope={onScope} error={error("receipt")} />
-      <div className={styles.grid}>
-        <label>
-          Sender name
-          <input
-            name="payerName"
-            defaultValue={payerName}
-            required
-            minLength={2}
-            maxLength={120}
-            autoComplete="off"
-          />
-          {error("payerName")}
-        </label>
-        <label>
-          Sender account / wallet number
-          <input
-            name="senderAccount"
-            required
-            minLength={4}
-            maxLength={80}
-            autoComplete="off"
-          />
-          {error("senderAccount")}
-        </label>
-        <label>
-          Transaction reference
-          <input
-            name="transactionReference"
-            required
-            minLength={2}
-            maxLength={120}
-            autoComplete="off"
-          />
-          {error("transactionReference")}
-        </label>
-        <label>
-          Transfer date
-          <input type="date" name="paymentDate" required />
-          {error("paymentDate")}
-        </label>
-      </div>
-      <label>
-        Amount due
-        <input name="amount" value={amount} readOnly />
-      </label>
+      <ReceiptUploadField
+        orderId={orderId}
+        scope={scope}
+        onScope={onScope}
+        label="Payment receipt (JPG, PNG, WebP or PDF, max 4MB)"
+        error={
+          errors.receipt?.[0] ? (
+            <small className={styles.fieldError} role="alert">
+              {errors.receipt[0]}
+            </small>
+          ) : null
+        }
+      />
       <small>
-        Your receipt and transfer details are private. Enrolment follows TGA’s
-        verification of received funds.
+        Your receipt is private. Enrolment follows TGA’s verification of
+        received funds.
       </small>
     </div>
   );

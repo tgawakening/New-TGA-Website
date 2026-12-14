@@ -19,6 +19,12 @@ export const sirahManualSenderSchema = z
   })
   .strict();
 
+/** What a manual registration may send about the transfer. Nothing is
+ * required: the form asks only for the receipt, and the amount, method and
+ * terms come from the order. An older page may still send the sender fields;
+ * when sent they are checked as before and kept on the evidence record. */
+export const sirahManualSenderDetailsSchema = sirahManualSenderSchema.partial();
+
 /** New public registrations always declare a server-eligible payment method. */
 export const sirahPaymentRegistrationSchema = sirahRegistrationSchema
   .safeExtend({
@@ -31,19 +37,15 @@ export const sirahPaymentRegistrationSchema = sirahRegistrationSchema
       .min(1, "Accept the payment and access terms."),
     earlyServiceRequested: z.boolean().optional(),
     digitalContentConsented: z.boolean().optional(),
-    manualPayment: sirahManualSenderSchema.optional(),
+    manualPayment: sirahManualSenderDetailsSchema.optional(),
     manualAmountConfirmed: z.boolean().optional(),
     residenceConfirmed: z.literal(true),
   })
   .superRefine((value, ctx) => {
     const manual = ["BANK_TRANSFER", "JAZZCASH"].includes(value.method);
-    if (manual && !value.manualPayment)
-      ctx.addIssue({
-        code: "custom",
-        path: ["manualPayment"],
-        message: "Enter your transfer details and upload its receipt.",
-      });
-    if (manual && value.manualAmountConfirmed !== true)
+    // Submitting confirms the amount (the order's own); only an explicit
+    // "not confirmed" is refused.
+    if (manual && value.manualAmountConfirmed === false)
       ctx.addIssue({
         code: "custom",
         path: ["manualAmountConfirmed"],

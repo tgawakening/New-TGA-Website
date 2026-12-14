@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import type { SirahTerms } from "@/lib/sirah/config";
 import type { SirahAccessConsents } from "@/lib/sirah/access-consent";
 import type { z } from "zod";
-import type { sirahManualSenderSchema } from "@/lib/sirah/registration-payment";
+import type { sirahManualSenderDetailsSchema } from "@/lib/sirah/registration-payment";
 import { queueSirahNotice } from "./sirah-notifications.service";
 
 export type SirahValidatedReceipt = {
@@ -18,7 +18,7 @@ export type SirahInitialPayment = {
   accessConsents: SirahAccessConsents;
   manual?: {
     receipt: SirahValidatedReceipt;
-    details: z.infer<typeof sirahManualSenderSchema>;
+    details: z.infer<typeof sirahManualSenderDetailsSchema>;
   };
 };
 

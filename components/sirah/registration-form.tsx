@@ -4,6 +4,7 @@ import { RenewalCycle } from "./renewal-cycle";
 import { PersonalDiscount, personalDiscountAvailable } from "./personal-discount";
 import {
   sirahAccessConsentsComplete,
+  sirahSubmissionConsents,
   type SirahAccessConsents,
 } from "@/lib/sirah/access-consent";
 import { useResidence, saveResidence } from "@/lib/sirah/use-residence";
@@ -25,7 +26,6 @@ import {
 } from "libphonenumber-js/max";
 import {
   formatSirahMoney,
-  minorToDecimal,
   SIRAH_TITLE,
   type SirahPlan,
   type SirahMethod,
@@ -35,7 +35,6 @@ import { PasswordFields } from "./password-fields";
 import { AnnualPriceSummary } from "./annual-price-summary";
 import { PaymentMethods } from "./payment-methods";
 import { ManualPaymentFields } from "./manual-payment-fields";
-import { sirahManualSenderSchema } from "@/lib/sirah/registration-payment";
 import { priceFor } from "@/lib/sirah/catalog";
 import { PAYMENT_SUPPORT_URL } from "@/lib/sirah/support";
 import { PhoneControl } from "./phone-control";
@@ -130,10 +129,6 @@ const paymentFieldKeys = [
   "method",
   "couponCode",
   "receipt",
-  "payerName",
-  "senderAccount",
-  "transactionReference",
-  "paymentDate",
 ];
 // Wording only: the rules are the schema's. Specific messages are left alone.
 const genericFieldMessage =
@@ -200,6 +195,105 @@ function CheckoutStepPanel({
     </div>
   );
 }
+/** A manual (bank transfer / JazzCash) payer gives the terms acceptance,
+ * the amount confirmation and any service-start / recording-access consents
+ * by submitting: one line by the button instead of separate checkboxes. The
+ * submit handlers send the same flags as true (sirahSubmissionConsents). */
+function SubmissionConsent({
+  order,
+  amount,
+}: {
+  order: Pick<Order, "terms" | "plan">;
+  amount: string;
+}) {
+  const styles = useRegistrationStyles();
+  if (!order.terms)
+    return (
+      <p className={styles.notice}>
+        Payment is not available for this selection. Contact TGA before
+        registering.
+      </p>
+    );
+  const consentTexts = [
+    order.terms.earlyServiceRequestText,
+    order.terms.digitalContentConsentText,
+  ].filter(Boolean);
+  return (
+    <div className={styles.terms}>
+      <TermsDetails order={order}>
+        {consentTexts.length > 0 && (
+          <>
+            <p>
+              <strong>By submitting you also confirm: </strong>
+            </p>
+            {consentTexts.map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+            <p>
+              Contact TGA before paying if you need a later start. Your
+              statutory rights and course-start refund protection are
+              unchanged.
+            </p>
+          </>
+        )}
+      </TermsDetails>
+      <p className={styles.stepHint} id="sirah-submission-consent">
+        By submitting, you confirm your {amount}
+        {order.plan === "MONTHLY" ? " monthly" : ""} payment and agree to the{" "}
+        <a
+          href={`#${PAYMENT_TERMS_ID}`}
+          onClick={(event) => {
+            event.preventDefault();
+            const details = document.getElementById(PAYMENT_TERMS_ID);
+            if (details instanceof HTMLDetailsElement) details.open = true;
+            details?.scrollIntoView({ block: "center", behavior: motionSafeScroll() });
+          }}
+        >
+          payment and access terms
+        </a>
+        .
+      </p>
+    </div>
+  );
+}
+const PAYMENT_TERMS_ID = "sirah-payment-terms";
+/** The order's locked (versioned) terms, collapsed. */
+function TermsDetails({
+  order,
+  children,
+}: {
+  order: Pick<Order, "terms" | "plan">;
+  children?: ReactNode;
+}) {
+  const styles = useRegistrationStyles();
+  if (!order.terms) return null;
+  return (
+    <details className={styles.paymentTermsDetails} id={PAYMENT_TERMS_ID}>
+      <summary>Payment, cancellation &amp; access terms</summary>
+      {["commitment", "cancellation", "refund", "access", "tax"].map(
+        (key) => (
+          <p key={key}>
+            <strong>{key[0].toUpperCase() + key.slice(1)}: </strong>
+            {order.terms![key as keyof typeof order.terms]}
+          </p>
+        ),
+      )}
+      {order.plan === "MONTHLY" && (
+        <p>
+          Monthly payments are voluntary renewals, not an obligation to make
+          twelve payments. The programme has a maximum of twelve monthly
+          billing cycles. Cancel future renewals from this saved registration
+          using “Cancel future payments”. Cancellation does not automatically
+          refund completed monthly periods; statutory rights still apply.
+          {order.terms.cancellationTiming === "PERIOD_END" &&
+            " Your verified current paid period remains accessible until its scheduled expiry."}
+        </p>
+      )}
+      <small>Terms version {order.terms.version}.</small>
+      {children}
+    </details>
+  );
+}
 function Terms({
   order,
   accepted,
@@ -216,29 +310,7 @@ function Terms({
   const styles = useRegistrationStyles();
   return order.terms ? (
     <div className={styles.terms}>
-      <details className={styles.paymentTermsDetails}>
-        <summary>Payment, cancellation &amp; access terms</summary>
-        {["commitment", "cancellation", "refund", "access", "tax"].map(
-          (key) => (
-            <p key={key}>
-              <strong>{key[0].toUpperCase() + key.slice(1)}: </strong>
-              {order.terms![key as keyof typeof order.terms]}
-            </p>
-          ),
-        )}
-        {order.plan === "MONTHLY" && (
-          <p>
-            Monthly payments are voluntary renewals, not an obligation to make
-            twelve payments. The programme has a maximum of twelve monthly
-            billing cycles. Cancel future renewals from this saved registration
-            using “Cancel future payments”. Cancellation does not automatically
-            refund completed monthly periods; statutory rights still apply.
-            {order.terms.cancellationTiming === "PERIOD_END" &&
-              " Your verified current paid period remains accessible until its scheduled expiry."}
-          </p>
-        )}
-        <small>Terms version {order.terms.version}.</small>
-      </details>
+      <TermsDetails order={order} />
       {order.terms.earlyServiceRequestText && (
         <label className={styles.check}>
           <input
@@ -325,7 +397,6 @@ export function SirahRegistrationForm({
         : suggestedResidence) as CountryCode,
     ),
   );
-  const [manualConfirmed, setManualConfirmed] = useState(false);
   const [passwordForManager, setPasswordForManager] = useState("");
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
@@ -406,7 +477,6 @@ export function SirahRegistrationForm({
   const [accessConsents, setAccessConsents] = useState<SirahAccessConsents>({});
   useEffect(() => {
     setAccessConsents({});
-    setManualConfirmed(false);
   }, [order?.id, order?.terms?.version, billing, plan, selectedMethod]);
   const [invitation, setInvitation] = useState<{
     message: string;
@@ -722,10 +792,13 @@ export function SirahRegistrationForm({
   const selectedRouteAvailable = Boolean(
     order?.method && order.methods.includes(order.method as SirahMethod),
   );
-  // Changing payment method clears the student's confirmations; remember that
-  // so the checklist can say they must be ticked again.
-  const [methodSwitched, setMethodSwitched] = useState(false);
-  // What still blocks a saved-booking receipt submission, in page order.
+  // A saved booking paid by manual transfer: upload-only, consent on submit.
+  const orderManual = Boolean(
+    order?.method &&
+      ["BANK_TRANSFER", "JAZZCASH"].includes(order.method) &&
+      order.manualEvidenceAllowed,
+  );
+  // What still blocks a saved booking's card checkout, in page order.
   const evidenceMissing = order
     ? [
         !accepted && {
@@ -742,10 +815,6 @@ export function SirahRegistrationForm({
             id: "sirah-consent-digital-content",
             label: "Consent to immediate recording access (“I expressly consent…”)",
           },
-        !manualConfirmed && {
-          id: "sirah-confirm-manual-amount",
-          label: `Confirm the payment amount of ${formatSirahMoney(order.amountMinor, order.currency)}`,
-        },
       ].filter((item): item is { id: string; label: string } => Boolean(item))
     : [];
   function focusField(id: string) {
@@ -837,6 +906,13 @@ export function SirahRegistrationForm({
       setFields({ method: ["Choose an available payment method."] });
       return;
     }
+    // A manual payer accepts the terms, confirms the amount and gives the
+    // access consents by submitting (SubmissionConsent): the same flags the
+    // checkboxes set, sent as true. Card and PayPal keep their checkboxes.
+    const manual = ["BANK_TRANSFER", "JAZZCASH"].includes(selectedMethod);
+    const consents = manual
+      ? sirahSubmissionConsents(quote?.terms || null)
+      : accessConsents;
     if (
       !quote?.terms ||
       quote.country !== billing ||
@@ -844,33 +920,16 @@ export function SirahRegistrationForm({
       quote.method !== selectedMethod ||
       quote.couponCode !== couponCode ||
       (Boolean(couponCode) && quote.email !== email.trim().toLowerCase()) ||
-      !accepted ||
-      !sirahAccessConsentsComplete(quote.terms, accessConsents)
+      (!manual && !accepted) ||
+      !sirahAccessConsentsComplete(quote.terms, consents)
     ) {
       setError(
         "Review your selected fee and accept the required payment and access choices.",
       );
       return;
     }
-    const manual = ["BANK_TRANSFER", "JAZZCASH"].includes(selectedMethod);
-    if (manual && !manualConfirmed) {
-      setError("Confirm the manual payment amount.");
-      return;
-    }
     saveResidence(billing);
     const data = new FormData(event.currentTarget);
-    const manualResult = manual
-      ? sirahManualSenderSchema.safeParse({
-          payerName: data.get("payerName"),
-          senderAccount: data.get("senderAccount"),
-          transactionReference: data.get("transactionReference"),
-          paymentDate: data.get("paymentDate"),
-        })
-      : null;
-    if (manualResult && !manualResult.success) {
-      setFields(manualResult.error.flatten().fieldErrors);
-      return;
-    }
     const receipt = data.get("receiptToken");
     if (manual && (typeof receipt !== "string" || !receipt)) {
       setFields({ receipt: ["Please attach your payment receipt to continue."] });
@@ -912,11 +971,11 @@ export function SirahRegistrationForm({
       const details = {
         ...parsed.data,
         residenceConfirmed: true,
+        // The version shown is the version the order is created (and its
+        // terms snapshot locked) with: registerSirah refuses a mismatch.
         acceptedTermsVersion: quote.terms!.version,
-        ...accessConsents,
-        ...(manualResult?.success
-          ? { manualPayment: manualResult.data, manualAmountConfirmed: true }
-          : {}),
+        ...consents,
+        ...(manual ? { manualAmountConfirmed: true } : {}),
       };
       let body: string | FormData = JSON.stringify(details);
       if (manual && typeof receipt === "string") {
@@ -988,8 +1047,6 @@ export function SirahRegistrationForm({
       setOrder(result.order);
       saveResidence(countryCode);
       setAccepted(false);
-      setManualConfirmed(false);
-      if (method !== order.method) setMethodSwitched(true);
     });
   }
   async function refresh() {
@@ -1058,7 +1115,6 @@ export function SirahRegistrationForm({
       });
       setOrder(result.order);
       setAccepted(false);
-      setManualConfirmed(false);
       setMessage(
         "The unsettled checkout is closed. Choose an available payment method; Pakistan manual monthly payments use PKR 3,500.",
       );
@@ -1091,8 +1147,6 @@ export function SirahRegistrationForm({
         throw cause;
       }
       setAccepted(false);
-      setManualConfirmed(false);
-      setMethodSwitched(true);
       setMessage(
         `${methodLabel(method)} selected. Pay using the details below, then upload your receipt.`,
       );
@@ -1184,41 +1238,29 @@ export function SirahRegistrationForm({
   }
   async function submitEvidence(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!order) return;
-    if (
-      evidenceMissing.length ||
-      !sirahAccessConsentsComplete(order.terms, accessConsents)
-    ) {
-      feedbackScroll.current = false;
-      setMessage("");
-      setError(
-        `Before submitting, please tick: ${evidenceMissing.map((item) => item.label).join("; ")}.`,
-      );
-      if (evidenceMissing[0]) focusField(evidenceMissing[0].id);
-      return;
-    }
+    if (!order || !order.terms) return;
+    // Upload-only: the receipt plus what the student never types. The
+    // evidence endpoint takes the amount from the order's current due and
+    // checks the order's locked terms; submitting gives the consents the
+    // checkboxes used to (SubmissionConsent), sent as true.
+    const termsVersion = order.terms.version;
+    const consents = sirahSubmissionConsents(order.terms);
     const data = new FormData(event.currentTarget);
     await run(async () => {
       const details = {
         revision: order.revision,
         method: order.method,
         route: "UPLOAD",
-        payerName: data.get("payerName"),
-        senderAccount: data.get("senderAccount"),
-        transactionReference: data.get("transactionReference") || undefined,
-        paymentDate: data.get("paymentDate") || undefined,
-        amount: data.get("amount") || undefined,
-        note: data.get("note") || undefined,
       };
       data.set("details", JSON.stringify(details));
-      data.set("acceptedTermsVersion", order.terms?.version || "");
+      data.set("acceptedTermsVersion", termsVersion);
       data.set(
         "earlyServiceRequested",
-        String(accessConsents.earlyServiceRequested === true),
+        String(consents.earlyServiceRequested === true),
       );
       data.set(
         "digitalContentConsented",
-        String(accessConsents.digitalContentConsented === true),
+        String(consents.digitalContentConsented === true),
       );
       const receipt = data.get("receiptToken");
       if (typeof receipt !== "string" || !receipt) throw new Error("Please attach your payment receipt to continue.");
@@ -1254,9 +1296,7 @@ export function SirahRegistrationForm({
   // silently disabled button.
   function completePayment() {
     if (!order) return;
-    const missing = evidenceMissing.filter(
-      (item) => item.id !== "sirah-confirm-manual-amount",
-    );
+    const missing = evidenceMissing;
     if (missing.length || !sirahAccessConsentsComplete(order.terms, accessConsents)) {
       feedbackScroll.current = false;
       setMessage("");
@@ -1448,29 +1488,7 @@ export function SirahRegistrationForm({
       return false;
     }
     if (manualMethod) {
-      const target = () => document.getElementById("sirah-manual-confirm");
-      if (!manualConfirmed) {
-        setFields({});
-        if (checkoutStep === 2) {
-          setError("Confirm the manual payment amount.");
-          revealElement(target());
-        } else {
-          changeStep(2, target);
-          setError("Confirm the manual payment amount.");
-        }
-        return false;
-      }
       const data = new FormData(form);
-      const sender = sirahManualSenderSchema.safeParse({
-        payerName: data.get("payerName"),
-        senderAccount: data.get("senderAccount"),
-        transactionReference: data.get("transactionReference"),
-        paymentDate: data.get("paymentDate"),
-      });
-      if (!sender.success) {
-        setFields(sender.error.flatten().fieldErrors);
-        return false;
-      }
       const receipt = data.get("receiptToken");
       if (typeof receipt !== "string" || !receipt) {
         setFields({ receipt: ["Please attach your payment receipt to continue."] });
@@ -1495,7 +1513,7 @@ export function SirahRegistrationForm({
       return;
     }
     if (!validateDetails(form) || !validatePayment(form)) return;
-    const unticked = [
+    const unticked = !manualMethod && [
       quote?.terms?.earlyServiceRequestText &&
         accessConsents.earlyServiceRequested !== true &&
         "sirah-consent-early-service",
@@ -1659,7 +1677,17 @@ export function SirahRegistrationForm({
       )}
       {selectedMethod &&
         quote?.country === billing &&
-        quote?.plan === plan && (
+        quote?.plan === plan &&
+        manualMethod && (
+          <SubmissionConsent
+            order={{ terms: quote.terms, plan }}
+            amount={formatSirahMoney(quote.amountMinor, quote.currency)}
+          />
+        )}
+      {selectedMethod &&
+        quote?.country === billing &&
+        quote?.plan === plan &&
+        !manualMethod && (
           <Terms
             order={{ terms: quote.terms, plan }}
             accepted={accepted}
@@ -2157,7 +2185,7 @@ export function SirahRegistrationForm({
                     Online payments in your bank app first, then pay by Card.
                   </p>
                 )}
-              <PersonalDiscount email={email} country={billing} plan={plan} method={selectedMethod} applied={Boolean(quote?.discount)} disabled={busy} onApply={code => { setCouponCode(code); setDiscountAttempt(value => value + 1); setAccepted(false); setManualConfirmed(false); }} />
+              <PersonalDiscount email={email} country={billing} plan={plan} method={selectedMethod} applied={Boolean(quote?.discount)} disabled={busy} onApply={code => { setCouponCode(code); setDiscountAttempt(value => value + 1); setAccepted(false); }} />
               {selectedMethod === "STRIPE" && <p>No Stripe account needed. Wallets appear on eligible devices.</p>}
               {selectedMethod === "STRIPE" && (
                 <p>
@@ -2215,26 +2243,8 @@ export function SirahRegistrationForm({
                       ))}
                     <ManualPaymentFields
                       onScope={(scope) => { requestKey.current = scope; }}
-                      payerName={name}
-                      amount={minorToDecimal(quote.amountMinor, quote.currency)}
                       errors={shownFields}
                     />
-                    <label className={styles.residenceConfirmation}>
-                      <span>
-                        <input
-                          id="sirah-manual-confirm"
-                          type="checkbox"
-                          required
-                          checked={manualConfirmed}
-                          onChange={(event) =>
-                            setManualConfirmed(event.target.checked)
-                          }
-                        />
-                        I confirm the manual payment amount of{" "}
-                        {formatSirahMoney(quote.amountMinor, quote.currency)}
-                        {plan === "MONTHLY" ? " per month" : " upfront"}.
-                      </span>
-                    </label>
                   </div>
                 )}
               {!checkoutLayout && reviewStep}
@@ -2256,19 +2266,19 @@ export function SirahRegistrationForm({
                   !ready ||
                   !selectedMethod ||
                   !residenceConfirmed ||
-                  !accepted ||
+                  (!manualMethod && !accepted) ||
                   !sirahAccessConsentsComplete(
                     quote?.terms || null,
-                    accessConsents,
+                    manualMethod
+                      ? sirahSubmissionConsents(quote?.terms || null)
+                      : accessConsents,
                   ) ||
                   quote?.country !== billing ||
                   quote?.plan !== plan ||
                   quote?.method !== selectedMethod ||
                   quote?.couponCode !== couponCode ||
                   (Boolean(couponCode) && quote?.email !== email.trim().toLowerCase()) ||
-                  Boolean(quoteError) ||
-                  (["BANK_TRANSFER", "JAZZCASH"].includes(selectedMethod) &&
-                    !manualConfirmed)
+                  Boolean(quoteError)
                 }
               >
                 {checkoutLayout ? checkoutActionLabel : busy
@@ -2622,7 +2632,7 @@ export function SirahRegistrationForm({
                         <PersonalDiscount email={order.email} country={order.countryCode} plan={order.plan} method={order.method || ""} applied={Boolean(order.discount)} disabled={busy} onApply={code => { void reprice(order.countryCode, order.plan as SirahPlan, order.method as SirahMethod, code); }} />
                       </details>
                     )}
-                    {(selectedRouteAvailable || order.manualEvidenceAllowed) && (
+                    {(selectedRouteAvailable || order.manualEvidenceAllowed) && !orderManual && (
                       <Terms
                         order={order}
                         accepted={accepted}
@@ -2635,8 +2645,7 @@ export function SirahRegistrationForm({
                       <p className={styles.notice} role="status">
                         This method is closed to new payments. If you already
                         transferred using the instructions issued for this
-                        registration, accept your saved terms and submit your
-                        receipt below. Do not make another transfer; contact TGA if
+                        registration, submit your receipt below. Do not make another transfer; contact TGA if
                         you need help.
                       </p>
                     )}
@@ -2662,39 +2671,9 @@ export function SirahRegistrationForm({
                           Complete payment
                         </button>
                       )}
-                    {order.method &&
-                      ["BANK_TRANSFER", "JAZZCASH"].includes(order.method) &&
-                      order.manualEvidenceAllowed && (
+                    {orderManual && (
                         <>
                           <div className={styles.notice}>
-                            {order.countryCode === "PK" &&
-                              order.plan === "MONTHLY" && (
-                                <p>
-                                  Manual payments are PKR 3,500 per month. The PKR
-                                  3,000 rate applies to automatic card payments.
-                                </p>
-                              )}
-                            <label className={styles.residenceConfirmation}>
-                              <span>
-                                <input
-                                  type="checkbox"
-                                  id="sirah-confirm-manual-amount"
-                                  checked={manualConfirmed}
-                                  onChange={(event) =>
-                                    setManualConfirmed(event.target.checked)
-                                  }
-                                />{" "}
-                                I confirm the manual payment amount of{" "}
-                                {formatSirahMoney(
-                                  order.amountMinor,
-                                  order.currency,
-                                )}
-                                {order.plan === "MONTHLY"
-                                  ? " per month"
-                                  : " for 12 months"}
-                                .
-                              </span>
-                            </label>
                             {order.manualAccounts
                               .filter((a) => a.method === order.method)
                               .map((account) => (
@@ -2703,9 +2682,7 @@ export function SirahRegistrationForm({
                                   {[
                                     ["Account holder", account.holder],
                                     ["Account number", account.account],
-                                    ...(account.iban
-                                      ? [["IBAN", account.iban]]
-                                      : []),
+                                    ...(account.iban ? [["IBAN", account.iban]] : []),
                                   ].map(([label, value]) => (
                                     <p key={label}>
                                       {label}: <strong>{value}</strong>{" "}
@@ -2714,9 +2691,7 @@ export function SirahRegistrationForm({
                                         onClick={() =>
                                           void navigator.clipboard
                                             .writeText(value)
-                                            .then(() =>
-                                              setMessage(`${label} copied.`),
-                                            )
+                                            .then(() => setMessage(`${label} copied.`))
                                             .catch(() =>
                                               setError(
                                                 "Copy failed. Select and copy the account detail manually.",
@@ -2731,105 +2706,43 @@ export function SirahRegistrationForm({
                                 </div>
                               ))}
                             <p>
-                              Amount due:{" "}
-                              {formatSirahMoney(order.amountMinor, order.currency)}
-                            </p>
-                            <p>
                               {selectedRouteAvailable
-                                ? "Add SIRAH BEYOND CHRONOLOGY and your registration reference in the payment remarks. After paying, upload your private receipt here. WhatsApp is available if you need payment support."
-                                : "Use the reference below when submitting proof of a transfer you already made."}{" "}
-                              Include your full name, registered email and
-                              registration reference. Staff must verify receipt
-                              before enrolment is confirmed.
+                                ? "Put this in the payment remarks, then upload your receipt below:"
+                                : "Use this reference for a transfer you already made, then upload its receipt below:"}
                             </p>
                             <p>
-                              <strong>
-                                SIRAH BEYOND CHRONOLOGY {order.reference}
-                              </strong>{" "}
+                              <strong>SIRAH BEYOND CHRONOLOGY {order.reference}</strong>{" "}
                               <button
                                 type="button"
                                 onClick={() =>
                                   void navigator.clipboard
-                                    .writeText(
-                                      `SIRAH BEYOND CHRONOLOGY ${order.reference}`,
-                                    )
-                                    .then(() =>
-                                      setMessage("Payment reference copied."),
-                                    )
+                                    .writeText(`SIRAH BEYOND CHRONOLOGY ${order.reference}`)
+                                    .then(() => setMessage("Payment reference copied."))
                                 }
                               >
                                 Copy reference
                               </button>
                             </p>
                           </div>
-                          <a
-                            href={order.paymentSupportUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            Payment support on WhatsApp ↗
-                          </a>
                           <form onSubmit={submitEvidence} className={styles.form}>
-                            <ManualPaymentFields
-                              orderId={order.id}
-                              payerName={user?.fullName || name}
-                              amount={minorToDecimal(
-                                order.amountMinor,
-                                order.currency,
-                              )}
+                            <ManualPaymentFields orderId={order.id} />
+                            <SubmissionConsent
+                              order={order}
+                              amount={formatSirahMoney(order.amountMinor, order.currency)}
                             />
-                            <label>
-                              Notes, if needed
-                              <textarea name="note" maxLength={1500} />
-                            </label>
-                            {evidenceMissing.length > 0 && (
-                              <div
-                                className={styles.notice}
-                                id="sirah-evidence-checklist"
-                                role="status"
-                                aria-live="polite"
-                              >
-                                <p>
-                                  <strong>
-                                    {methodSwitched
-                                      ? "You changed payment method, so please tick these again before submitting:"
-                                      : "Before you submit, please tick:"}
-                                  </strong>
-                                </p>
-                                <ul>
-                                  {evidenceMissing.map((item) => (
-                                    <li key={item.id}>
-                                      <a
-                                        href={`#${item.id}`}
-                                        onClick={(event) => {
-                                          event.preventDefault();
-                                          focusField(item.id);
-                                        }}
-                                      >
-                                        {item.label}
-                                      </a>
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
                             <button
                               className={styles.primary}
                               type="submit"
                               disabled={busy}
-                              aria-describedby={
-                                evidenceMissing.length
-                                  ? "sirah-evidence-checklist"
-                                  : undefined
-                              }
+                              aria-describedby="sirah-submission-consent"
                             >
-                              {busy
-                                ? "Submitting evidence…"
-                                : "Submit for admin review"}
+                              {busy ? "Submitting receipt…" : "Submit receipt for verification"}
                             </button>
                             <p>
-                              Evidence is reviewed by an admin. A screenshot does
-                              not automatically confirm payment.
+                              The TGA team verifies your receipt before enrolment is confirmed.{" "}
+                              <a href={order.paymentSupportUrl} target="_blank" rel="noopener noreferrer">
+                                Payment support on WhatsApp ↗
+                              </a>
                             </p>
                           </form>
                         </>
