@@ -5,7 +5,9 @@ import { recordingsAvailable, studentRecordings, watchPath } from "@/lib/lms/rec
 import { studentExternalRecordings } from "@/lib/lms/external-recordings";
 import { studentTaskList } from "@/lib/lms/tasks";
 import { unreadCount, SCHEDULE_LINK, CLASSROOM_LINK } from "@/lib/lms/notifications";
-import { SIRAH_TITLE } from "@/lib/sirah/catalog";
+import { prisma } from "@/lib/prisma";
+import { SIRAH_SLUG, SIRAH_TITLE } from "@/lib/sirah/catalog";
+import { partnerByCode } from "@/lib/sirah/partners";
 import type { ClassroomClock } from "@/components/indigo/classroom/clock";
 import { toClassItem } from "./time";
 import { studentChip } from "@/lib/classwork/status";
@@ -20,6 +22,7 @@ export async function loadStudentToday(userId: string, firstName: string, clock:
     firstName,
     zone: clock.zoneName,
     enrolled: false,
+    partner: null,
     nextClass: null,
     todayTask: null,
     continueItem: null,
@@ -31,11 +34,14 @@ export async function loadStudentToday(userId: string, firstName: string, clock:
   if (!schedule.allowed) return empty;
 
   const contentAvailable = await lmsContentAvailable();
-  const [tasks, recordings, external, unread] = await Promise.all([
+  const [tasks, recordings, external, unread, order] = await Promise.all([
     studentTaskList(userId, now),
     recordingsAvailable().then((ok) => (ok ? studentRecordings(userId, now) : [])),
     contentAvailable ? studentExternalRecordings(userId, now) : Promise.resolve([]),
     contentAvailable ? unreadCount(userId) : Promise.resolve(0),
+    // The same order the classroom access check reads (lib/lms/access.ts).
+    // partnerCode is display only here: it never affects access.
+    prisma.sirahOrder.findFirst({ where: { userId, course: { slug: SIRAH_SLUG }, archivedAt: null }, orderBy: { createdAt: "desc" }, select: { partnerCode: true } }),
   ]);
 
   const next = schedule.next;
@@ -80,6 +86,8 @@ export async function loadStudentToday(userId: string, firstName: string, clock:
     firstName,
     zone: clock.zoneName,
     enrolled: true,
+    // A code with no config entry shows nothing rather than a raw code.
+    partner: partnerByCode(order?.partnerCode)?.name ?? null,
     nextClass,
     todayTask,
     continueItem,
