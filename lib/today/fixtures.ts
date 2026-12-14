@@ -17,6 +17,7 @@ export function studentFixture(now: Date, clock: ClassroomClock): StudentToday {
     firstName: "Maryam",
     zone: clock.zoneName,
     enrolled: true,
+    partner: null,
     nextClass: cls("s-next", "The Year of Sorrow and the journey to Ṭāʾif", new Date(now.getTime() + 2 * 60 * MIN + 14 * MIN), clock, "upcoming"),
     todayTask: { id: "t1", title: "Reflection: what did patience look like in Makkah?", status: "not_started", href: "#", context: "From Week 6 · The boycott years" },
     continueItem: { title: "Week 6 · The boycott of Banū Hāshim", detail: "Recording · Thu 27 Nov", href: "#", external: false },

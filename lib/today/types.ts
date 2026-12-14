@@ -40,6 +40,8 @@ export type StudentToday = {
   zone: string;
   /** False: not (yet) a paid, active student, so the classroom is closed. */
   enrolled: boolean;
+  /** Referral partner's display name, from the order's partnerCode; null for direct students. Display only. */
+  partner: string | null;
   nextClass: ClassItem | null;
   todayTask: TaskItem | null;
   continueItem: { title: string; detail: string; href: string; external: boolean } | null;
