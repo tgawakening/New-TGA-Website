@@ -142,5 +142,9 @@ test("Overview totals split and filter by the order's partner", async () => {
   assert.equal(partner.collectedMinor, 350000);
   assert.equal(partner.tgaNetMinor, 245000);
   assert.equal(partner.sources[0].partnerShareMinor, 105000);
-  assert.match((await feeMonth.sirahFeeMonthCsv()).csv, /Muslim Identity/);
+  // The Overview CSV is TGA's own students only, with no partner column.
+  const csv = (await feeMonth.sirahFeeMonthCsv()).csv.split("\r\n");
+  assert.equal(csv.length, 2, "header and the one direct student");
+  assert.match(csv[1], /direct@example\.test/);
+  assert.doesNotMatch(csv.join("\n"), /partner@example\.test|Muslim Identity|Referral partner/);
 });

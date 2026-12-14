@@ -34,8 +34,8 @@ export function SirahFeeMonthCard({
             the fee is for, not the day the money arrived. Collected is the
             students in Paid {monthName}, less refunds recorded this month;
             outstanding is the students in {monthName} pending. Referral-partner
-            students are on <a href="/admin/sirah/partners">Partners</a>, and the
-            CSV lists every student with their referral partner. Received
+            students are on <a href="/admin/sirah/partners">Partners</a>; the
+            CSV covers TGA&apos;s own students only. Received
             payments by date are on{" "}
             <a href="/admin/sirah/payments">Payments and reviews</a>.
           </p>

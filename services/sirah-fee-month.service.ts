@@ -8,7 +8,7 @@ import {
   sumSirahFeeMonth,
   type SirahFeeMonthOrder,
 } from "@/lib/sirah/payment-totals";
-import { matchesPartnerFilter, partnerLabel } from "@/lib/sirah/partners";
+import { matchesPartnerFilter } from "@/lib/sirah/partners";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { sirahBillingMonthSets } from "./sirah-group.service";
 import { sirahCsvCell } from "./sirah-admin.service";
@@ -90,10 +90,13 @@ export async function sirahFeeMonthTotals(now = new Date(), partnerFilter = "all
   };
 }
 
-/** One line per student in the month's paid and pending sets, matching the
- * Overview card with no partner filter. Amounts are plain decimals in the student's own currency. */
+/** One line per TGA (direct, no partnerCode) student in the month's paid and
+ * pending sets, matching the Overview card. Referral-partner students are
+ * exported from the Partners page. Amounts are plain decimals in the
+ * student's own currency. */
 export async function sirahFeeMonthCsv(now = new Date()) {
-  const { window, rows } = await sirahFeeMonthRows(now);
+  const { window, rows: allRows } = await sirahFeeMonthRows(now);
+  const rows = allRows.filter(({ line }) => matchesPartnerFilter(line.partnerCode, "direct"));
   const csv = [
     [
       "Billing month",
@@ -109,7 +112,6 @@ export async function sirahFeeMonthCsv(now = new Date()) {
       "Outstanding",
       "Status",
       "Next billing date (Pakistan)",
-      "Referral partner",
     ].join(","),
     ...rows.map(({ order, line }) => {
       const refund = line.paid ? Math.min(Math.max(0, line.feeMinor), line.refundMinor) : 0;
@@ -128,7 +130,6 @@ export async function sirahFeeMonthCsv(now = new Date()) {
         money(line.paid ? 0 : line.feeMinor),
         line.paid ? "Paid" : "Pending",
         order.nextBillingAt ? cycleDateLabel(order.nextBillingAt) : "",
-        partnerLabel(line.partnerCode),
       ]
         .map(sirahCsvCell)
         .join(",");
