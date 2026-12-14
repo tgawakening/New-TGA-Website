@@ -794,10 +794,27 @@ describe("student schedule", () => {
     seedSession(new Date(Date.now() + 10 * MIN), { title: "Secret class" });
     signIn(seedUser("unpaid@example.test"));
     const html = await classesHtml();
-    assert.match(html, /Live classes open as soon as your enrolment is confirmed/);
-    assert.match(html, /href="\/dashboard"/);
+    assert.ok(!html.includes("as soon as your enrolment is confirmed"), "no claim that a registration is pending");
+    assert.match(html, /couldn&#x27;t find a Sīrah enrolment/);
     assert.ok(!html.includes("Secret class"));
     assert.ok(!html.includes("/join"));
+
+    // Enrolled and paid before, but this month is unpaid past the grace day:
+    // the notice names the fee and links to Payments, and still opens nothing.
+    const lapsed = signIn(seedUser("lapsed@example.test"));
+    seedPaidOrder(lapsed.id);
+    Object.assign(table("sirahOrder").at(-1)!, {
+      plan: "MONTHLY", method: "BANK_TRANSFER", paymentState: "UNPAID", accessEndsAt: new Date(Date.now() - 86_400_000),
+      pricingVersion: "standard", currency: "PKR", amountMinor: 300000, refundedMinor: 0, cancelledAt: null, nextBillingAt: new Date(Date.now() - 8 * 86_400_000),
+      providerSubscriptionId: null, paymentPlan: null, terms: { locked: true },
+    });
+    const lapsedHtml = await classesHtml();
+    assert.match(lapsedHtml, /fee is pending/);
+    assert.match(lapsedHtml, /Access resumes as soon as your payment is verified/);
+    assert.match(lapsedHtml, /href="\/dashboard#payments"[^>]*>Pay now</);
+    assert.ok(!lapsedHtml.includes("enrolment is confirmed"));
+    assert.ok(!lapsedHtml.includes("Secret class"));
+    assert.ok(!lapsedHtml.includes("/join"));
 
     const other = signIn(seedUser("other@example.test"));
     seedPaidOrder(other.id, "other-cohort");

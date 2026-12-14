@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
 import { ClassroomOverview } from "@/components/indigo/classroom/classroom-overview";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
+import { studentAccessPaused } from "@/lib/sirah/access-paused.server";
+import { AccessPausedNotice } from "@/components/app/access-paused-notice";
 import { lmsSessionsAvailable, studentSchedule } from "@/lib/lms/schedule";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 import { studentPhase5 } from "@/lib/lms/student-phase5";
@@ -25,7 +27,23 @@ export const metadata: Metadata = {
 export default async function SirahClassroomPage({ searchParams }: { searchParams?: Promise<{ tab?: string }> } = {}) {
   const { user, allowed } = await getSirahStudentAccess();
   if (!user) redirect("/login");
-  if (!allowed) redirect("/dashboard");
+  if (!allowed) {
+    // Say why the classroom is closed (display only: nothing below is read).
+    // Without a Sīrah order (staff, legacy accounts) keep the old redirect.
+    const paused = await studentAccessPaused(user.id);
+    if (!paused || paused.reason === "NO_ORDER") redirect("/dashboard");
+    return (
+      <ShellPage activeId="classroom" shell={await loadShell(STUDENT_FIRST)}>
+        <div className="flex flex-col gap-6 text-lg">
+          <header className="flex flex-col gap-2">
+            <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">Classroom</h1>
+            <p className="text-lg text-muted-foreground">{SIRAH_TITLE}</p>
+          </header>
+          <AccessPausedNotice paused={paused} />
+        </div>
+      </ShellPage>
+    );
+  }
 
   const ready = await sirahClassroomAvailable();
   const [data, completedIds] = ready

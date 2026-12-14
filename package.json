@@ -23,6 +23,7 @@
     "test:sirah-overview-scholarships": "node --conditions=react-server --import tsx --test scripts/test-sirah-overview-scholarships.ts",
     "test:sirah-partners": "node --conditions=react-server --import tsx --test scripts/test-sirah-partners.ts scripts/test-sirah-partners-separation.ts",
     "test:sirah-current-cycle": "node --conditions=react-server --import tsx --test scripts/test-sirah-current-cycle.ts",
+    "test:sirah-access-paused": "node --import tsx --test scripts/test-sirah-access-paused.ts",
     "test:pay-this-month-ui": "node --experimental-test-module-mocks --import tsx --test scripts/test-pay-this-month-ui.ts",
     "test:sirah-standard-monthly": "node --conditions=react-server --import tsx --test scripts/test-sirah-standard-monthly.ts",
     "test:admin-paid-monthly": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-admin-paid-monthly.ts",

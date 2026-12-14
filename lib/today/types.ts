@@ -4,6 +4,7 @@
  * in the viewer's own time zone. */
 
 import type { StudentFee } from "./fees";
+import type { AccessPaused } from "@/lib/sirah/access-paused";
 
 export type ClassPhase = "upcoming" | "live" | "past" | "cancelled";
 
@@ -42,6 +43,8 @@ export type StudentToday = {
   zone: string;
   /** False: not (yet) a paid, active student, so the classroom is closed. */
   enrolled: boolean;
+  /** When not enrolled: why the classroom is closed (display only); null when unknown. */
+  access?: AccessPaused | null;
   /** Referral partner's display name, from the order's partnerCode; null for direct students. Display only. */
   partner: string | null;
   /** "Your monthly fee": receipt-paying students only (lib/today/fees.ts); null otherwise. */
