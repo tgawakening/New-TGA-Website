@@ -43,7 +43,7 @@ test("registration attaches the same already-verified Spaces object", async () =
   const { token } = await upload.createDirectUpload("registration", scope, scope, "WhatsApp Image.jpeg", bytes.length);
   await upload.verifyDirectUpload(token, "registration", scope, scope);
   submittedForm = new FormData();
-  submittedForm.set("details", JSON.stringify({ requestKey: scope, manualPayment: { method: "BANK_TRANSFER" } }));
+  submittedForm.set("details", JSON.stringify({ requestKey: scope, method: "BANK_TRANSFER" }));
   submittedForm.set("receiptToken", token);
   const response = await route.POST(new Request("https://example.test/api/sirah/orders", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=test" }, body: "" }));
   assert.equal(response.status, 200);

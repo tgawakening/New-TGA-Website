@@ -4195,7 +4195,7 @@ test("withdrawn PayPal verification cannot capture an approved order, but real p
 });
 
 
-test("new public registrations require a method, current consent and complete manual sender details", () => {
+test("new public registrations require a method and current terms; a manual payment needs only the receipt", () => {
   const base = {
     ...payload(),
     acceptedTermsVersion: approvedTestTerms.version,
@@ -4206,10 +4206,20 @@ test("new public registrations require a method, current consent and complete ma
     sirahPaymentRegistrationSchema.safeParse({ ...base, method: null }).success,
     false,
   );
+  // Upload-only: no sender details are required for a manual payment; the
+  // receipt is required by the route, the amount comes from the order.
   assert.equal(
     sirahPaymentRegistrationSchema.safeParse({
       ...base,
       method: "BANK_TRANSFER",
+    }).success,
+    true,
+  );
+  assert.equal(
+    sirahPaymentRegistrationSchema.safeParse({
+      ...base,
+      method: "BANK_TRANSFER",
+      acceptedTermsVersion: "",
     }).success,
     false,
   );
@@ -4225,6 +4235,8 @@ test("new public registrations require a method, current consent and complete ma
     manualPayment: sender,
     manualAmountConfirmed: true,
   };
+  // An older page that still sends sender details is accepted, and what it
+  // sends is still checked.
   assert.equal(sirahPaymentRegistrationSchema.safeParse(manual).success, true);
   for (const key of [
     "payerName",
@@ -4409,12 +4421,50 @@ test("new registration does not create an account when payment consent is missin
     earlyServiceRequestText: "Synthetic express consent",
   };
   process.env.SIRAH_MONTHLY_TERMS_JSON = JSON.stringify(explicit);
+  // A manual payer consents by submitting, but an explicit refusal is kept.
   await assert.rejects(
-    registerSirah(input, undefined, payment),
+    registerSirah(input, undefined, {
+      ...payment,
+      accessConsents: { earlyServiceRequested: false },
+    }),
     /required service-start/,
   );
   assert.equal(await prisma.user.count(), 0);
   assert.equal(await prisma.sirahOrder.count(), 0);
+});
+
+test("upload-only manual registration locks the order's terms and records the consents given by submitting", async () => {
+  enableManual();
+  const explicit = {
+    ...approvedTestTerms,
+    earlyServiceRequestText: "Synthetic express request",
+    digitalContentConsentText: "Synthetic express consent",
+  };
+  process.env.SIRAH_MONTHLY_TERMS_JSON = JSON.stringify(explicit);
+  const payment = await initialManualPayment();
+  // What the upload-only form sends: no sender details, no amount, no
+  // consent flags (the route and registerSirah fill them).
+  const created = await registerSirah(
+    { ...payload("PK", "MONTHLY"), method: "BANK_TRANSFER" },
+    undefined,
+    { ...payment, accessConsents: {}, manual: { ...payment.manual, details: {} } },
+  );
+  const row = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: created.orderId } });
+  // Terms lock: the snapshot later months' in-app upload depends on.
+  assert.equal((row.terms as { version?: string } | null)?.version, explicit.version);
+  assert.equal(row.paymentState, "AWAITING_REVIEW");
+  assert.equal(row.paidMinor, 0);
+  const order = await publicSirahOrder(created.orderId, created.userId);
+  assert.equal(order.manualEvidenceAllowed, true);
+  const evidence = await prisma.sirahAudit.findFirstOrThrow({
+    where: { orderId: created.orderId, action: "EVIDENCE_SUBMITTED" },
+  });
+  const detail = evidence.detail as Record<string, unknown>;
+  assert.equal(detail.termsVersion, explicit.version);
+  assert.equal(detail.earlyServiceRequested, true);
+  assert.equal(detail.digitalContentConsented, true);
+  assert.equal(detail.claimedAmountMinor, row.amountMinor);
+  assert.equal(detail.senderAccount, undefined);
 });
 
 

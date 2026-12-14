@@ -22,3 +22,24 @@ export function sirahAccessConsentsComplete(
       consents.digitalContentConsented === true)
   );
 }
+
+/** The flags a manual payer gives by submitting: the ones the separate
+ * checkboxes used to set, each true where the approved terms carry its text
+ * (no text, no checkbox, no flag). A flag the request already decided is
+ * kept, so an explicit `false` still fails sirahAccessConsentsComplete. */
+export function sirahSubmissionConsents(
+  terms: Pick<
+    SirahTerms,
+    "earlyServiceRequestText" | "digitalContentConsentText"
+  > | null,
+  sent: SirahAccessConsents = {},
+): SirahAccessConsents {
+  return {
+    earlyServiceRequested:
+      sent.earlyServiceRequested ??
+      (terms?.earlyServiceRequestText ? true : undefined),
+    digitalContentConsented:
+      sent.digitalContentConsented ??
+      (terms?.digitalContentConsentText ? true : undefined),
+  };
+}

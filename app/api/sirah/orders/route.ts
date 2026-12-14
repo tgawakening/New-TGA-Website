@@ -102,7 +102,10 @@ export async function POST(request: Request) {
         digitalContentConsented: parsed.data.digitalContentConsented,
       },
     };
-    if (parsed.data.manualPayment) {
+    // A manual method is a manual payment whether or not sender details were
+    // sent: the receipt is what is required. The amount is the order's own
+    // (recordInitialSirahEvidence), never a typed figure.
+    if (["BANK_TRANSFER", "JAZZCASH"].includes(parsed.data.method)) {
       const token = form?.get("receiptToken");
       const file = form?.get("receipt");
       let receipt;
@@ -115,7 +118,7 @@ export async function POST(request: Request) {
       } else {
         return NextResponse.json({ error: "Upload your payment receipt.", fields: { receipt: ["A payment receipt is required."] } }, { status: 400 });
       }
-      payment.manual = { receipt, details: parsed.data.manualPayment };
+      payment.manual = { receipt, details: parsed.data.manualPayment ?? {} };
     }
     const user = await getCurrentUser();
     if (user && user.status !== "ACTIVE")

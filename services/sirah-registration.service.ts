@@ -8,7 +8,10 @@ import {
 } from "@/lib/sirah/admin-custom";
 import { defaultPriceMethod } from "@/lib/sirah/payment-display";
 import "server-only";
-import { sirahAccessConsentsComplete } from "@/lib/sirah/access-consent";
+import {
+  sirahAccessConsentsComplete,
+  sirahSubmissionConsents,
+} from "@/lib/sirah/access-consent";
 import {
   recordInitialSirahEvidence,
   type SirahInitialPayment,
@@ -148,6 +151,13 @@ export async function registerSirah(
       throw new SirahError(
         "Review the current payment method and accept its terms.",
       );
+    // A manual payer consents by submitting (the form shows one consent line
+    // instead of separate checkboxes): record the same flags as true.
+    if (["BANK_TRANSFER", "JAZZCASH"].includes(input.method))
+      payment.accessConsents = sirahSubmissionConsents(
+        initialTerms,
+        payment.accessConsents,
+      );
     if (!sirahAccessConsentsComplete(initialTerms, payment.accessConsents))
       throw new SirahError(
         "Please make the required service-start and recording-access choices.",
@@ -155,7 +165,7 @@ export async function registerSirah(
     const manual = ["BANK_TRANSFER", "JAZZCASH"].includes(input.method);
     if (manual !== Boolean(payment.manual))
       throw new SirahError(
-        "Manual payments require transfer details and a valid receipt.",
+        "Manual payments require a valid payment receipt.",
       );
   }
   const result = await prisma.$transaction(async (tx) => {
