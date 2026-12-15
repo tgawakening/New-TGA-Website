@@ -21,7 +21,7 @@ import { AdminReceiptUpload } from "./admin-receipt-upload";
 import { AdminAddRegistration } from "./admin-add-registration";
 import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
-import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
+import { sirahDueMonthStatus, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
@@ -208,26 +208,20 @@ function Status({ value, text }: { value: string; text?: string }) {
   return <span className={`ga-admin-status is-${statusTone(value)}`}>{text ?? label(value)}</span>;
 }
 
-const dueMonth = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "Asia/Karachi" });
-
 /** Payment status pill. A PAID order with a verified partial refund reads
  * "Partially refunded" (not the green "Completed"); display only. */
 function PaymentStatus({ order, now }: { order: Student; now?: string }) {
   // A full scholarship (no fee) owes nothing: show a neutral "Scholarship"
   // pill rather than "Pending payment". Display only.
-  if (order.pricingVersion === SCHOLARSHIP_ORDER_VERSION && order.amountMinor === 0)
+  if (sirahIsFullScholarship(order))
     return <span className="ga-admin-status is-neutral">Scholarship</span>;
-  // Recurring students: read the pill from the next billing date (server
-  // time), not the raw payment flag. Due and unpaid reads "<Month> pending"
-  // for the month owed (Asia/Karachi); not yet due reads "Paid", but only
-  // once a month has been paid: never paid still owes the first month,
-  // so it reads "<Month> pending" too. Display only.
-  if (order.nextBillingAt && now) {
-    const due = new Date(order.nextBillingAt);
-    if (due.getTime() <= new Date(now).getTime() || !(order.paidCount > 0))
-      return <span className="ga-admin-status is-pending">{dueMonth.format(due)} pending</span>;
-    return <span className="ga-admin-status is-neutral">Paid</span>;
-  }
+  // Recurring students: "<Month> pending" or "Paid" from the next billing
+  // date (lib/sirah/fee-status.ts, shared with the register sheet sync).
+  const dueStatus = now ? sirahDueMonthStatus(order, now) : null;
+  if (dueStatus)
+    return dueStatus.paid
+      ? <span className="ga-admin-status is-neutral">Paid</span>
+      : <span className="ga-admin-status is-pending">{dueStatus.label}</span>;
   const state = sirahDisplayPaymentState(order);
   // A recorded refund shows its amount beside the refund status:
   // "Partially refunded, PKR 3,000.00 of 6,000.00" / "Refunded PKR 6,000.00".
