@@ -11,6 +11,7 @@
  *
  * Used by the admin ledger route and scripts/sirah-credit-flat-month.ts. */
 import "server-only";
+import { refreshRegisterSheet } from "@/lib/sirah/register-sheet-refresh";
 import type { Prisma, SirahOrder } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { afterCyclePayment } from "@/lib/sirah/billing-cycle";
@@ -186,5 +187,7 @@ export async function creditMonthlyPayment(input: MonthlyCreditInput, actor: str
     });
     return { duplicate: false, eventId, before: preview.before, after, amountMinor: order.amountMinor, currency: order.currency };
   });
+  // After commit; not awaited, so the credit's result never depends on the sheet.
+  if (!result.duplicate) refreshRegisterSheet();
   return afterSirahPaymentConfirmed(input.orderId, result);
 }
