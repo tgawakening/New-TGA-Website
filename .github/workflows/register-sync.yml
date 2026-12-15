@@ -1,0 +1,39 @@
+name: Sīrah register sheet sync
+
+# Hourly safety net for the management register sheet: pushes the Sīrah
+# fee-status columns (A..O) so anything the after-payment refresh missed is
+# caught. Never touches the managers' columns. Scheduled runs only fire from
+# the default branch once this workflow is on main.
+
+on:
+  schedule:
+    # Minute 17 of every hour (UTC).
+    - cron: "17 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: POST register-sync
+        env:
+          SIRAH_REGISTER_SYNC_SECRET: ${{ secrets.SIRAH_REGISTER_SYNC_SECRET }}
+        run: |
+          set -euo pipefail
+          code=$(curl -sS \
+            --max-time 120 \
+            -o response.txt \
+            -w "%{http_code}" \
+            -X POST \
+            -H "x-sync-secret: ${SIRAH_REGISTER_SYNC_SECRET}" \
+            https://tga-awakening.com/api/sirah/admin/register-sync)
+          echo "HTTP ${code}"
+          cat response.txt || true
+          echo
+          if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
+            echo "::error::register-sync returned non-2xx status ${code}"
+            exit 1
+          fi
