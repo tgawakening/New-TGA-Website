@@ -1,5 +1,6 @@
 ﻿import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
+import { refreshRegisterSheet } from "@/lib/sirah/register-sheet-refresh";
 import bcrypt from "bcryptjs";
 import { countries } from "countries-list";
 import { getCountryCallingCode, type CountryCode } from "libphonenumber-js/max";
@@ -63,7 +64,7 @@ export async function createAdminPaidRegistration(input: z.infer<typeof adminPai
     receipt = { ...validated, storageKey: uploaded.key, data: new Uint8Array(0) };
   }
   const passwordHash = await bcrypt.hash(randomBytes(32).toString("base64url"), 12);
-  return serializable(async tx => {
+  const created = await serializable(async tx => {
     const course = await ensureSirahCourse(tx);
     let user = await tx.user.findUnique({ where: { email: input.email }, select: { id: true, status: true } });
     const newAccount = !user;
@@ -102,4 +103,7 @@ export async function createAdminPaidRegistration(input: z.infer<typeof adminPai
     await confirmSirahPaymentInTransaction(tx, { orderId: order.id, eventId: `admin-paid:${randomUUID()}`, provider: input.method, amountMinor, currency: price.currency, actor, note: input.note, receivedAt, cycleAnchorAt: receivedAt, suppressNotices: true });
     return { id: order.id, reference: order.reference, newAccount };
   });
+  // After commit; not awaited, so the registration's result never depends on the sheet.
+  refreshRegisterSheet();
+  return created;
 }

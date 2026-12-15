@@ -1,4 +1,5 @@
 import { withinCycleGrace } from "@/lib/sirah/billing-cycle";
+import { refreshRegisterSheet } from "@/lib/sirah/register-sheet-refresh";
 import { currentMonthlyMinor } from "@/lib/sirah/payment-plan";
 import {
   ARCHIVED_ORDERS,
@@ -733,7 +734,21 @@ async function completeSirahGatewayOrderManually(
   });
   return afterSirahPaymentConfirmed(order.id, result);
 }
+/** Admin actions that change what the register sheet shows. */
+const REGISTER_SHEET_ACTIONS = new Set(["APPROVE", "REFUND"]);
+
 export async function actOnSirahOrder(
+  input: z.infer<typeof sirahAdminActionSchema>,
+  actor: string,
+) {
+  const result = await applySirahOrderAction(input, actor);
+  // Reached only when the action succeeded, so its writes have committed.
+  // Not awaited: the action's result never depends on the sheet.
+  if (REGISTER_SHEET_ACTIONS.has(input.action)) refreshRegisterSheet();
+  return result;
+}
+
+async function applySirahOrderAction(
   input: z.infer<typeof sirahAdminActionSchema>,
   actor: string,
 ) {

@@ -1,4 +1,5 @@
 import "server-only";
+import { refreshRegisterSheet } from "@/lib/sirah/register-sheet-refresh";
 import { randomBytes, randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { countries } from "countries-list";
@@ -63,5 +64,7 @@ export async function reviewApplication(input: { id: string; decision: "APPROVED
     }
     return tx.sirahScholarshipApplication.update({ where: { id: input.id }, data: { status: input.decision, reviewedBy: actor, reviewedAt: new Date(), reviewNotes: input.notes || null, approvedFeeMinor: input.decision === "APPROVED" ? fee : null, approvedMonthlyMinor: monthly, orderId, notificationState: "PENDING" }, select: { id: true, status: true, orderId: true } });
   });
+  // After commit; not awaited, so the review's result never depends on the sheet.
+  if (result.status === "APPROVED") refreshRegisterSheet();
   return { ...result, emailState: await notifyApplication(result.id) };
 }
