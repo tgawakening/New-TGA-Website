@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { ChevronsUpDownIcon, LogOutIcon, MonitorIcon, MoonIcon, SunIcon, UserRoundIcon, WalletCardsIcon } from "lucide-react";
+import { ChevronsUpDownIcon, LogOutIcon, MonitorIcon, SmartphoneIcon, MoonIcon, SunIcon, UserRoundIcon, WalletCardsIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { PartnerBadge } from "./partner-badge";
+import { useAppInstall } from "./app-pwa";
 
 export const initialsOf = (name: string) =>
   name
@@ -66,6 +67,8 @@ export function AccountMenu({
   const router = useRouter();
   const { theme, setTheme } = useTheme();
   const [leaving, setLeaving] = React.useState(false);
+  // Inside the AppShell only, and only while the app is not installed.
+  const app = useAppInstall();
 
   const signOut = async () => {
     setLeaving(true);
@@ -120,6 +123,11 @@ export function AccountMenu({
             </Link>
           )}
         </DropdownMenuItem>
+        {app && (
+          <DropdownMenuItem disabled={app.installing} onSelect={app.install}>
+            <SmartphoneIcon className="size-4 text-muted-foreground" aria-hidden="true" /> Install the app
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Appearance</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={theme ?? "system"} onValueChange={setTheme}>
