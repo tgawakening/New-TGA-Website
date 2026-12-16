@@ -57,6 +57,17 @@ export function sirahGraceAccessActive(
   );
 }
 
+/**
+ * An open staff "pay later" grant at `now`: graceAccessUntil in the future on
+ * an ACTIVE or COMPLETED enrolment, the Prisma form of sirahGraceAccessActive. A past date is no grant. Display only.
+ */
+export function sirahActiveGraceWhere(now: Date) {
+  return {
+    graceAccessUntil: { not: null, gt: now },
+    enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
+  };
+}
+
 /** Appended to a fee status while grace is open: " - access granted to 31 Dec 2026"; "" otherwise. */
 export function sirahGraceAccessNote(
   order: { graceAccessUntil?: Date | string | null; enrolmentState: string },

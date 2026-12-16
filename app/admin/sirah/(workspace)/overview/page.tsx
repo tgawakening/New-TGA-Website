@@ -25,7 +25,7 @@ export default async function SirahOverviewPage() {
   const canViewTotals = access.role === "SUPER_ADMIN";
   // The counts and the revenue card are both TGA's own (direct) students.
   const [counts, feeMonth] = await Promise.all([
-    sirahOverviewCounts(billing.start, "direct"),
+    sirahOverviewCounts(billing.start, "direct", now),
     canViewTotals ? sirahFeeMonthTotals(now, "direct") : null,
   ]);
   const pktDay = (at: Date) =>

@@ -63,6 +63,7 @@ import { clearAgreedFee, FEE_CHANGE_ACTIONS, getActiveFeeReduction } from "./sir
 import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { FULL_SCHOLARSHIP_ORDERS, SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
+import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
 import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
 import { planSnapshot } from "./sirah-payment-plan.service";
@@ -162,6 +163,10 @@ export async function sirahAdminOrderWhere(
       ? { paymentState: { in: ["AWAITING_REVIEW", "PROCESSING", "FAILED"] } }
       : payment === "FULL_SCHOLARSHIP"
         ? FULL_SCHOLARSHIP_ORDERS
+        : payment === "GRACE_ACCESS"
+        // Open "pay later" grants only; an expired one is not listed. In AND
+        // so an Enrolment filter cannot replace the enrolment condition.
+        ? { AND: [sirahActiveGraceWhere(new Date())] }
         : payment === "UNPAID"
           ? { paymentState: "UNPAID", NOT: FULL_SCHOLARSHIP_ORDERS }
           : payment
