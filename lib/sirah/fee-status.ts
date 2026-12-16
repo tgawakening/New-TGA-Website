@@ -41,10 +41,17 @@ export function sirahGraceAccessDate(until: Date | string) {
 }
 
 /**
+ * Enrolment states a grace grant applies to: every state but CANCELLED.
+ * PENDING is included on purpose: the renewal sweep moves a student who owes
+ * back to PENDING once their access lapses, and that is who grace is for.
+ */
+export const SIRAH_GRACE_ENROLMENT_STATES = ["ACTIVE", "COMPLETED", "PENDING"];
+
+/**
  * Whether a staff grace grant is open now: graceAccessUntil is in the future
- * and the enrolment is ACTIVE or COMPLETED. canAccessSirah adds the
- * programme-end check before it grants access. Access only: grace never
- * changes payment, billing or revenue.
+ * and the enrolment is not CANCELLED (SIRAH_GRACE_ENROLMENT_STATES).
+ * canAccessSirah adds the programme-end check before it grants access. Access
+ * only: grace never changes payment, billing or revenue.
  */
 export function sirahGraceAccessActive(
   order: { graceAccessUntil?: Date | string | null; enrolmentState: string },
@@ -53,18 +60,18 @@ export function sirahGraceAccessActive(
   return Boolean(
     order.graceAccessUntil &&
       new Date(order.graceAccessUntil).getTime() > new Date(now).getTime() &&
-      ["ACTIVE", "COMPLETED"].includes(order.enrolmentState),
+      SIRAH_GRACE_ENROLMENT_STATES.includes(order.enrolmentState),
   );
 }
 
 /**
  * An open staff "pay later" grant at `now`: graceAccessUntil in the future on
- * an ACTIVE or COMPLETED enrolment, the Prisma form of sirahGraceAccessActive. A past date is no grant. Display only.
+ * an enrolment that is not CANCELLED, the Prisma form of sirahGraceAccessActive. A past date is no grant. Display only.
  */
 export function sirahActiveGraceWhere(now: Date) {
   return {
     graceAccessUntil: { not: null, gt: now },
-    enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
+    enrolmentState: { in: SIRAH_GRACE_ENROLMENT_STATES },
   };
 }
 
