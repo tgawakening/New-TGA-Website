@@ -4,6 +4,7 @@ import { cohortProgress } from "@/lib/lms/student-progress";
 import s from "./progress.module.css";
 import { ProgressDashboard } from "./progress-dashboard";
 import { TaskCard } from "./task-card";
+import { TaskReview } from "./task-review";
 import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 
 type Params = { cohort?: string; sort?: string; student?: string; task?: string };
@@ -30,12 +31,14 @@ function TaskDetail({ data, taskId, base, zone, canReview }: { data: CohortData;
   const task = data.tasks.find((row) => row.id === taskId);
   if (!task) return <p className={s.empty}>Task not found in this cohort.</p>;
   const students = [...data.students].sort((a, b) => a.fullName.localeCompare(b.fullName));
-  return <section className={s.card}><div className={s.cardHead}><div><h2>{task.title}</h2><p>{task.classTitle} · {data.cohort}</p></div></div>
-    {!students.length && <p className={s.empty}>No currently enrolled students in this cohort.</p>}
-    <div className={s.taskStack}>{students.map((student) => {
-      const submission = data.submissions.find((entry) => entry.studentId === student.id && entry.taskId === task.id);
-      return <TaskCard key={student.id} title={student.fullName} href={url(base, { cohort: data.cohort, student: student.id })} subtitle={student.email} submission={submission} zone={zone} canReview={canReview} />;
-    })}</div>
+  // Only what the review workspace shows crosses to the client.
+  const entries = students.map((student) => ({
+    student: { id: student.id, fullName: student.fullName, email: student.email },
+    submission: data.submissions.find((entry) => entry.studentId === student.id && entry.taskId === task.id),
+  }));
+  const studentHref = Object.fromEntries(students.map((student) => [student.id, url(base, { cohort: data.cohort, student: student.id })]));
+  return <section className={s.card}><div className={s.cardHead}><div><h2>{task.title}</h2><p>{task.classTitle} · {data.cohort}{task.available ? "" : " · No longer available to students"}</p></div></div>
+    <TaskReview key={task.id} entries={entries} zone={zone} canReview={canReview} studentHref={studentHref} />
   </section>;
 }
 export async function StudentProgress({ scope, base, params }: { scope: ProgressScope; base: string; params: Params }) {

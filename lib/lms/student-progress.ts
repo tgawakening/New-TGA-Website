@@ -73,7 +73,7 @@ export async function cohortProgress(cohort: string, now = new Date()) {
   ]);
   const submissions = students.length && tasks.length ? await prisma.lmsTaskSubmission.findMany({
     where: { studentId: { in: students.map((student) => student.id) }, taskId: { in: tasks.map((task) => task.id) } },
-    select: { id: true, studentId: true, taskId: true, answer: true, link: true, submittedAt: true, attachments: { select: { id: true, filename: true } } },
+    select: { id: true, studentId: true, taskId: true, answer: true, link: true, submittedAt: true, attachments: { select: { id: true, filename: true, contentType: true, sizeBytes: true }, orderBy: { createdAt: "asc" } } },
   }) : [];
   const reviews = await reviewsForSubmissions(submissions.map((entry) => entry.id));
   const available = new Set(visible.map((task) => task.id));

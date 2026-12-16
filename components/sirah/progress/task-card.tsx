@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import s from "./progress.module.css";
+import { AttachmentTiles, type ProgressAttachment } from "./attachment-viewer";
 
 export type ProgressReview = {
   id: string;
@@ -16,7 +17,7 @@ export type ProgressSubmission = {
   answer: string;
   link: string | null;
   submittedAt: Date | string;
-  attachments: { id: string; filename: string }[];
+  attachments: ProgressAttachment[];
   reviews: ProgressReview[];
 };
 
@@ -34,7 +35,10 @@ export function formatProgressDate(value: Date | string, zone: string) {
   return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(new Date(value));
 }
 
-function Reviews({ submissionId, initial, zone, canReview }: { submissionId: string; initial: ProgressReview[]; zone: string; canReview: boolean }) {
+/** The review-mark control: the running list of marks and, for staff, the
+ * "Mark reviewed" form. `onAdded` lets a parent (the task review rail) follow
+ * new marks. */
+export function Reviews({ submissionId, initial, zone, canReview, onAdded }: { submissionId: string; initial: ProgressReview[]; zone: string; canReview: boolean; onAdded?: (review: ProgressReview) => void }) {
   const [reviews, setReviews] = useState(initial);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +56,9 @@ function Reviews({ submissionId, initial, zone, canReview }: { submissionId: str
       });
       const result = (await response.json().catch(() => ({}))) as { review?: ProgressReview; error?: string };
       if (!response.ok || !result.review) throw new Error(result.error || "Could not save the review.");
-      setReviews((current) => [...current, result.review!]);
+      const review = result.review;
+      setReviews((current) => [...current, review]);
+      onAdded?.(review);
       setComment("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the review.");
@@ -102,8 +108,40 @@ function Reviews({ submissionId, initial, zone, canReview }: { submissionId: str
   );
 }
 
+/** A submission's content in two labelled parts: the written response (with
+ * the submitted link) and the attachments. An empty part is left out. */
+export function SubmissionBody({ submission, zone }: { submission: ProgressSubmission; zone: string }) {
+  const answer = submission.answer.trim() ? submission.answer : "";
+  return (
+    <>
+      <p className={s.submittedAt}>
+        Submitted <time dateTime={new Date(submission.submittedAt).toISOString()}>{formatProgressDate(submission.submittedAt, zone)}</time>
+      </p>
+      {(answer || submission.link) && (
+        <section className={s.submissionPart} aria-label="Written response">
+          <h4 className={s.partLabel}>Written response</h4>
+          {answer && <div className={s.answer}>{answer}</div>}
+          {submission.link && (
+            <p className={s.taskLink}>
+              <a href={submission.link} target="_blank" rel="noopener noreferrer">Open the submitted link</a>
+            </p>
+          )}
+        </section>
+      )}
+      {submission.attachments.length > 0 && (
+        <section className={s.submissionPart} aria-label="Attachments">
+          <h4 className={s.partLabel}>Attachments ({submission.attachments.length})</h4>
+          <AttachmentTiles files={submission.attachments} />
+        </section>
+      )}
+      {!answer && !submission.link && !submission.attachments.length && <p className={s.reviewNone}>The submission is empty.</p>}
+    </>
+  );
+}
+
 /** A task (or, on a task's page, a student) as a stacked card: title, status,
- * submission date, the full answer, files, and the staff review marks. */
+ * submission date, the written response, attachment previews, and the staff
+ * review marks. */
 export function TaskCard({
   title,
   href,
@@ -134,28 +172,7 @@ export function TaskCard({
       </header>
       {submission ? (
         <>
-          <p className={s.submittedAt}>
-            Submitted <time dateTime={new Date(submission.submittedAt).toISOString()}>{formatProgressDate(submission.submittedAt, zone)}</time>
-          </p>
-          {submission.answer.trim() ? (
-            <div className={s.answer}>{submission.answer}</div>
-          ) : (
-            <p className={s.reviewNone}>No written answer.</p>
-          )}
-          {submission.link && (
-            <p className={s.taskLink}>
-              <a href={submission.link} target="_blank" rel="noopener noreferrer">Open the Google Docs link</a>
-            </p>
-          )}
-          {submission.attachments.length > 0 && (
-            <ul className={s.files}>
-              {submission.attachments.map((file) => (
-                <li key={file.id}>
-                  <a href={`/api/sirah/tasks/attachments/${encodeURIComponent(file.id)}`}>{file.filename}</a>
-                </li>
-              ))}
-            </ul>
-          )}
+          <SubmissionBody submission={submission} zone={zone} />
           <Reviews submissionId={submission.id} initial={submission.reviews} zone={zone} canReview={canReview} />
         </>
       ) : (
