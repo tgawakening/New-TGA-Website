@@ -183,23 +183,23 @@ test("the funnel cards are in order and the month labels follow the billing mont
   assert.ok(sirahOverviewTiles(counts, "December", false).every((t) => t.href === null));
 });
 
-test("December pending splits into pay-later (open grant) and to chase; an expired grant is to chase", async () => {
+test("December pending splits into pay-later (open grant, PENDING included) and to chase; an expired grant is to chase", async () => {
   const now = pk("2026-12-16T12:00:00");
   const reason = "Salary on the 25th";
   student(); // owes, no grant: to chase
   student({ graceAccessUntil: pk("2026-12-31T23:59:59.999"), graceAccessReason: reason }); // owes, open grant
   student({ graceAccessUntil: pk("2026-12-10T23:59:59.999"), graceAccessReason: reason }); // owes, grant expired: to chase
   student({ nextBillingAt: JAN_7, graceAccessUntil: pk("2026-12-31T23:59:59.999") }); // paid December: not pending at all
-  // Lapsed to PENDING with a stale future grant: no access, so to chase.
+  // Lapsed to PENDING with an open grant: the grant gives access, so pay later.
   student({ enrolmentState: "PENDING", graceAccessUntil: pk("2026-12-31T23:59:59.999") });
   const counts = await sirahOverviewCounts(dec.start, "direct", now);
   assert.equal(counts.pendingThisMonth, 4, "the total owing is unchanged by grants");
-  assert.equal(counts.pendingGraceThisMonth, 1);
+  assert.equal(counts.pendingGraceThisMonth, 2);
   // Once the open grant's date passes it falls back to to chase.
   const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-01T00:00:00"));
   assert.equal(later.pendingThisMonth, 4);
   assert.equal(later.pendingGraceThisMonth, 0);
-  assert.equal(sirahPendingSplitHint(counts, "December"), "4 owe December - 1 with a pay-later arrangement, 3 to chase");
+  assert.equal(sirahPendingSplitHint(counts, "December"), "4 owe December - 2 with a pay-later arrangement, 2 to chase");
 });
 
 test("Active students counts course access (canAccessSirah), not an ACTIVE enrolment", async () => {

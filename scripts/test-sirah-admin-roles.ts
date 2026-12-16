@@ -369,13 +369,40 @@ test("Access granted (pay later) lists only open grants, with an Enrolment filte
   const day = 24 * 60 * 60 * 1000;
   const open = order({ paymentState: "UNPAID", graceAccessUntil: new Date(Date.now() + 10 * day), graceAccessReason: "Pays on the 25th" });
   order({ paymentState: "UNPAID", graceAccessUntil: new Date(Date.now() - day), graceAccessReason: "Expired" });
-  order({ paymentState: "UNPAID", enrolmentState: "PENDING", graceAccessUntil: new Date(Date.now() + 10 * day) });
+  // A lapsed student moved to PENDING: the open grant still gives access.
+  const pending = order({ paymentState: "UNPAID", enrolmentState: "PENDING", graceAccessUntil: new Date(Date.now() + 10 * day) });
+  order({ paymentState: "UNPAID", enrolmentState: "CANCELLED", graceAccessUntil: new Date(Date.now() + 10 * day) });
   order();
   const granted = await listSirahAdmin(new URLSearchParams({ payment: "GRACE_ACCESS" }));
-  assert.deepEqual(granted.rows.map((r) => r.id), [open.id]);
-  assert.equal(granted.rows[0].graceAccessReason, "Pays on the 25th");
+  assert.deepEqual(granted.rows.map((r) => r.id).sort(), [open.id, pending.id].sort());
+  assert.equal(granted.rows.find((r) => r.id === open.id)?.graceAccessReason, "Pays on the 25th");
   const pendingOnly = await listSirahAdmin(new URLSearchParams({ payment: "GRACE_ACCESS", enrolment: "PENDING" }));
-  assert.deepEqual(pendingOnly.rows.map((r) => r.id), []);
+  assert.deepEqual(pendingOnly.rows.map((r) => r.id), [pending.id]);
+});
+
+test("grace can be granted to a lapsed PENDING student, never a cancelled or excluded one; payments untouched", async () => {
+  const { setSirahGraceAccess } = await import("../services/sirah-grace-access.service");
+  const now = new Date("2026-12-16T12:00:00+05:00");
+  // Explicit nulls: the fake Prisma fills a selected field missing from the row with [].
+  const blank = { graceAccessUntil: null, graceAccessReason: null, graceAccessGrantedBy: null, cancelledAt: null, excludedAt: null, programmeEnd: null };
+  const row = (overrides: Row = {}) => order({ ...blank, ...overrides });
+  const grant = (orderId: string) => setSirahGraceAccess({ action: "GRANT", orderId, until: "2026-12-25", reason: "Pays on the 25th" }, "staff@example.test", now);
+  const pending = row({
+    paymentState: "UNPAID", enrolmentState: "PENDING", paidCount: 1, accessEndsAt: new Date("2026-12-14T00:00:00+05:00"),
+    nextBillingAt: new Date("2026-12-07T00:00:00+05:00"),
+  });
+  const before = { ...sirahOrderRow(pending.id) };
+  const result = await grant(pending.id);
+  assert.equal(result.changed, true);
+  const after = sirahOrderRow(pending.id);
+  assert.equal((after.graceAccessUntil as Date).toISOString(), "2026-12-25T18:59:59.999Z");
+  for (const key of ["paymentState", "enrolmentState", "paidCount", "paidMinor", "nextBillingAt", "accessEndsAt", "revision"])
+    assert.deepEqual(after[key], before[key], `${key} unchanged`);
+  for (const state of ["ACTIVE", "COMPLETED"]) assert.equal((await grant(row({ enrolmentState: state }).id)).changed, true, state);
+  await assert.rejects(grant(row({ enrolmentState: "CANCELLED" }).id), /cancelled/);
+  await assert.rejects(grant(row({ enrolmentState: "ACTIVE", cancelledAt: now }).id), /cancelled/);
+  await assert.rejects(grant(row({ enrolmentState: "PENDING", excludedAt: now }).id), /excluded/);
+  await assert.rejects(grant(row({ enrolmentState: "PENDING", archivedAt: now }).id), /not found/);
 });
 
 /* ---------- Delegated Admin (RoleGrant ADMIN_FULL) ---------- */

@@ -35,12 +35,23 @@ test("grace never paid: a student with no payment at all gets in too", () => {
   assert.equal(canAccessSirah({ ...unpaid, graceAccessUntil: until }, now), true);
 });
 
-test("grace does not override cancelled, pending or ended programmes", () => {
+test("grace does not override cancelled or ended programmes", () => {
   const graced = { ...lapsed, graceAccessUntil: until };
   assert.equal(canAccessSirah({ ...graced, enrolmentState: "CANCELLED" }, now), false);
-  assert.equal(canAccessSirah({ ...graced, enrolmentState: "PENDING" }, now), false);
+  assert.equal(canAccessSirah({ ...graced, cancelledAt: pk("2026-12-18") }, now), false);
   assert.equal(canAccessSirah({ ...graced, programmeEnd: pk("2026-12-19") }, now), false);
   assert.equal(canAccessSirah({ ...graced, enrolmentState: "COMPLETED" }, now), true);
+});
+
+test("grace opens access for a lapsed student the sweep moved to PENDING", () => {
+  // Owes December, access lapsed, enrolment PENDING: exactly who grace is for.
+  const pending = { ...lapsed, enrolmentState: "PENDING" };
+  assert.equal(canAccessSirah(pending, now), false, "no access without grace");
+  const graced = { ...pending, graceAccessUntil: graceAccessEndOfDay("2026-12-25")! };
+  assert.equal(canAccessSirah(graced, now), true, "an existing grant applies at once");
+  assert.equal(canAccessSirah(graced, pk("2026-12-26")), false, "and still ends on its own");
+  assert.equal(sirahGraceAccessActive(graced, now), true);
+  assert.equal(canAccessSirah({ ...graced, paidCount: 0, accessEndsAt: null }, now), true, "never paid, pending");
 });
 
 test("an expired grant falls through to the unchanged rule", () => {
@@ -76,5 +87,6 @@ test("the register sheet status gains a suffix only while grace is open", () => 
   assert.equal(registerFeeStatus({ ...graced, graceAccessReason: "   " }, now), "December pending - access granted to 31 Dec 2026");
   assert.equal(registerFeeStatus(graced, pk("2027-01-01")), "December pending", "no reason once the grant has passed");
   assert.equal(sirahGraceAccessNote({ graceAccessUntil: until, enrolmentState: "CANCELLED" }, now), "");
+  assert.equal(sirahGraceAccessNote({ graceAccessUntil: until, enrolmentState: "PENDING" }, now), " - access granted to 31 Dec 2026");
   assert.equal(sirahGraceAccessActive({ graceAccessUntil: null, enrolmentState: "ACTIVE" }, now), false);
 });

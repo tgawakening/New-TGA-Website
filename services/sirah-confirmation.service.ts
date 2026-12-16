@@ -373,16 +373,19 @@ export function canAccessSirah(
     method?: SirahOrder["method"];
     programmeStart?: Date | null;
     graceAccessUntil?: Date | null;
+    cancelledAt?: Date | null;
   },
   now = new Date(),
 ) {
-  // Staff "pay later" grace (lib/sirah/fee-status.ts): an active or completed
-  // enrolment inside the programme gets in until graceAccessUntil, whatever it
-  // has paid. It deliberately skips the paid-through limits below (accessEndsAt
-  // and, for bank / JazzCash monthly payers, the paid-count ceiling), since
-  // those are exactly what lapse for an unpaid month. Otherwise the rule below
-  // is unchanged.
-  if (sirahGraceAccessActive(order, now) && (!order.programmeEnd || order.programmeEnd > now))
+  // Staff "pay later" grace (lib/sirah/fee-status.ts): any enrolment but a
+  // cancelled one (ACTIVE, COMPLETED or PENDING, as owing students are moved
+  // to PENDING when access lapses) inside the programme gets in until
+  // graceAccessUntil, whatever it has paid. It deliberately skips the
+  // PENDING state and the paid-through limits below (accessEndsAt and, for
+  // bank / JazzCash monthly payers, the paid-count ceiling), since those are
+  // exactly what lapse for an unpaid month. Otherwise the rule below is
+  // unchanged.
+  if (sirahGraceAccessActive(order, now) && !order.cancelledAt && (!order.programmeEnd || order.programmeEnd > now))
     return true;
   // Also protect pre-fix rows with a null/overlong accessEndsAt. A receipt
   // buys a month of the programme schedule, never the whole year. On the

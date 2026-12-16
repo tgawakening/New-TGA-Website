@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
+import { SIRAH_GRACE_ENROLMENT_STATES } from "@/lib/sirah/fee-status";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 
 export const GRACE_ACCESS_GRANTED = "GRACE_ACCESS_GRANTED";
@@ -41,7 +42,7 @@ export function graceAccessEndOfDay(day: string) {
 export async function setSirahGraceAccess(input: SirahGraceAccessInput, actor: string, now = new Date()) {
   const order = await prisma.sirahOrder.findFirst({
     where: { id: input.orderId, course: { slug: SIRAH_SLUG }, archivedAt: null },
-    select: { id: true, enrolmentState: true, programmeEnd: true, graceAccessUntil: true, graceAccessReason: true, graceAccessGrantedBy: true },
+    select: { id: true, enrolmentState: true, cancelledAt: true, excludedAt: true, programmeEnd: true, graceAccessUntil: true, graceAccessReason: true, graceAccessGrantedBy: true },
   });
   if (!order) throw new SirahError("Registration not found.", 404);
   const previous = order.graceAccessUntil
@@ -60,8 +61,13 @@ export async function setSirahGraceAccess(input: SirahGraceAccessInput, actor: s
     });
   }
 
-  if (!["ACTIVE", "COMPLETED"].includes(order.enrolmentState))
-    throw new SirahError("Grace access needs an active enrolment. Activate or restore the enrolment first.", 409);
+  // ACTIVE, COMPLETED and PENDING may be granted: a student who owes is moved
+  // to PENDING when their access lapses, and grace is for exactly them. Only a
+  // cancelled or excluded registration is refused (archived ones are not found).
+  if (order.cancelledAt || !SIRAH_GRACE_ENROLMENT_STATES.includes(order.enrolmentState))
+    throw new SirahError("This registration is cancelled. Grace access cannot be granted.", 409);
+  if (order.excludedAt)
+    throw new SirahError("This registration is excluded. Grace access cannot be granted.", 409);
   const until = graceAccessEndOfDay(input.until);
   if (!until) throw new SirahError("Choose a valid date.");
   if (until <= now) throw new SirahError("Choose today or a later date.");
