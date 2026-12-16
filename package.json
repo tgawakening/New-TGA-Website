@@ -6,6 +6,7 @@
     "postinstall": "prisma generate",
     "dev": "next dev",
     "build": "next build",
+    "prestart": "prisma migrate deploy",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
@@ -93,6 +94,7 @@
     "@napi-rs/canvas": "1.2.1",
     "@pdf-lib/fontkit": "^1.1.1",
     "@prisma/client": "^6.6.0",
+    "prisma": "^6.6.0",
     "bcryptjs": "^3.0.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -130,7 +132,6 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
-    "prisma": "^6.6.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"
