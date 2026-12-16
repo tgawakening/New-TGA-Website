@@ -161,7 +161,7 @@ test("a zero-fee scholarship moves only Scholarships and Active students", async
 });
 
 test("the funnel cards are in order and the month labels follow the billing month", () => {
-  const counts = { total: 12, active: 10, paidThisMonth: 4, pendingThisMonth: 3, pendingGraceThisMonth: 1, scholarships: 3, needsReview: 1 };
+  const counts = { total: 12, withAccess: 10, paidThisMonth: 4, pendingThisMonth: 3, pendingGraceThisMonth: 1, scholarships: 3, needsReview: 1 };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
   const after = billingMonthWindow(pk("2027-01-07T00:00:00"), C);
   const decTiles = sirahOverviewTiles(counts, before.monthName, true);
@@ -174,7 +174,7 @@ test("the funnel cards are in order and the month labels follow the billing mont
   assert.equal(decTiles[3].hint, "3 owe December - 1 with a pay-later arrangement, 2 to chase");
   assert.deepEqual(decTiles[4], { label: "Paying later (granted)", value: 1, hint: "Owe December, with LMS access granted until a set date", href: "/admin/sirah?payment=GRACE_ACCESS" });
   assert.deepEqual(decTiles[5], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
-  assert.equal(sirahOverviewReconcileCaption(before.monthName), "TGA's own students (referral-partner students are under Partners). Active students are those with course access. December pending counts every paying student who still owes December, including those whose access has lapsed.");
+  assert.equal(sirahOverviewReconcileCaption(before.monthName), "Active students are those with course access = December paid + scholarships + students granted pay-later access. December pending are enrolled but locked out until they pay or are granted access.");
   const janTiles = sirahOverviewTiles(counts, after.monthName, true);
   assert.equal(janTiles[2].label, "January paid");
   assert.equal(janTiles[3].label, "January pending");
@@ -200,4 +200,37 @@ test("December pending splits into pay-later (open grant) and to chase; an expir
   assert.equal(later.pendingThisMonth, 4);
   assert.equal(later.pendingGraceThisMonth, 0);
   assert.equal(sirahPendingSplitHint(counts, "December"), "4 owe December - 1 with a pay-later arrangement, 3 to chase");
+});
+
+test("Active students counts course access (canAccessSirah), not an ACTIVE enrolment", async () => {
+  const now = pk("2026-12-16T12:00:00");
+  const lapsed = pk("2026-12-16T00:00:00"); // grace ended on the 15th
+  student({ nextBillingAt: JAN_7, accessEndsAt: pk("2027-01-16T00:00:00") }); // paid December: in
+  student({ enrolmentState: "COMPLETED", nextBillingAt: JAN_7 }); // completed, paid up: in
+  fullScholarship(); // full scholarship: in
+  // Owes December, locked out, enrolment still ACTIVE: not in.
+  student({ accessEndsAt: lapsed });
+  student({ accessEndsAt: lapsed, paymentState: "UNPAID" });
+  // Owes December with an open pay-later grant: in, despite the lapsed date.
+  student({ accessEndsAt: lapsed, graceAccessUntil: pk("2026-12-31T23:59:59.999") });
+  // Grant already expired: locked out, not in.
+  student({ accessEndsAt: lapsed, graceAccessUntil: pk("2026-12-10T23:59:59.999") });
+  // Paused by the renewal sweep, never paid, cancelled, excluded: not in.
+  student({ enrolmentState: "PENDING", paymentState: "UNPAID" });
+  student({ enrolmentState: "PENDING", paymentState: "UNPAID", paidCount: 0, nextBillingAt: null });
+  student({ cancelledAt: new Date(), nextBillingAt: JAN_7 });
+  student({ excludedAt: new Date(), excludedBy: "admin:test", nextBillingAt: JAN_7 });
+
+  const counts = await sirahOverviewCounts(dec.start, "direct", now);
+  assert.equal(counts.withAccess, 4, "paid, completed, scholarship and the granted student");
+  assert.equal(counts.active, 7, "the ACTIVE / COMPLETED enrolment count is unchanged");
+  assert.equal(counts.pendingThisMonth, 5);
+  assert.equal(counts.pendingGraceThisMonth, 1);
+  assert.equal(counts.scholarships, 1);
+  const tiles = sirahOverviewTiles({ ...counts, needsReview: 0 }, "December", true);
+  assert.equal(tiles[1].label, "Active students");
+  assert.equal(tiles[1].value, 4);
+  // Once the grant passes, that student drops out of Active students too.
+  const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-01T00:00:00"));
+  assert.equal(later.withAccess, 3);
 });

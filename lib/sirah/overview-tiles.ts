@@ -4,7 +4,9 @@
  * so the month cards read "December paid" / "December pending" until
  * 7 January and "January …" from then. They count TGA's own (direct)
  * students only; referral-partner students are in the Partners section.
- * "Active students" is those with course access. "<month> pending" is every
+ * "Active students" is those who can open the course now (canAccessSirah:
+ * paid up, full scholarship or an open "pay later" grant), so students
+ * locked out for an unpaid month are not in it. "<month> pending" is every
  * paying student who owes the month, including those whose access has lapsed
  * for non-payment, so it matches the "<Month> pending" pills in the Students
  * list and is not a share of Active students. Its hint splits it into those
@@ -19,7 +21,8 @@ export type SirahOverviewTile = {
 
 export type SirahOverviewTileCounts = {
   total: number;
-  active: number;
+  /** Students who can open the course now (canAccessSirah). */
+  withAccess: number;
   paidThisMonth: number;
   pendingThisMonth: number;
   /** Of pendingThisMonth, those with an open "pay later" grant. */
@@ -35,7 +38,7 @@ export function sirahOverviewTiles(
 ): SirahOverviewTile[] {
   return [
     { label: "Total registered", value: counts.total, hint: "All direct registrations", href: canViewStudents ? "/admin/sirah" : null },
-    { label: "Active students", value: counts.active, hint: "Enrolled with course access", href: null },
+    { label: "Active students", value: counts.withAccess, hint: "Enrolled with course access", href: null },
     { label: `${monthName} paid`, value: counts.paidThisMonth, hint: `Active paying students covered for ${monthName}`, href: null },
     { label: `${monthName} pending`, value: counts.pendingThisMonth, hint: sirahPendingSplitHint(counts, monthName), href: null },
     { label: "Paying later (granted)", value: counts.pendingGraceThisMonth, hint: `Owe ${monthName}, with LMS access granted until a set date`, href: canViewStudents ? "/admin/sirah?payment=GRACE_ACCESS" : null },
@@ -56,4 +59,4 @@ export function sirahPendingSplitHint(
 
 /** The one-line caption under the cards. */
 export const sirahOverviewReconcileCaption = (monthName: string) =>
-  `TGA's own students (referral-partner students are under Partners). Active students are those with course access. ${monthName} pending counts every paying student who still owes ${monthName}, including those whose access has lapsed.`;
+  `Active students are those with course access = ${monthName} paid + scholarships + students granted pay-later access. ${monthName} pending are enrolled but locked out until they pay or are granted access.`;
