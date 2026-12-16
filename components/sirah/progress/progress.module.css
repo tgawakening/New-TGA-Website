@@ -224,3 +224,88 @@
 :global([data-ui="app"]) .reviewForm button { background: var(--primary); color: var(--primary-foreground); border-radius: 999px; }
 :global([data-ui="app"]) .reviewed { color: var(--accent-foreground); background: var(--brand-soft); }
 :global([data-ui="app"]) .dashboardTable tr.expandRow > td { background: var(--muted); border-color: var(--border); }
+
+/* Submission parts: "Written response" and "Attachments", each labelled. */
+.submissionPart { margin-top: .85rem; min-width: 0; }
+.partLabel { margin: 0 0 .4rem; color: #61736a; font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.submissionPart .answer, .submissionPart .taskLink { margin-top: 0; }
+.submissionPart .answer + .taskLink { margin-top: .5rem; }
+
+/* Attachment tiles: open the viewer; non-previewable files also download. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.tile { display: flex; align-items: stretch; min-width: 0; border: 1px solid #dfe7e1; border-radius: .6rem; background: #fafbf8; overflow: hidden; }
+.tileOpen { display: flex; flex: 1; align-items: center; gap: .65rem; min-width: 0; padding: .6rem .7rem; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tileOpen:hover { background: #f1f6f2; }
+.tileIcon { display: grid; place-items: center; flex: none; width: 2.4rem; height: 2.4rem; border-radius: .45rem; background: #e8f1e9; color: #2f6b55; font-size: .62rem; font-weight: 800; letter-spacing: .04em; }
+.tileText { display: grid; gap: .1rem; min-width: 0; }
+.tileText strong { overflow: hidden; color: #21483a; font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
+.tileText small { color: #7c8c81; font-size: .72rem; }
+.tileDownload { display: flex; align-items: center; padding: 0 .75rem; border-left: 1px solid #dfe7e1; color: #086c62; font-size: .75rem; font-weight: 700; text-decoration: none; }
+.tileDownload:hover { text-decoration: underline; }
+
+/* The viewer: a right-side drawer (native <dialog>, so Escape closes it). */
+.viewer { position: fixed; inset: 0 0 0 auto; width: min(60rem, 100vw); max-width: 100vw; height: auto; max-height: none; margin: 0 0 0 auto; padding: 0; border: 0; background: #fff; color: #24423a; box-shadow: -16px 0 48px rgba(20, 40, 30, .18); }
+.viewer::backdrop { background: rgba(16, 32, 26, .45); }
+/* The admin app caps every <dialog> at 100dvh - 2rem (admin-app.module.css);
+ * the drawer runs full height and keeps the installed app's safe areas as padding. */
+dialog.viewer[open] { max-height: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0; }
+.viewerPanel { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.viewerHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; padding: 1rem 1.25rem; border-bottom: 1px solid #e5ebe6; }
+.viewerTitle { min-width: 0; flex: 1 1 14rem; }
+.viewerTitle h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.viewerTitle p { margin: .2rem 0 0; color: #7c8c81; font-size: .76rem; }
+.viewerActions { display: flex; gap: .5rem; }
+.viewerDownload, .viewerClose { display: inline-flex; align-items: center; min-height: 2.4rem; padding: .5rem .95rem; border-radius: .5rem; font: inherit; font-size: .8rem; font-weight: 700; text-decoration: none; cursor: pointer; }
+.viewerDownload { border: 0; background: #14715b; color: #fff; }
+.viewerClose { border: 1px solid #cbd9d0; background: #fff; color: #28574a; }
+.viewerBody { flex: 1; min-height: 0; overflow: auto; background: #f3f6f3; }
+.viewerImage { display: block; max-width: 100%; height: auto; margin: 1rem auto; }
+.viewerFrame { display: block; width: 100%; height: 100%; min-height: 70vh; border: 0; background: #fff; }
+.viewerEmpty { display: grid; justify-items: center; gap: .9rem; padding: 4rem 1.5rem; color: #52685c; text-align: center; }
+.viewerEmpty p { margin: 0; }
+
+/* Per-task review workspace: counters, a student rail and the selected work. */
+.review { display: grid; gap: 1rem; padding: 1rem 1.35rem 1.35rem; min-width: 0; container: review / inline-size; }
+.reviewCounters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; border: 1px solid #e4e9df; border-radius: .8rem; background: #fafbf8; overflow: hidden; }
+.reviewCounters > div { display: grid; gap: .2rem; padding: .8rem 1rem; border-right: 1px solid #e4e9df; }
+.reviewCounters > div:last-child { border-right: 0; }
+.reviewCounters dt { color: #566a61; font-size: .74rem; font-weight: 700; }
+.reviewCounters dd { margin: 0; color: #173e36; font-size: 1.5rem; font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
+.reviewCounters small { color: #829088; font-size: .8rem; font-weight: 600; letter-spacing: 0; }
+.reviewLayout { display: grid; grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.rail { display: grid; gap: .6rem; min-width: 0; }
+.railFilter { display: flex; align-items: center; gap: .45rem; color: #52685c; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.railFilter input { width: 1rem; height: 1rem; accent-color: #197b62; }
+.railList { display: grid; gap: .3rem; max-height: calc(100dvh - 16rem); min-height: 8rem; margin: 0; padding: .3rem; overflow: auto; list-style: none; border: 1px solid #e1e8e2; border-radius: .8rem; background: #fafbf8; }
+.railItem { display: grid; gap: .35rem; padding: .6rem .7rem; border: 1px solid transparent; border-radius: .55rem; cursor: pointer; }
+.railItem:hover { background: #f1f6f2; }
+.railItemActive, .railItemActive:hover { border-color: #b9d8c8; background: #fff; box-shadow: 0 2px 8px rgba(29, 56, 45, .07); }
+.railName { overflow: hidden; color: #21483a; font-size: .85rem; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.railPills { display: flex; flex-wrap: wrap; gap: .3rem; }
+.railPills .pill { padding: .15rem .5rem; font-size: .68rem; }
+.railHint { margin: 0; color: #8b9990; font-size: .72rem; }
+.reviewPane { display: flex; flex-direction: column; min-width: 0; max-height: calc(100dvh - 12rem); border: 1px solid #e1e8e2; border-radius: .8rem; background: #fff; overflow: hidden; }
+.reviewPaneBody { flex: 1; min-height: 0; padding: 1rem 1.1rem; overflow: auto; overflow-wrap: anywhere; }
+.reviewPaneFoot { flex: none; padding: 0 1.1rem 1rem; border-top: 1px solid #e5ebe6; background: #fafbf8; }
+.reviewPaneFoot .reviewBlock { margin-top: 0; border-top: 0; }
+@container review (max-width: 44rem) {
+  .reviewLayout { grid-template-columns: minmax(0, 1fr); }
+  .railList { max-height: 15rem; }
+  .reviewPane { max-height: none; }
+  .reviewPaneBody { overflow: visible; }
+}
+@container review (max-width: 30rem) {
+  .reviewCounters > div { padding: .65rem .7rem; }
+  .reviewCounters dd { font-size: 1.2rem; }
+}
+@media (max-width: 40rem) { .review { padding: .75rem; } .viewerHead { padding: .8rem; } }
+:global([data-ui="app"]) :is(.tile, .railList, .reviewCounters, .reviewPane) { border-color: var(--border); background: var(--card); }
+:global([data-ui="app"]) :is(.tileText strong, .railName, .reviewCounters dd, .viewerTitle h3) { color: var(--foreground); }
+:global([data-ui="app"]) :is(.partLabel, .tileText small, .railFilter, .railHint, .reviewCounters dt, .reviewCounters small, .viewerTitle p) { color: var(--muted-foreground); }
+:global([data-ui="app"]) :is(.tileIcon) { background: var(--brand-soft); color: var(--accent-foreground); }
+:global([data-ui="app"]) :is(.tileDownload) { color: var(--primary); border-color: var(--border); }
+:global([data-ui="app"]) :is(.tileOpen:hover, .railItem:hover, .reviewPaneFoot) { background: var(--muted); }
+:global([data-ui="app"]) .railItemActive { border-color: var(--primary); background: var(--card); }
+:global([data-ui="app"]) .reviewPaneFoot { border-color: var(--border); }
+:global([data-ui="app"]) .viewerDownload { background: var(--primary); color: var(--primary-foreground); border-radius: 999px; }
+:global([data-ui="app"]) .viewerClose { border-color: var(--input); background: var(--background); color: var(--foreground); border-radius: 999px; }
