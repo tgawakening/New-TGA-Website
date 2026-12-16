@@ -11,7 +11,7 @@ import test, { before, beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { installFakePrisma, table, tables, defaults, type Row } from "./fixtures/fake-prisma";
 import { DEFAULT_SIRAH_CYCLE as C, billingMonthWindow } from "../lib/sirah/billing-cycle";
-import { sirahOverviewReconcileCaption, sirahOverviewTiles } from "../lib/sirah/overview-tiles";
+import { sirahOverviewReconcileCaption, sirahOverviewTiles, sirahPendingSplitHint } from "../lib/sirah/overview-tiles";
 import { SCHOLARSHIP_ORDER_VERSION } from "../lib/sirah/scholarship-application";
 
 installFakePrisma();
@@ -161,23 +161,43 @@ test("a zero-fee scholarship moves only Scholarships and Active students", async
 });
 
 test("the funnel cards are in order and the month labels follow the billing month", () => {
-  const counts = { total: 12, active: 10, paidThisMonth: 4, pendingThisMonth: 3, scholarships: 3, needsReview: 1 };
+  const counts = { total: 12, active: 10, paidThisMonth: 4, pendingThisMonth: 3, pendingGraceThisMonth: 1, scholarships: 3, needsReview: 1 };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
   const after = billingMonthWindow(pk("2027-01-07T00:00:00"), C);
   const decTiles = sirahOverviewTiles(counts, before.monthName, true);
   assert.deepEqual(decTiles.map((t) => t.label), [
-    "Total registered", "Active students", "December paid", "December pending", "Scholarships", "Needs attention",
+    "Total registered", "Active students", "December paid", "December pending", "Paying later (granted)", "Scholarships", "Needs attention",
   ]);
-  assert.deepEqual(decTiles.map((t) => t.value), [12, 10, 4, 3, 3, 1]);
+  assert.deepEqual(decTiles.map((t) => t.value), [12, 10, 4, 3, 1, 3, 1]);
   assert.equal(decTiles[0].hint, "All direct registrations");
   assert.equal(decTiles[1].hint, "Enrolled with course access");
-  assert.equal(decTiles[3].hint, "Paying students who still owe December, access lapsed included");
-  assert.deepEqual(decTiles[4], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
+  assert.equal(decTiles[3].hint, "3 owe December - 1 with a pay-later arrangement, 2 to chase");
+  assert.deepEqual(decTiles[4], { label: "Paying later (granted)", value: 1, hint: "Owe December, with LMS access granted until a set date", href: "/admin/sirah?payment=GRACE_ACCESS" });
+  assert.deepEqual(decTiles[5], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
   assert.equal(sirahOverviewReconcileCaption(before.monthName), "TGA's own students (referral-partner students are under Partners). Active students are those with course access. December pending counts every paying student who still owes December, including those whose access has lapsed.");
   const janTiles = sirahOverviewTiles(counts, after.monthName, true);
   assert.equal(janTiles[2].label, "January paid");
   assert.equal(janTiles[3].label, "January pending");
-  assert.equal(janTiles[3].hint, "Paying students who still owe January, access lapsed included");
+  assert.equal(janTiles[3].hint, "3 owe January - 1 with a pay-later arrangement, 2 to chase");
   // Community leads get no student links.
   assert.ok(sirahOverviewTiles(counts, "December", false).every((t) => t.href === null));
+});
+
+test("December pending splits into pay-later (open grant) and to chase; an expired grant is to chase", async () => {
+  const now = pk("2026-12-16T12:00:00");
+  const reason = "Salary on the 25th";
+  student(); // owes, no grant: to chase
+  student({ graceAccessUntil: pk("2026-12-31T23:59:59.999"), graceAccessReason: reason }); // owes, open grant
+  student({ graceAccessUntil: pk("2026-12-10T23:59:59.999"), graceAccessReason: reason }); // owes, grant expired: to chase
+  student({ nextBillingAt: JAN_7, graceAccessUntil: pk("2026-12-31T23:59:59.999") }); // paid December: not pending at all
+  // Lapsed to PENDING with a stale future grant: no access, so to chase.
+  student({ enrolmentState: "PENDING", graceAccessUntil: pk("2026-12-31T23:59:59.999") });
+  const counts = await sirahOverviewCounts(dec.start, "direct", now);
+  assert.equal(counts.pendingThisMonth, 4, "the total owing is unchanged by grants");
+  assert.equal(counts.pendingGraceThisMonth, 1);
+  // Once the open grant's date passes it falls back to to chase.
+  const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-01T00:00:00"));
+  assert.equal(later.pendingThisMonth, 4);
+  assert.equal(later.pendingGraceThisMonth, 0);
+  assert.equal(sirahPendingSplitHint(counts, "December"), "4 owe December - 1 with a pay-later arrangement, 3 to chase");
 });

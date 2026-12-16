@@ -29,7 +29,7 @@ export default async function SirahAdminPage({
       initialPartner={initialPartner}
       initialOrder={order}
       initialGroup={group === "NOT_ADDED" || group === "ADDED" ? group : ""}
-      initialPayment={payment === "PAID" ? payment : ""}
+      initialPayment={payment === "PAID" || payment === "GRACE_ACCESS" ? payment : ""}
       initialNotifications={notifications}
       readOnly={access.readOnly}
       canManageEnrolments={access.canManageEnrolments}

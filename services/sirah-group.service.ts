@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { FULL_SCHOLARSHIP_ORDERS } from "@/lib/sirah/scholarship-application";
 import { partnerOrderWhere } from "@/lib/sirah/partners";
+import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 
@@ -127,8 +128,11 @@ export function sirahMonthOwingWhere(monthStart: Date, partner = "all") {
  * owes the month, including those whose access has lapsed for non-payment
  * (sirahMonthOwingWhere), so it matches the "<Month> pending" pills in the
  * Students list. `paidThisMonth` is unchanged: active payers who do not owe.
+ * `pendingGraceThisMonth` is the part of `pendingThisMonth` with an open staff
+ * "pay later" grant (sirahActiveGraceWhere at `now`): they owe but have an
+ * arrangement; the rest are to chase. An expired grant counts as to chase.
  */
-export async function sirahOverviewCounts(monthStart?: Date, partner = "direct") {
+export async function sirahOverviewCounts(monthStart?: Date, partner = "direct", now = new Date()) {
   monthStart ??= (await currentSirahBillingMonth()).start;
   const source = partnerOrderWhere(partner);
   // Records a super admin excluded as test / junk do not count.
@@ -142,7 +146,7 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct")
   const month = sirahBillingMonthSets(monthStart, partner);
   const [
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
-    activeCount, scholarships, activeOwing, pendingThisMonth,
+    activeCount, scholarships, activeOwing, pendingThisMonth, pendingGraceThisMonth,
   ] =
     await Promise.all([
       prisma.sirahOrder.count({ where: scope }),
@@ -173,11 +177,14 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct")
       prisma.sirahOrder.count({ where: { ...active, ...FULL_SCHOLARSHIP_ORDERS } }),
       prisma.sirahOrder.count({ where: month.pending }),
       prisma.sirahOrder.count({ where: sirahMonthOwingWhere(monthStart, partner) }),
+      prisma.sirahOrder.count({
+        where: { ...sirahMonthOwingWhere(monthStart, partner), AND: [sirahActiveGraceWhere(now)] },
+      }),
     ]);
   const activePaying = activeCount - scholarships;
   const paidThisMonth = activePaying - activeOwing;
   return {
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
-    active: activeCount, activePaying, paidThisMonth, pendingThisMonth, scholarships,
+    active: activeCount, activePaying, paidThisMonth, pendingThisMonth, pendingGraceThisMonth, scholarships,
   };
 }

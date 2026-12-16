@@ -1063,6 +1063,7 @@ export function SirahAdminStudents({
                   </option>
                 ))}
                 <option value="FULL_SCHOLARSHIP">Full scholarship</option>
+                <option value="GRACE_ACCESS">Access granted (pay later)</option>
               </select>
             </label>
             <label>
@@ -1365,14 +1366,17 @@ export function SirahAdminStudents({
                       <p className={styles.plan}>{student.hasMonthlyPlan ? "Monthly plan" : noPlanLabel(student.plan)}</p>
                       <PaymentStatus order={student} now={data.now} />
                       {sirahGraceAccessActive(student, data.now) && student.graceAccessUntil && (
-                        <p>
-                          <span
-                            className="ga-admin-status is-pending"
-                            title={`Until ${sirahGraceAccessDate(student.graceAccessUntil)}: ${student.graceAccessReason ?? ""}`}
-                          >
-                            Access granted, unpaid
-                          </span>
-                        </p>
+                        <>
+                          <p>
+                            <span className="ga-admin-status is-pending">
+                              Access granted, unpaid
+                            </span>
+                          </p>
+                          <p>
+                            Until {sirahGraceAccessDate(student.graceAccessUntil)}
+                            {student.graceAccessReason ? `: ${student.graceAccessReason}` : ""}
+                          </p>
+                        </>
                       )}
                     </div>
                     <div className={`${styles.cAccess} ${styles.pillCell}`}>

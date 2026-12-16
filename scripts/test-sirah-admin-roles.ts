@@ -362,7 +362,20 @@ test("Students list filters not-yet-added and needs-attention; CSV and overview 
   await assert.rejects(listSirahAdmin(new URLSearchParams({ group: "MAYBE" })), /valid group status/);
   const csv = sirahCsv(yes).split("\r\n");
   assert.match(csv[1], /"Yes","2026-11-10T10:00:00\.000Z","lead:a@example\.test"$/);
-  assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 2, activePaying: 2, paidThisMonth: 2, pendingThisMonth: 0, scholarships: 0 });
+  assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 2, activePaying: 2, paidThisMonth: 2, pendingThisMonth: 0, pendingGraceThisMonth: 0, scholarships: 0 });
+});
+
+test("Access granted (pay later) lists only open grants, with an Enrolment filter still applied", async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const open = order({ paymentState: "UNPAID", graceAccessUntil: new Date(Date.now() + 10 * day), graceAccessReason: "Pays on the 25th" });
+  order({ paymentState: "UNPAID", graceAccessUntil: new Date(Date.now() - day), graceAccessReason: "Expired" });
+  order({ paymentState: "UNPAID", enrolmentState: "PENDING", graceAccessUntil: new Date(Date.now() + 10 * day) });
+  order();
+  const granted = await listSirahAdmin(new URLSearchParams({ payment: "GRACE_ACCESS" }));
+  assert.deepEqual(granted.rows.map((r) => r.id), [open.id]);
+  assert.equal(granted.rows[0].graceAccessReason, "Pays on the 25th");
+  const pendingOnly = await listSirahAdmin(new URLSearchParams({ payment: "GRACE_ACCESS", enrolment: "PENDING" }));
+  assert.deepEqual(pendingOnly.rows.map((r) => r.id), []);
 });
 
 /* ---------- Delegated Admin (RoleGrant ADMIN_FULL) ---------- */
