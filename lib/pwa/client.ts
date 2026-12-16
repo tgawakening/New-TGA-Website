@@ -1,0 +1,152 @@
+/* Browser-only: import it from client components.
+ *
+ * The student app in the browser: registers the site-wide worker (/sw.js,
+ * scope "/"), notices when a new deploy's worker is waiting, and keeps the
+ * install prompt. Module-level state, so it is set up once per document even
+ * though every page renders its own AppShell.
+ *
+ * Progressive enhancement only. Without service-worker support, outside a
+ * secure context, or in development, nothing registers and every page works
+ * the same. The Sīrah Admin worker (scope /admin/) is never touched. */
+
+interface InstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+export type PwaState = {
+  /** A new version (a newer worker) is installed and waiting for the user. */
+  updateReady: boolean;
+  /** The browser offered its own install prompt (Chrome, Edge, Android). */
+  canPrompt: boolean;
+  /** Installed during this visit. */
+  installed: boolean;
+};
+
+const WORKER_URL = "/sw.js";
+const UPDATE_CHECK_MIN_MS = 60 * 1000;
+const UPDATE_CHECK_EVERY_MS = 30 * 60 * 1000;
+
+let state: PwaState = { updateReady: false, canPrompt: false, installed: false };
+const listeners = new Set<() => void>();
+let installPrompt: InstallPromptEvent | null = null;
+let registration: ServiceWorkerRegistration | null = null;
+let started = false;
+let reloading = false;
+let lastUpdateCheck = 0;
+
+function set(next: Partial<PwaState>) {
+  state = { ...state, ...next };
+  listeners.forEach((listener) => listener());
+}
+
+export const pwaSubscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+export const pwaSnapshot = () => state;
+const SERVER_STATE: PwaState = { updateReady: false, canPrompt: false, installed: false };
+export const pwaServerSnapshot = () => SERVER_STATE;
+
+/** The root registration only (an exact "/" scope), never /admin/. */
+const isRootScope = (reg: ServiceWorkerRegistration) => new URL(reg.scope).pathname === "/";
+
+function watch(reg: ServiceWorkerRegistration) {
+  // Only an update counts: the very first worker has no controller to replace.
+  const offer = () => {
+    if (reg.waiting && navigator.serviceWorker.controller) set({ updateReady: true });
+  };
+  offer();
+  reg.addEventListener("updatefound", () => {
+    const next = reg.installing;
+    next?.addEventListener("statechange", () => {
+      if (next.state === "installed") offer();
+    });
+  });
+}
+
+/** Ask the browser to look for a new deploy, at most once a minute. */
+export function checkForUpdate() {
+  const now = Date.now();
+  if (!registration || now - lastUpdateCheck < UPDATE_CHECK_MIN_MS) return;
+  lastUpdateCheck = now;
+  void registration.update().catch(() => undefined);
+}
+
+/** Swap to the waiting worker, then reload once it is in control. */
+export function applyUpdate() {
+  const waiting = registration?.waiting;
+  if (!waiting) {
+    window.location.reload();
+    return;
+  }
+  reloading = true;
+  waiting.postMessage({ type: "SKIP_WAITING" });
+  // If the swap never reports back, reload anyway: the page must not hang.
+  window.setTimeout(() => window.location.reload(), 4000);
+}
+
+/** Show the browser's install prompt. Returns false when it cannot (iOS, or not offered). */
+export async function promptInstall(): Promise<boolean> {
+  const offered = installPrompt;
+  if (!offered) return false;
+  installPrompt = null;
+  set({ canPrompt: false });
+  try {
+    await offered.prompt();
+    const choice = await offered.userChoice;
+    if (choice.outcome === "accepted") set({ installed: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Set up once per document. Safe to call from every render of the shell. */
+export function startPwa() {
+  if (started || typeof window === "undefined") return;
+  started = true;
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    installPrompt = event as InstallPromptEvent;
+    set({ canPrompt: true });
+  });
+  window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    set({ installed: true, canPrompt: false });
+  });
+
+  if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+  const sw = navigator.serviceWorker;
+
+  if (process.env.NODE_ENV !== "production") {
+    // Dev chunks are not content-hashed: a cache-first worker would serve
+    // stale code. Remove a root worker left over from a local production run.
+    void sw.getRegistrations().then((regs) => regs.filter(isRootScope).forEach((reg) => void reg.unregister()));
+    return;
+  }
+
+  sw.addEventListener("controllerchange", () => {
+    if (!reloading) return;
+    reloading = false;
+    window.location.reload();
+  });
+
+  void sw
+    .register(WORKER_URL, { scope: "/", updateViaCache: "none" })
+    .then((reg) => {
+      registration = reg;
+      lastUpdateCheck = Date.now();
+      watch(reg);
+      // Coming back to the app (switching tabs, reopening the installed app)
+      // is when a phone is most likely to be on an old version.
+      const onVisible = () => {
+        if (document.visibilityState === "visible") checkForUpdate();
+      };
+      document.addEventListener("visibilitychange", onVisible);
+      window.addEventListener("focus", onVisible);
+      window.setInterval(onVisible, UPDATE_CHECK_EVERY_MS);
+    })
+    .catch(() => undefined);
+}

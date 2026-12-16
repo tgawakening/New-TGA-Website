@@ -15,6 +15,7 @@ import { AppLogo, BrandLockup } from "./brand-mark";
 import { AccountMenu } from "./account-menu";
 import { RoleSwitcher } from "./role-switcher";
 import { BottomTabs } from "./bottom-tabs";
+import { AppPwa } from "./app-pwa";
 import { CommandMenu, openCommandMenu } from "./command-menu";
 import { ActiveView } from "./view-context";
 import { useMajlisUnread } from "@/components/majlis/use-unread";
@@ -209,6 +210,7 @@ export function AppShell({
 
         <BottomTabs items={nav} activeId={activeId} />
         <Toaster />
+        <AppPwa />
         {staff && <CommandMenu nav={nav} views={canSwitch ? viewer.views : []} labels={viewer.viewLabels} />}
         {showMushir && <Mushir floating={mushirFloating} {...(mushir || {})} />}
       </div>
