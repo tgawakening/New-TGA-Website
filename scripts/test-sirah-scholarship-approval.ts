@@ -28,18 +28,18 @@ test("a viewer cannot approve, and an explicit grant preserves the shared passwo
   const row = await application(); assert.equal((await approve(req({ applicationId: row.id, approve: true }))).status, 403);
   const previous = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   assert.deepEqual(await grantSirahScholarshipApproval(email), { granted: true, changed: true });
-  assert.deepEqual(await getSirahWorkspaceAccess(new Request(base, { headers: { cookie: `ga_session=${token}` } })), { role: "MANAGER", actor: { role: "MANAGER", id: userId, email, userId, label: `reviewer:${email}` }, superAdmin: false, canManageAdmins: false, readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: true });
+  assert.deepEqual(await getSirahWorkspaceAccess(new Request(base, { headers: { cookie: `ga_session=${token}` } })), { role: "MANAGER", actor: { role: "MANAGER", id: userId, email, userId, label: `reviewer:${email}` }, superAdmin: false, canManageAdmins: false, readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false });
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).passwordHash, previous.passwordHash); assert.ok(await authenticateSirahViewer(email, password));
   assert.deepEqual(await grantSirahScholarshipApproval(email), { granted: true, changed: false });
 });
 test("reviewers cannot approve other courses or historical applications, reject requests, or access general/payment writes", async () => {
   for (const overrides of [{ courseSlug: "other-course" }, { scholarshipBatch: null }]) { const row = await application(overrides); assert.equal((await approve(req({ applicationId: row.id, approve: true }))).status, 404); }
   const row = await application(); assert.equal((await approve(req({ applicationId: row.id, approve: false }))).status, 400);
-  // Reviewers may now run enrolment actions, so an empty action passes the role gate and fails validation (400, not 401)...
-  assert.equal((await payments(req({}))).status, 400);
-  // ...but refunds remain the main administrator's alone.
+  // Enrolment actions (View Details) are for the Super Admin and Admins only: a reviewer (Manager) is refused
+  // before validation, so even an empty body is 403, and a refund attempt is refused the same way.
+  assert.equal((await payments(req({}))).status, 403);
   const refund = await payments(req({ orderId: "any-order", revision: 0, action: "REFUND", note: "Reviewer refund attempt" }));
-  assert.equal(refund.status, 403); assert.match((await refund.json()).error, /Refunds require the main administrator/);
+  assert.equal(refund.status, 403); assert.match((await refund.json()).error, /Only the Super Admin or an Admin can change enrolments/);
   assert.equal((await generalReview(req({ applicationId: row.id, approve: true }))).status, 401);
   assert.equal((await approve(req({ applicationId: row.id, approve: true }, "https://untrusted.example"))).status, 403);
 });

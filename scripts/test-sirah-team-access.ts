@@ -55,8 +55,8 @@ test("staff login issues only the scoped database session and clears an old full
   const record = await getSessionIdentity(req("/", session.value)); assert.equal(record?.role, "SIRAH_VIEWER");
 });
 test("only scoped read APIs accept team access; arbitrary batch/course filters cannot expose other applications", async () => {
-  // Community Leads retain scoped scholarship reads and group status access; student records are restricted.
-  assert.deepEqual(await getSirahWorkspaceAccess(req("/")), { role: "COMMUNITY_LEAD", actor: { role: "COMMUNITY_LEAD", id: userId, email, userId, label: `lead:${email}` }, superAdmin: false, canManageAdmins: false, readOnly: true, canApproveScholarships: false, canCreateDiscountCodes: false, canManageEnrolments: false, canManageAccess: false, canMarkGroupAdded: true });
+  // Community Leads retain scoped scholarship reads; student records and the group status toggle are restricted.
+  assert.deepEqual(await getSirahWorkspaceAccess(req("/")), { role: "COMMUNITY_LEAD", actor: { role: "COMMUNITY_LEAD", id: userId, email, userId, label: `lead:${email}` }, superAdmin: false, canManageAdmins: false, readOnly: true, canApproveScholarships: false, canCreateDiscountCodes: false, canManageEnrolments: false, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false });
   assert.equal((await enrolments(req("/api/admin/sirah"))).status, 403);
   const response = await scholarships(req(`/api/admin/sirah/scholarships?q=${prefix}&courseSlug=unrelated-course&scholarshipBatch=other`));
   assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "private, no-store");

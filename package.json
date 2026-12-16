@@ -56,6 +56,7 @@
     "test:sirah-register-refresh": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-sirah-register-refresh.ts",
     "test:dashboard-admin-link": "node --import tsx --test scripts/test-dashboard-admin-link.ts",
     "test:student-progress": "node --experimental-test-module-mocks --import tsx --test scripts/test-student-progress.ts",
+    "test:sirah-progress-review": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-sirah-progress-review.ts",
     "test:teacher-earnings": "node --experimental-test-module-mocks --import tsx --test scripts/test-teacher-revenue-access.ts",
     "test:dashboard-lms-card": "node --experimental-test-module-mocks --import tsx --test scripts/test-dashboard-lms-card.ts",
     "test:admin-receipt-upload": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-admin-receipt-upload.ts scripts/test-admin-receipt-upload-api.ts",

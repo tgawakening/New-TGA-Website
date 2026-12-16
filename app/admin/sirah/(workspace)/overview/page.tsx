@@ -45,7 +45,7 @@ export default async function SirahOverviewPage() {
             <p>
               Live counts of TGA&apos;s own students from the enrolment
               records. Students referred by a partner are not included here
-              {access.role === "SUPER_ADMIN" || access.role === "MANAGER" ? (
+              {access.fullStudentAccess ? (
                 <>
                   ; they are on <a href="/admin/sirah/partners">Partners</a>
                 </>

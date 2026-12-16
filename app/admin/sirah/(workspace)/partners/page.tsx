@@ -15,8 +15,9 @@ const count = (value: number) => value.toLocaleString("en-GB");
 
 /** Referral partners: one report per partner, laid out so it can be shown to
  * the partner's owner: header and CSV, student counts, the revenue split, and
- * the student roster. Super Admin and Managers; the revenue split (money
- * totals) is for the Super Admin only. Read-only. */
+ * the student roster. Super Admin and Admin; the revenue split (money
+ * totals) is for the Super Admin only. Managers and Community Leads are sent
+ * to the Overview. Read-only. */
 export default async function SirahPartnersPage({
   searchParams,
 }: {
@@ -24,7 +25,7 @@ export default async function SirahPartnersPage({
 }) {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
-  if (access.role !== "SUPER_ADMIN" && access.role !== "MANAGER") redirect("/admin/sirah/overview");
+  if (!access.fullStudentAccess) redirect("/admin/sirah/overview");
   const canViewTotals = access.role === "SUPER_ADMIN";
   const codes = await sirahPartnerCodes();
   const requested = (await searchParams).partner;

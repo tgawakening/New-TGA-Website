@@ -16,9 +16,9 @@ import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { recordAdminAction } from "@/lib/audit/admin-log";
 import { SirahError } from "@/services/sirah-registration.service";
 
-// Refunds (and the annual-refund quote that precedes them) stay env
-// super-admin only; every other enrolment action is open to full admins
-// (Super Admin or Admin) and reviewers.
+// Enrolment actions (View Details) are for full admins (Super Admin or Admin);
+// Managers and Community Leads are refused. Refunds (and the annual-refund
+// quote that precedes them) stay env super-admin only.
 const REFUND_ACTIONS = new Set(["REFUND", "QUOTE_ANNUAL_REFUND"]);
 export async function GET(request: Request) {
   try {
@@ -48,11 +48,13 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
-    // A full admin or a DB SIRAH_REVIEWER may run enrolment actions; viewers
-    // and everyone else may not.
+    // Full admins only: Managers and Community Leads see just the grace
+    // access section of View Details and may not run enrolment actions.
     const access = await getSirahWorkspaceAccess(request);
     if (!access?.canManageEnrolments)
       throw new SirahError("You are not authorised to manage enrolments.", 401);
+    if (!access.fullStudentAccess)
+      throw new SirahError("Only the Super Admin or an Admin can change enrolments.", 403);
     const parsed = sirahAdminActionSchema.safeParse(await request.json());
     if (!parsed.success)
       return NextResponse.json(

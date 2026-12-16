@@ -1849,3 +1849,19 @@ model MushirUsage {
   @@unique([principalKey, day])
   @@index([day])
 }
+
+/// Staff "Reviewed" marks on a student's task submission (Student progress).
+/// Append-only, one row per mark, so several reviewers form a running list.
+/// No foreign keys: submissionId and reviewerId are plain columns.
+/// reviewerRole: SUPER_ADMIN | ADMIN | MANAGER | COMMUNITY_LEAD.
+model LmsSubmissionStaffReview {
+  id           String   @id @default(cuid())
+  submissionId String   @db.VarChar(191)
+  reviewerId   String   @db.VarChar(191)
+  reviewerName String   @db.VarChar(190)
+  reviewerRole String   @db.VarChar(32)
+  comment      String?  @db.VarChar(1000)
+  reviewedAt   DateTime @default(now()) @db.DateTime(3)
+
+  @@index([submissionId, reviewedAt])
+}

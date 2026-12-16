@@ -271,6 +271,7 @@ export function SirahAdminStudents({
   canMarkGroupAdded = false,
   canManageRecords = false,
   canExcludeRecords = false,
+  fullDetail = false,
   initialExcluded = false,
   initialArchived = false,
   initialPartner,
@@ -290,6 +291,10 @@ export function SirahAdminStudents({
   /** Super admin or manager: exclude / un-exclude (mark as test), per row or
    * via the checkbox selection, and the Excluded view. */
   canExcludeRecords?: boolean;
+  /** Super Admin or Admin: the bulk selection and the whole View Details
+   * panel. Without it (Managers, Community Leads) View Details shows only
+   * "Allow LMS access without payment"; the endpoints refuse the rest. */
+  fullDetail?: boolean;
   initialExcluded?: boolean;
   initialArchived?: boolean;
   /** Referral partner filter (lib/sirah/partners.ts). The Students view
@@ -323,10 +328,11 @@ export function SirahAdminStudents({
   const [addRegistrationOpen, setAddRegistrationOpen] = useState(false);
   const [detailStale, setDetailStale] = useState(false);
   const selectedId = selected?.id;
-  // Reviewers get the full enrolment action set except refunds, which stay
+  // Full admins (fullDetail) get the enrolment actions; refunds stay env
   // super-admin only (readOnly === false only for the env super-admin).
+  // Managers and Community Leads get none (the endpoint refuses them too).
   const actions =
-    selected && canManageEnrolments
+    selected && canManageEnrolments && fullDetail
       ? availableActions(selected).filter((entry) => (entry !== "REFUND" || !readOnly) && (entry !== "REDUCE_FEE" || canExcludeRecords) && (entry !== "CLEAR_REDUCED_FEE" || canManageRecords))
       : [];
   const [action, setAction] = useState<Action | "">("");
@@ -684,9 +690,9 @@ export function SirahAdminStudents({
    * with the same conditions and handlers, in the same order. */
   function rowMenuItems(student: Student): RowMenuItem[] {
     const items: RowMenuItem[] = [];
-    // Managers and the super admin may approve / complete; refunds are not
-    // in this row list and stay super-admin only at the endpoint.
-    (!canManageEnrolments || student.archivedAt ? [] : availableActions(student))
+    // Super Admin and Admin may approve / complete; Managers and Community
+    // Leads get no enrolment actions. Refunds are not in this row list.
+    (!canManageEnrolments || !fullDetail || student.archivedAt ? [] : availableActions(student))
       // "Complete course" and "Complete payment manually" are not offered on
       // the row (too easy to hit by mistake, and the latter needs its form);
       // they stay in View Details, which lists every action.
@@ -1183,7 +1189,7 @@ export function SirahAdminStudents({
                 {recordMessage}
               </p>
             )}
-            {canExcludeRecords && !archivedView && (() => {
+            {canExcludeRecords && fullDetail && !archivedView && (() => {
               // Select-all and the bulk bar drive exclude / un-exclude and, for
               // the super admin, archive (kept). Delete is never reachable here.
               const selectable = data.rows.filter((row) => !row.archivedAt);
@@ -1286,7 +1292,7 @@ export function SirahAdminStudents({
                     className={`${styles.tableGrid} ${styles.row}${checked ? ` ${styles.rowChecked}` : ""}`}
                   >
                     <div className={styles.cSelect}>
-                      {canExcludeRecords && !student.archivedAt && (
+                      {canExcludeRecords && fullDetail && !student.archivedAt && (
                         <label className={styles.rowSelect}>
                           <input
                             type="checkbox"
@@ -1622,7 +1628,7 @@ export function SirahAdminStudents({
               <div>
                 <p className="ga-admin-kicker">Registration details</p>
                 <h3 id="sirah-student-title">{selected.user.fullName}</h3>
-                <p className={styles.agreedFee}>Current agreed fee: <strong>{displayAgreedFee(selected)}</strong></p>
+                {fullDetail && <p className={styles.agreedFee}>Current agreed fee: <strong>{displayAgreedFee(selected)}</strong></p>}
               </div>
               <button
                 type="button"
@@ -1633,6 +1639,7 @@ export function SirahAdminStudents({
                 Close
               </button>
             </div>
+            {fullDetail && (<>
             <section className="ga-admin-modal-section">
               <h4>Student information</h4>
               <div className="ga-admin-modal-grid">
@@ -1742,6 +1749,7 @@ export function SirahAdminStudents({
                 )}
               </div>
             </section>
+            </>)}
 
             {(canManageEnrolments || sirahGraceAccessActive(selected, data?.now ?? new Date())) && (
               <section className="ga-admin-modal-section">
@@ -1824,6 +1832,7 @@ export function SirahAdminStudents({
               </section>
             )}
 
+            {fullDetail && (<>
             <section className="ga-admin-modal-section">
               <h4>Admin actions</h4>
               <div className="ga-admin-actions ga-admin-actions-inline">
@@ -2215,6 +2224,7 @@ export function SirahAdminStudents({
                 ))}
               </details>
             </div>
+            </>)}
           </section>
         </dialog>
       )}

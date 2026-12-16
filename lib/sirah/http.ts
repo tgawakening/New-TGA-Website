@@ -55,6 +55,17 @@ export async function sirahExclusionStaff(request: Request): Promise<StaffActor>
     403,
   );
 }
+/**
+ * Gate for the student-record actions kept from Managers and Community Leads:
+ * enrolment actions, the ledger (fee, plan, payments), balance links, receipt
+ * and agreement uploads, bulk selection, archive and group status. Full admins
+ * (env Super Admin or delegated Admin) only.
+ */
+export async function sirahFullStudentStaff(request: Request): Promise<StaffActor> {
+  const access = await getSirahWorkspaceAccess(request);
+  if (access?.fullStudentAccess) return access.actor;
+  throw new SirahError("Only the Super Admin or an Admin can do this.", 403);
+}
 /** As sirahExclusionStaff, returning only the per-order audit label. */
 export async function sirahExclusionActor(request: Request) {
   return (await sirahExclusionStaff(request)).label;
