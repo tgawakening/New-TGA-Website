@@ -57,10 +57,9 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     assert.match(html, /December pending/);
     assert.match(html, /Scholarships/);
     assert.match(html, /On full scholarship/);
-    // The funnel: Active students = December paid + December pending + scholarships.
     assert.match(html, /Active students/);
     assert.match(html, /December paid/);
-    assert.match(html, /Active students = December paid \+ December pending \+ scholarships\./);
+    assert.match(html, /Active students are those with course access\. December pending counts every paying student who still owes December, including those whose access has lapsed\./);
     // TGA only: no referral-partner rows, no partner filter, no partner split.
     assert.ok(!html.includes('id="sirah-partners-title"'));
     assert.doesNotMatch(html, /Muslim Identity/);

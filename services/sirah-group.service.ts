@@ -65,21 +65,49 @@ export const sirahActiveStudents = {
 };
 
 /**
- * The two sets behind the Overview revenue card. `pending` is exactly
- * "<month> pending": active paying students (full scholarships excluded)
+ * The two sets behind the Overview revenue card. `pending` is the active
+ * paying students (full scholarships excluded)
  * whose next billing date is on or before the month's billing day, so they
  * still owe this month. paymentState is not required, as some paying students
  * carry a stale UNPAID flag. `paid` is the monthly payers whose next billing
  * date is past `monthStart` (this billing month's billing day, 00:00 Pakistan
  * time); it needs a payment on record, since its fee is booked as this month's
  * revenue. The "<month> paid" card is wider (every active payer who does not
- * owe, annual payers included): see sirahOverviewCounts.
+ * owe, annual payers included), and so is the "<month> pending" card (lapsed
+ * access included, sirahMonthOwingWhere): see sirahOverviewCounts.
  */
 export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
   const activePaying = { ...sirahActiveStudents, ...partnerOrderWhere(partner), NOT: FULL_SCHOLARSHIP_ORDERS };
   return {
     paid: { ...activePaying, paidCount: { gt: 0 }, nextBillingAt: { not: null, gt: monthStart } },
     pending: { ...activePaying, nextBillingAt: { not: null, lte: monthStart } },
+  };
+}
+
+/**
+ * Every paying student who owes the billing month, whether or not their
+ * course access has lapsed: the Overview "<month> pending" card. The same
+ * month-aware rule as the "<Month> pending" pill in the Students list
+ * (lib/sirah/fee-status.ts): a next billing date on or before the month's
+ * billing day. Full scholarships, cancelled, excluded and archived orders
+ * are left out. Enrolment is ACTIVE or COMPLETED, or PENDING with a payment
+ * on record: the renewal sweep moves an unpaid student's enrolment back to
+ * PENDING once the grace day passes (access paused), and they still owe.
+ * A registration that never paid and never had access is not a student.
+ * Display only: billing, revenue and access never read this.
+ */
+export function sirahMonthOwingWhere(monthStart: Date, partner = "all") {
+  return {
+    course: { slug: SIRAH_SLUG },
+    ...INCLUDED_ORDERS,
+    ...partnerOrderWhere(partner),
+    cancelledAt: null,
+    NOT: FULL_SCHOLARSHIP_ORDERS,
+    nextBillingAt: { not: null, lte: monthStart },
+    OR: [
+      { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } },
+      { enrolmentState: "PENDING", paidCount: { gt: 0 } },
+    ],
   };
 }
 
@@ -92,11 +120,13 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
  * never in the main Overview cards. `excluded` and `archived` are housekeeping
  * totals and cover every record.
  *
- * The funnel reconciles by construction:
+ * `active` = students with course access (enrolment ACTIVE or COMPLETED):
  *   active = activePaying + scholarships
- *   activePaying = paidThisMonth + pendingThisMonth
- * Every active student is either a full scholarship or paying; every active
- * payer either still owes this month (pending) or does not (paid).
+ *   activePaying = paidThisMonth + (active payers who still owe this month)
+ * `pendingThisMonth` is wider than that last term: every paying student who
+ * owes the month, including those whose access has lapsed for non-payment
+ * (sirahMonthOwingWhere), so it matches the "<Month> pending" pills in the
+ * Students list. `paidThisMonth` is unchanged: active payers who do not owe.
  */
 export async function sirahOverviewCounts(monthStart?: Date, partner = "direct") {
   monthStart ??= (await currentSirahBillingMonth()).start;
@@ -112,7 +142,7 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct")
   const month = sirahBillingMonthSets(monthStart, partner);
   const [
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
-    activeCount, scholarships, pendingThisMonth,
+    activeCount, scholarships, activeOwing, pendingThisMonth,
   ] =
     await Promise.all([
       prisma.sirahOrder.count({ where: scope }),
@@ -142,9 +172,10 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct")
       // Active full-scholarship students: never part of paid or pending.
       prisma.sirahOrder.count({ where: { ...active, ...FULL_SCHOLARSHIP_ORDERS } }),
       prisma.sirahOrder.count({ where: month.pending }),
+      prisma.sirahOrder.count({ where: sirahMonthOwingWhere(monthStart, partner) }),
     ]);
   const activePaying = activeCount - scholarships;
-  const paidThisMonth = activePaying - pendingThisMonth;
+  const paidThisMonth = activePaying - activeOwing;
   return {
     total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
     active: activeCount, activePaying, paidThisMonth, pendingThisMonth, scholarships,
