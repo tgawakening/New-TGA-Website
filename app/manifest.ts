@@ -45,8 +45,8 @@ export default function manifest(): MetadataRoute.Manifest {
       {
         name: "Schedule",
         short_name: "Schedule",
-        description: "Upcoming live classes",
-        url: "/seerah/classroom/schedule",
+        description: "Your next live class and the schedule",
+        url: "/classes",
         icons: [{ src: "/brand/icon-192.png", sizes: "192x192", type: "image/png" }],
       },
     ],
