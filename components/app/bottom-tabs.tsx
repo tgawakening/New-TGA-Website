@@ -1,15 +1,34 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
-import { EllipsisIcon } from "lucide-react";
+import Link, { useLinkStatus } from "next/link";
+import { EllipsisIcon, SmartphoneIcon } from "lucide-react";
 import type { NavItem } from "@/lib/app/nav";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogDescription, DialogTitle, DialogTrigger, SheetContent } from "@/components/ui/dialog";
 import { NavIcon } from "./nav-icon";
+import { useAppInstall } from "./app-pwa";
 
 const tab =
-  "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-sm font-semibold transition-colors duration-150 ease-out";
+  "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-sm font-semibold transition-[color,transform] duration-150 ease-out [-webkit-tap-highlight-color:transparent] active:scale-95 motion-reduce:active:scale-100";
+
+/** The tab's icon pill. A tapped tab lights up at once and pulses while its
+ * page loads (like the sidebar's pending dot), so a slow page never feels
+ * like a missed tap. Must render inside the tab's Link. */
+function TabPill({ active, children }: { active: boolean; children: React.ReactNode }) {
+  const { pending } = useLinkStatus();
+  return (
+    <span
+      className={cn(
+        "flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150",
+        (active || pending) && "bg-accent",
+        pending && "animate-[app-live-pulse_1s_ease-in-out_infinite]",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
 
 /** Phones and tablets: up to four primary destinations plus More. Reads the
  * same nav model as the sidebar. */
@@ -18,11 +37,12 @@ export function BottomTabs({ items, activeId }: { items: NavItem[]; activeId: st
   const rest = items.filter((item) => !primary.includes(item));
   const [open, setOpen] = React.useState(false);
   const moreActive = rest.some((item) => item.id === activeId);
+  const app = useAppInstall();
 
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur lg:hidden"
     >
       <ul className="mx-auto flex max-w-xl items-stretch gap-1 px-2 py-1.5">
         {primary.map((item) => {
@@ -34,9 +54,9 @@ export function BottomTabs({ items, activeId }: { items: NavItem[]; activeId: st
                 aria-current={active ? "page" : undefined}
                 className={cn(tab, active ? "text-primary" : "text-muted-foreground hover:text-foreground")}
               >
-                <span className={cn("flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150", active && "bg-accent")}>
+                <TabPill active={active}>
                   <NavIcon name={item.icon} className="size-5" />
-                </span>
+                </TabPill>
                 <span className="max-w-full truncate">{item.short ?? item.label}</span>
                 {item.badge ? (
                   <>
@@ -80,6 +100,27 @@ export function BottomTabs({ items, activeId }: { items: NavItem[]; activeId: st
                       </Link>
                     </li>
                   ))}
+                  {app && (
+                    <li className="mt-1 border-t border-border pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          app.install();
+                        }}
+                        disabled={app.installing}
+                        className="flex min-h-14 w-full items-center gap-4 rounded-md px-3 py-2 text-left transition-colors duration-150 hover:bg-muted disabled:opacity-60"
+                      >
+                        <span className="flex size-10 items-center justify-center rounded-full bg-accent">
+                          <SmartphoneIcon className="size-5 text-accent-foreground" aria-hidden="true" />
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="text-base font-semibold">Install the app</span>
+                          <span className="text-sm text-muted-foreground">Open TGA from your home screen</span>
+                        </span>
+                      </button>
+                    </li>
+                  )}
                 </ul>
               </SheetContent>
             </Dialog>

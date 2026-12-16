@@ -4,7 +4,7 @@ import * as React from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { CommandIcon } from "lucide-react";
+import { CommandIcon, MonitorDownIcon } from "lucide-react";
 import { MushirLanternIcon } from "@/components/mushir/lantern-icon";
 import { navFor, TEACHER_ACCOUNT_HREF, todayHref, viewLabel, type AppView, type NavItem, type ViewLabels } from "@/lib/app/nav";
 import { applyLaunchGates, featureOpen, isStaffViewer } from "@/lib/app/launch-flags";
@@ -15,6 +15,7 @@ import { AppLogo, BrandLockup } from "./brand-mark";
 import { AccountMenu } from "./account-menu";
 import { RoleSwitcher } from "./role-switcher";
 import { BottomTabs } from "./bottom-tabs";
+import { AppOfflineBanner, AppPwaProvider, useAppInstall } from "./app-pwa";
 import { CommandMenu, openCommandMenu } from "./command-menu";
 import { ActiveView } from "./view-context";
 import { useMajlisUnread } from "@/components/majlis/use-unread";
@@ -112,107 +113,128 @@ export function AppShell({
   return (
     <ActiveView.Provider value={context}>
       <div data-ui="app" className="min-h-dvh bg-background font-ui text-foreground antialiased">
-        <a
-          href="#main"
-          className="sr-only z-50 rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-        >
-          Skip to main content
-        </a>
-
-        {/* Desktop sidebar */}
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-68 flex-col border-r border-border bg-sidebar lg:flex">
-          <div className="px-6 pt-7 pb-6">
-            <Link href={todayHref(view, viewer.defaultView, base)} className="inline-flex rounded-md">
-              <BrandLockup />
-            </Link>
-          </div>
-          {canSwitch && (
-            <div className="px-4 pb-4">
-              <RoleSwitcher views={viewer.views} labels={viewer.viewLabels} />
-            </div>
-          )}
-          <nav aria-label="Main" className="flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
-            <SidebarList items={nav} activeId={activeId} />
-          </nav>
-          <div className="flex flex-col gap-2 border-t border-border p-3">
-            {staff && (
-              <button
-                type="button"
-                onClick={openCommandMenu}
-                className="flex min-h-10 items-center justify-between rounded-lg px-3 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
-              >
-                <span className="flex items-center gap-2">
-                  <CommandIcon className="size-4" aria-hidden="true" /> Jump to…
-                </span>
-                <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-ui text-xs">Ctrl K</kbd>
-              </button>
-            )}
-            {showMushir && !mushirFloating && (
-              <button
-                type="button"
-                onClick={openMushir}
-                className="flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
-              >
-                <MushirLanternIcon className="size-4" /> Ask Mushir
-              </button>
-            )}
-            <AccountMenu name={viewer.name} email={viewer.email} partner={viewer.partner} profile={majlisOpen} accountHref={accountHref} />
-          </div>
-        </aside>
-
-        {/* Mobile top bar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-border bg-background/85 px-3 backdrop-blur-xl backdrop-saturate-150 lg:hidden">
-          <Link href={todayHref(view, viewer.defaultView, base)} className="inline-flex min-h-11 items-center gap-2.5 rounded-md px-1">
-            <AppLogo className={cn("w-28", (canSwitch || staff) && "max-sm:w-24")} sizes="112px" />
-          </Link>
-          <div className="flex items-center gap-1">
-            {canSwitch && <RoleSwitcher views={viewer.views} labels={viewer.viewLabels} compact />}
-            {staff && (
-              <button
-                type="button"
-                onClick={openCommandMenu}
-                className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
-              >
-                <CommandIcon className="size-5" aria-hidden="true" />
-                <span className="sr-only">Jump to a page</span>
-              </button>
-            )}
-            {showMushir && !mushirFloating && (
-              <button
-                type="button"
-                onClick={openMushir}
-                className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
-              >
-                <MushirLanternIcon className="size-5" />
-                <span className="sr-only">Ask Mushir, the help guide</span>
-              </button>
-            )}
-            <AccountMenu name={viewer.name} email={viewer.email} partner={viewer.partner} profile={majlisOpen} accountHref={accountHref} compact />
-          </div>
-        </header>
-
-        <div className="lg:pl-68">
-          <main
-            id="main"
-            tabIndex={-1}
-            aria-busy={switching}
-            className={cn(
-              "app-enter outline-none",
-              layout === "chat"
-                ? "w-full pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0"
-                : "mx-auto w-full max-w-[72rem] px-5 pt-8 pb-32 sm:px-8 lg:px-14 lg:pt-14 lg:pb-24",
-            )}
+        <AppPwaProvider>
+          <a
+            href="#main"
+            className="sr-only z-50 rounded-full bg-primary px-5 py-3 font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
           >
-            {children}
-          </main>
-        </div>
+            Skip to main content
+          </a>
 
-        <BottomTabs items={nav} activeId={activeId} />
-        <Toaster />
-        {staff && <CommandMenu nav={nav} views={canSwitch ? viewer.views : []} labels={viewer.viewLabels} />}
-        {showMushir && <Mushir floating={mushirFloating} {...(mushir || {})} />}
+          {/* Desktop sidebar */}
+          <aside className="fixed inset-y-0 left-0 z-30 hidden w-68 flex-col border-r border-border bg-sidebar lg:flex">
+            <div className="px-6 pt-7 pb-6">
+              <Link href={todayHref(view, viewer.defaultView, base)} className="inline-flex rounded-md">
+                <BrandLockup />
+              </Link>
+            </div>
+            {canSwitch && (
+              <div className="px-4 pb-4">
+                <RoleSwitcher views={viewer.views} labels={viewer.viewLabels} />
+              </div>
+            )}
+            <nav aria-label="Main" className="flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
+              <SidebarList items={nav} activeId={activeId} />
+            </nav>
+            <div className="flex flex-col gap-2 border-t border-border p-3">
+              <SidebarInstall />
+              {staff && (
+                <button
+                  type="button"
+                  onClick={openCommandMenu}
+                  className="flex min-h-10 items-center justify-between rounded-lg px-3 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
+                >
+                  <span className="flex items-center gap-2">
+                    <CommandIcon className="size-4" aria-hidden="true" /> Jump to…
+                  </span>
+                  <kbd className="rounded border border-border bg-card px-1.5 py-0.5 font-ui text-xs">Ctrl K</kbd>
+                </button>
+              )}
+              {showMushir && !mushirFloating && (
+                <button
+                  type="button"
+                  onClick={openMushir}
+                  className="flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
+                >
+                  <MushirLanternIcon className="size-4" /> Ask Mushir
+                </button>
+              )}
+              <AccountMenu name={viewer.name} email={viewer.email} partner={viewer.partner} profile={majlisOpen} accountHref={accountHref} />
+            </div>
+          </aside>
+
+          {/* Mobile top bar */}
+          {/* Safe areas: below a notch or status bar, clear of rounded corners in landscape. */}
+          <header className="sticky top-0 z-30 flex h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b border-border bg-background/85 pt-[env(safe-area-inset-top)] pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] backdrop-blur-xl backdrop-saturate-150 lg:hidden">
+            <Link href={todayHref(view, viewer.defaultView, base)} className="inline-flex min-h-11 items-center gap-2.5 rounded-md px-1">
+              <AppLogo className={cn("w-28", (canSwitch || staff) && "max-sm:w-24")} sizes="112px" />
+            </Link>
+            <div className="flex items-center gap-1">
+              {canSwitch && <RoleSwitcher views={viewer.views} labels={viewer.viewLabels} compact />}
+              {staff && (
+                <button
+                  type="button"
+                  onClick={openCommandMenu}
+                  className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
+                >
+                  <CommandIcon className="size-5" aria-hidden="true" />
+                  <span className="sr-only">Jump to a page</span>
+                </button>
+              )}
+              {showMushir && !mushirFloating && (
+                <button
+                  type="button"
+                  onClick={openMushir}
+                  className="inline-flex size-11 items-center justify-center rounded-full text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
+                >
+                  <MushirLanternIcon className="size-5" />
+                  <span className="sr-only">Ask Mushir, the help guide</span>
+                </button>
+              )}
+              <AccountMenu name={viewer.name} email={viewer.email} partner={viewer.partner} profile={majlisOpen} accountHref={accountHref} compact />
+            </div>
+          </header>
+
+          <div className="lg:pl-68">
+            <AppOfflineBanner />
+            <main
+              id="main"
+              tabIndex={-1}
+              aria-busy={switching}
+              className={cn(
+                "app-enter outline-none",
+                layout === "chat"
+                  ? "w-full pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0"
+                  : "mx-auto w-full max-w-[72rem] pt-8 pr-[max(1.25rem,env(safe-area-inset-right))] pb-32 pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(2rem,env(safe-area-inset-right))] sm:pl-[max(2rem,env(safe-area-inset-left))] lg:px-14 lg:pt-14 lg:pb-24",
+              )}
+            >
+              {children}
+            </main>
+          </div>
+
+          <BottomTabs items={nav} activeId={activeId} />
+          <Toaster />
+          {staff && <CommandMenu nav={nav} views={canSwitch ? viewer.views : []} labels={viewer.viewLabels} />}
+          {showMushir && <Mushir floating={mushirFloating} {...(mushir || {})} />}
+        </AppPwaProvider>
       </div>
     </ActiveView.Provider>
+  );
+}
+
+/** Desktop: install the app, while it is not installed or running as the app. */
+function SidebarInstall() {
+  const app = useAppInstall();
+  if (!app) return null;
+  return (
+    <button
+      type="button"
+      onClick={app.install}
+      disabled={app.installing}
+      className="flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground disabled:opacity-60"
+    >
+      <MonitorDownIcon className="size-4" aria-hidden="true" /> {app.installing ? "Opening install…" : "Install the app"}
+    </button>
   );
 }
 
