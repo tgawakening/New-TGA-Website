@@ -29,3 +29,40 @@ export function sirahDueMonthStatus(
     return { paid: false, label: `${dueMonth.format(due)} pending` };
   return { paid: true };
 }
+
+/* ---------- Grace access ("pay later") ---------- */
+
+const graceDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Karachi" });
+
+/** The Pakistan calendar day staff chose, e.g. "31 Dec 2026" (graceAccessUntil
+ * is the last instant of that day, so it reads back as the chosen date). */
+export function sirahGraceAccessDate(until: Date | string) {
+  return graceDay.format(new Date(until));
+}
+
+/**
+ * Whether a staff grace grant is open now: graceAccessUntil is in the future
+ * and the enrolment is ACTIVE or COMPLETED. canAccessSirah adds the
+ * programme-end check before it grants access. Access only: grace never
+ * changes payment, billing or revenue.
+ */
+export function sirahGraceAccessActive(
+  order: { graceAccessUntil?: Date | string | null; enrolmentState: string },
+  now: Date | string,
+) {
+  return Boolean(
+    order.graceAccessUntil &&
+      new Date(order.graceAccessUntil).getTime() > new Date(now).getTime() &&
+      ["ACTIVE", "COMPLETED"].includes(order.enrolmentState),
+  );
+}
+
+/** Appended to a fee status while grace is open: " - access granted to 31 Dec 2026"; "" otherwise. */
+export function sirahGraceAccessNote(
+  order: { graceAccessUntil?: Date | string | null; enrolmentState: string },
+  now: Date | string,
+) {
+  return sirahGraceAccessActive(order, now) && order.graceAccessUntil
+    ? ` - access granted to ${sirahGraceAccessDate(order.graceAccessUntil)}`
+    : "";
+}

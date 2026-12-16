@@ -41,6 +41,7 @@ async function loadRegisterOrders(): Promise<RegisterOrder[]> {
       paymentState: true,
       enrolmentState: true,
       nextBillingAt: true,
+      graceAccessUntil: true,
       user: { select: { fullName: true, email: true } },
       events: { where: { kind: "REFUND_PENDING" }, select: { kind: true, amountMinor: true } },
     },
