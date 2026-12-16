@@ -1,5 +1,5 @@
 import { getSessionIdentity } from "@/lib/auth/session";
-import { taskAdminRole } from "@/lib/lms/task-admin-access";
+import { progressStaffAllowed } from "@/lib/lms/submission-reviews";
 import { teacherMayReadSubmission } from "@/lib/lms/student-progress";
 import { studentTaskDetail } from "@/lib/lms/tasks";
 import { prisma } from "@/lib/prisma";
@@ -12,7 +12,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   try {
     const file = await prisma.lmsTaskAttachment.findUnique({ where: { id: (await params).id }, include: { submission: { select: { taskId: true, studentId: true } } } });
     if (!file) throw new SirahError("File not found.", 404);
-    const admin = await taskAdminRole();
+    // Sīrah staff, Community Leads included (they review on Student progress).
+    const admin = await progressStaffAllowed();
     if (!admin) {
       const user = await getSessionIdentity(request);
       const owner = user?.id === file.submission.studentId && await studentTaskDetail(user.id, file.submission.taskId);

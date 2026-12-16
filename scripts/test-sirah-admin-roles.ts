@@ -144,42 +144,42 @@ test("workspace roles map onto the existing access flags (no new auth)", async (
     return rest;
   };
   const sup = await getSirahWorkspaceAccess(req("/", { superAdmin: true }));
-  assert.deepEqual(flags(sup), { role: "SUPER_ADMIN", readOnly: false, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: true, canMarkGroupAdded: true });
+  assert.deepEqual(flags(sup), { role: "SUPER_ADMIN", readOnly: false, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: true, canMarkGroupAdded: true, fullStudentAccess: true });
   assert.equal(sup?.actor.role, "SUPER_ADMIN");
   assert.equal(sup?.superAdmin, true);
   assert.equal(sup?.canManageAdmins, true);
   const manager = await sessionFor("SIRAH_REVIEWER");
   const managerAccess = await getSirahWorkspaceAccess(req("/", manager));
-  assert.deepEqual(flags(managerAccess), { role: "MANAGER", readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: true });
+  assert.deepEqual(flags(managerAccess), { role: "MANAGER", readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false });
   assert.deepEqual([managerAccess?.actor.role, managerAccess?.actor.label, managerAccess?.superAdmin], ["MANAGER", `reviewer:${manager.user.email}`, false]);
   const lead = await sessionFor("SIRAH_VIEWER");
   const leadAccess = await getSirahWorkspaceAccess(req("/", lead));
-  assert.deepEqual(flags(leadAccess), { role: "COMMUNITY_LEAD", readOnly: true, canApproveScholarships: false, canCreateDiscountCodes: false, canManageEnrolments: false, canManageAccess: false, canMarkGroupAdded: true });
+  assert.deepEqual(flags(leadAccess), { role: "COMMUNITY_LEAD", readOnly: true, canApproveScholarships: false, canCreateDiscountCodes: false, canManageEnrolments: false, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false });
   assert.equal(leadAccess?.actor.role, "COMMUNITY_LEAD");
   const student = await sessionFor("STUDENT");
   assert.equal(await getSirahWorkspaceAccess(req("/", student)), null);
   assert.equal(await getSirahWorkspaceAccess(req("/", {})), null);
 });
 
-test("a Community Lead can mark added-to-group, and that write touches nothing else", async () => {
-  const lead = await sessionFor("SIRAH_VIEWER");
+test("the Super Admin can mark added-to-group, and that write touches nothing else", async () => {
+  const admin = { superAdmin: true };
   const o = order();
   const before = { ...o };
-  const added = await groupStatus(req("/api/admin/sirah/group-status", lead, { orderId: o.id, added: true }));
+  const added = await groupStatus(req("/api/admin/sirah/group-status", admin, { orderId: o.id, added: true }));
   assert.equal(added.status, 200);
   assert.equal((await added.json()).changed, true);
   const row = sirahOrderRow(o.id);
   assert.ok(row.groupAddedAt instanceof Date);
-  assert.equal(row.groupAddedBy, `lead:${lead.user.email}`);
+  assert.ok(row.groupAddedBy);
   for (const key of ["revision", "paymentState", "enrolmentState", "paidMinor", "paidCount", "amountMinor", "invitationState", "method"])
     assert.equal(row[key], before[key], `${key} unchanged`);
   // Idempotent: a second "added" is a no-op with no second audit.
-  const again = await groupStatus(req("/api/admin/sirah/group-status", lead, { orderId: o.id, added: true }));
+  const again = await groupStatus(req("/api/admin/sirah/group-status", admin, { orderId: o.id, added: true }));
   assert.equal((await again.json()).changed, false);
   assert.equal(table("sirahAudit").filter((a) => a.action === "GROUP_ADDED").length, 1);
-  assert.equal(table("sirahAudit")[0].actor, `lead:${lead.user.email}`);
+  assert.equal(table("sirahAudit")[0].actor, row.groupAddedBy);
   // Undo clears both fields and is audited.
-  const removed = await groupStatus(req("/api/admin/sirah/group-status", lead, { orderId: o.id, added: false }));
+  const removed = await groupStatus(req("/api/admin/sirah/group-status", admin, { orderId: o.id, added: false }));
   assert.equal(removed.status, 200);
   assert.equal(sirahOrderRow(o.id).groupAddedAt, null);
   assert.equal(sirahOrderRow(o.id).groupAddedBy, null);
@@ -187,22 +187,19 @@ test("a Community Lead can mark added-to-group, and that write touches nothing e
   assert.equal(sirahOrderRow(o.id).revision, before.revision);
 });
 
-test("the group toggle is strict and refuses students, anonymous callers and other origins", async () => {
-  const lead = await sessionFor("SIRAH_VIEWER");
+test("the group toggle is strict and refuses Managers, Community Leads, students, anonymous callers and other origins", async () => {
   const o = order();
-  const smuggled = await groupStatus(req("/api/admin/sirah/group-status", lead, { orderId: o.id, added: true, paymentState: "REFUNDED" }));
+  const smuggled = await groupStatus(req("/api/admin/sirah/group-status", { superAdmin: true }, { orderId: o.id, added: true, paymentState: "REFUNDED" }));
   assert.equal(smuggled.status, 400);
+  const lead = await sessionFor("SIRAH_VIEWER");
+  const manager = await sessionFor("SIRAH_REVIEWER");
   const student = await sessionFor("STUDENT");
-  assert.equal((await groupStatus(req("/api/admin/sirah/group-status", student, { orderId: o.id, added: true }))).status, 401);
-  assert.equal((await groupStatus(req("/api/admin/sirah/group-status", {}, { orderId: o.id, added: true }))).status, 401);
-  assert.equal((await groupStatus(req("/api/admin/sirah/group-status", { ...lead, origin: "https://evil.example" }, { orderId: o.id, added: true }))).status, 403);
+  for (const actor of [lead, manager, student, {}])
+    for (const added of [true, false])
+      assert.equal((await groupStatus(req("/api/admin/sirah/group-status", actor, { orderId: o.id, added }))).status, 401);
+  assert.equal((await groupStatus(req("/api/admin/sirah/group-status", { superAdmin: true, origin: "https://evil.example" }, { orderId: o.id, added: true }))).status, 403);
   assert.equal(sirahOrderRow(o.id).groupAddedAt, null);
   assert.equal(sirahOrderRow(o.id).paymentState, "PAID");
-  // Managers and the Super Admin may toggle too.
-  const manager = await sessionFor("SIRAH_REVIEWER");
-  assert.equal((await groupStatus(req("/api/admin/sirah/group-status", manager, { orderId: o.id, added: true }))).status, 200);
-  assert.equal(sirahOrderRow(o.id).groupAddedBy, `reviewer:${manager.user.email}`);
-  assert.equal((await groupStatus(req("/api/admin/sirah/group-status", { superAdmin: true }, { orderId: o.id, added: false }))).status, 200);
 });
 
 test("a Community Lead cannot read or export student records", async () => {
@@ -238,16 +235,24 @@ test("only the Super Admin can retrieve totals, including the CSV", async () => 
   assert.equal((await enrolmentsGet(req("/api/admin/sirah?format=csv", manager))).status, 200);
 });
 
-test("a Manager can approve / complete a payment; refunds stay Super Admin only", async () => {
+test("a Manager cannot run enrolment actions or read the ledger; the Super Admin can approve", async () => {
   const manager = await sessionFor("SIRAH_REVIEWER");
   const o = order({ paymentState: "AWAITING_REVIEW", enrolmentState: "PENDING", method: "BANK_TRANSFER", paidCount: 0, paidMinor: 0 });
-  const approved = await enrolmentsPost(req("/api/admin/sirah", manager, { orderId: o.id, revision: 4, action: "APPROVE", verifiedTransfer: true }));
+  const snapshot = JSON.stringify(sirahOrderRow(o.id));
+  for (const body of [
+    { orderId: o.id, revision: 4, action: "APPROVE", verifiedTransfer: true },
+    { orderId: o.id, revision: 4, action: "CANCEL", note: "manager attempt" },
+    { orderId: o.id, revision: 4, action: "REFUND", note: "manager attempt" },
+  ]) {
+    const refused = await enrolmentsPost(req("/api/admin/sirah", manager, body));
+    assert.equal(refused.status, 403, body.action);
+  }
+  assert.equal(JSON.stringify(sirahOrderRow(o.id)), snapshot, "no order field changed");
+  assert.equal((await ledgerGet(req(`/api/admin/sirah/ledger?id=${o.id}`, manager))).status, 403);
+  const approved = await enrolmentsPost(req("/api/admin/sirah", { superAdmin: true }, { orderId: o.id, revision: 4, action: "APPROVE", verifiedTransfer: true }));
   assert.equal(approved.status, 200, await approved.clone().text());
   assert.equal(sirahOrderRow(o.id).paymentState, "PAID");
   assert.equal(sirahOrderRow(o.id).enrolmentState, "ACTIVE");
-  const refund = await enrolmentsPost(req("/api/admin/sirah", manager, { orderId: o.id, revision: sirahOrderRow(o.id).revision, action: "REFUND", note: "manager attempt" }));
-  assert.equal(refund.status, 403);
-  assert.equal(sirahOrderRow(o.id).paymentState, "PAID");
 });
 
 test("Managers cannot reach Access and roles", async () => {

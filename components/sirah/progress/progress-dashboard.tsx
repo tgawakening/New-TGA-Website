@@ -1,16 +1,17 @@
 ﻿"use client";
 
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { cohortProgress } from "@/lib/lms/student-progress";
 import s from "./progress.module.css";
+import { TaskCard } from "./task-card";
 
 type Data = NonNullable<Awaited<ReturnType<typeof cohortProgress>>>;
 type Segment = "all" | "risk" | "progress" | "complete";
 const segments: [Segment, string][] = [["all", "All students"], ["risk", "At-risk"], ["progress", "In progress"], ["complete", "Fully submitted"]];
 const href = (base: string, cohort: string, key: string, id: string) => `${base}?${new URLSearchParams({ cohort, [key]: id })}`;
 
-export function ProgressDashboard({ data, cohorts, base, initialCohort }: { data: Data[]; cohorts: string[]; base: string; initialCohort: string }) {
+export function ProgressDashboard({ data, cohorts, base, initialCohort, zone, canReview }: { data: Data[]; cohorts: string[]; base: string; initialCohort: string; zone: string; canReview: boolean }) {
   const [cohort, setCohort] = useState(initialCohort);
   const [task, setTask] = useState("");
   const [status, setStatus] = useState("all");
@@ -32,10 +33,13 @@ export function ProgressDashboard({ data, cohorts, base, initialCohort }: { data
   const rows = useMemo(() => scoped.flatMap(d => {
     const available = d.tasks.filter(t => t.available);
     const submitted = new Set(d.submissions.map(e => `${e.studentId}:${e.taskId}`));
+    const byKey = new Map(d.submissions.map(e => [`${e.studentId}:${e.taskId}`, e]));
     return d.students.map(student => {
       const done = available.filter(t => submitted.has(`${student.id}:${t.id}`)).length;
       const percent = available.length ? Math.round(done * 100 / available.length) : null;
-      return { student, cohort: d.cohort, tasks: available, submitted, done, percent };
+      // The expanded view also keeps work submitted to a task later withdrawn.
+      const shown = d.tasks.filter(t => t.available || submitted.has(`${student.id}:${t.id}`));
+      return { student, cohort: d.cohort, tasks: available, shown, byKey, submitted, done, percent };
     });
   }), [scoped]);
   const filtered = useMemo(() => rows.filter(r => {
@@ -104,11 +108,19 @@ export function ProgressDashboard({ data, cohorts, base, initialCohort }: { data
       </div>}
       {messageStatus && <p className={s.messageStatus} role="status">{messageStatus}</p>}
       <div className={s.tableWrap}><table className={s.dashboardTable}><thead><tr><th><input type="checkbox" aria-label="Select all shown students" checked={ids.length > 0 && activeSelected.length === ids.length} onChange={e => setSelected(e.target.checked ? [...new Set([...selected, ...ids])] : selected.filter(id => !ids.includes(id)))} /></th><th>Student</th><th>Cohort</th><th>Progress</th><th>Submitted</th><th>Status</th><th>Access</th><th><span className={s.srOnly}>Details</span></th></tr></thead><tbody>
-        {filtered.map(r => { const id = `${r.cohort}:${r.student.id}`; const open = expanded.includes(id); const label = r.percent === null ? "No tasks" : r.done === 0 ? "At-risk" : r.done === r.tasks.length ? "Fully submitted" : "In progress"; return <tr key={id} className={s.studentRow}>
+        {filtered.map(r => { const id = `${r.cohort}:${r.student.id}`; const open = expanded.includes(id); const label = r.percent === null ? "No tasks" : r.done === 0 ? "At-risk" : r.done === r.tasks.length ? "Fully submitted" : "In progress"; const panelId = `tasks-${id.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+          const mine = r.shown.map(t => r.byKey.get(`${r.student.id}:${t.id}`)).filter(Boolean);
+          const reviewed = mine.filter(entry => entry && entry.reviews.length > 0).length;
+          return <Fragment key={id}><tr className={`${s.studentRow}${open ? ` ${s.studentRowOpen}` : ""}`}>
           <td className={s.checkCell}><input type="checkbox" aria-label={`Select ${r.student.fullName}`} checked={selected.includes(id)} onChange={() => toggle(id)} /></td>
           <td className={s.studentCell}><div className={s.avatar}>{r.student.fullName.trim().charAt(0).toUpperCase()}</div><div><Link href={href(base, r.cohort, "student", r.student.id)}>{r.student.fullName}</Link><small>{r.student.email}</small></div></td>
-          <td data-label="Cohort">{r.cohort}</td><td data-label="Progress"><div className={s.progressValue}><strong>{r.percent === null ? "—" : `${r.percent}%`}</strong><div className={s.track}><i style={{ width: `${r.percent ?? 0}%` }} /></div></div></td><td data-label="Submitted">{r.done} / {r.tasks.length}</td><td data-label="Status"><span className={`${s.pill} ${r.tasks.length > 0 && r.done === r.tasks.length ? s.submitted : r.tasks.length > 0 && r.done === 0 ? s.pending : s.neutral}`}>{label}</span></td><td data-label="Access"><span className={s.accessPill}>● Active</span></td><td className={s.expandCell}><button aria-expanded={open} onClick={() => setExpanded(current => open ? current.filter(x => x !== id) : [...current, id])}>{open ? "Close" : "View tasks"} {open ? "−" : "+"}</button>{open && <div className={s.inlineDetails}>{r.tasks.length ? r.tasks.map(t => <div key={t.id}><Link href={href(base, r.cohort, "task", t.id)}>{t.title}</Link><span>{r.submitted.has(`${r.student.id}:${t.id}`) ? "Submitted" : "Not submitted"}</span></div>) : <p>No available tasks.</p>}<Link href={href(base, r.cohort, "student", r.student.id)}>Open full submission review →</Link></div>}</td>
-        </tr>; })}</tbody></table>{!filtered.length && <div className={s.noResults}><strong>No students found</strong><p>Try adjusting your filters or search.</p><button onClick={clear}>Clear filters</button></div>}</div>
+          <td data-label="Cohort">{r.cohort}</td><td data-label="Progress"><div className={s.progressValue}><strong>{r.percent === null ? "—" : `${r.percent}%`}</strong><div className={s.track}><i style={{ width: `${r.percent ?? 0}%` }} /></div></div></td><td data-label="Submitted">{r.done} / {r.tasks.length}</td><td data-label="Status"><span className={`${s.pill} ${r.tasks.length > 0 && r.done === r.tasks.length ? s.submitted : r.tasks.length > 0 && r.done === 0 ? s.pending : s.neutral}`}>{label}</span></td><td data-label="Access"><span className={s.accessPill}>● Active</span></td><td className={s.expandCell}><button type="button" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setExpanded(current => open ? current.filter(x => x !== id) : [...current, id])}>{open ? "Hide tasks" : "View tasks"} <span aria-hidden="true">{open ? "−" : "+"}</span></button></td>
+        </tr>
+        {open && <tr className={s.expandRow}><td colSpan={8}><div id={panelId} className={s.expandPanel} role="region" aria-label={`Tasks for ${r.student.fullName}`}>
+          <div className={s.expandHead}><p><strong>{r.student.fullName}</strong> · {r.done} of {r.tasks.length} submitted · {reviewed} of {mine.length} reviewed</p><Link href={href(base, r.cohort, "student", r.student.id)}>Open full review page →</Link></div>
+          {r.shown.length ? <div className={s.taskStack}>{r.shown.map(t => <TaskCard key={t.id} title={t.title} href={href(base, r.cohort, "task", t.id)} subtitle={`${t.classTitle}${t.available ? "" : " · No longer available to students"}`} submission={r.byKey.get(`${r.student.id}:${t.id}`)} zone={zone} canReview={canReview} />)}</div> : <p className={s.reviewNone}>No available tasks.</p>}
+        </div></td></tr>}
+        </Fragment>; })}</tbody></table>{!filtered.length && <div className={s.noResults}><strong>No students found</strong><p>Try adjusting your filters or search.</p><button onClick={clear}>Clear filters</button></div>}</div>
     </section>
   </div>;
 }

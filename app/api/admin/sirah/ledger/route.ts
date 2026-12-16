@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { PERIOD_CORRECTED_ACTION } from "@/lib/sirah/plan-activation";
 import { paysMonthlyInApp } from "@/lib/sirah/standard-monthly";
 import { decimalToMinor } from "@/lib/sirah/catalog";
-import { checkSirahOrigin, privateJson, sirahExclusionStaff, sirahFullAdmin, sirahReadAccess, sirahResponseError, sirahSuperAdmin } from "@/lib/sirah/http";
+import { checkSirahOrigin, privateJson, sirahFullStudentStaff, sirahFullAdmin, sirahReadAccess, sirahResponseError, sirahSuperAdmin } from "@/lib/sirah/http";
 import { recordAdminAction } from "@/lib/audit/admin-log";
 import type { StaffActor } from "@/lib/auth/admin-actor";
 import { serializable } from "@/services/sirah-confirmation.service";
@@ -16,7 +16,7 @@ import { creditMonthlyPayment, isInAppMonthlyOrder, previewMonthlyCredit } from 
 export async function GET(request: Request) {
   try {
     const access = await sirahReadAccess(request);
-    if (access.role === "COMMUNITY_LEAD") throw new SirahError("Student records are not available for this role.", 403);
+    if (!access.fullStudentAccess) throw new SirahError("The payment ledger is for the Super Admin and Admins only.", 403);
     const id = new URL(request.url).searchParams.get("id") || "";
     const order = await prisma.sirahOrder.findUnique({ where: { id }, select: { currency: true, ledgerFeeMinor: true, ledgerFeeCurrency: true, settlements: { where: { status: "PENDING" }, select: { id: true, currency: true, amountMinor: true }, take: 1 }, ledgerPayments: { orderBy: { receivedAt: "desc" } }, agreement: { select: { filename: true } } } });
     if (!order) throw new SirahError("Registration not found.", 404);
@@ -35,11 +35,11 @@ export async function POST(request: Request) {
     const body = await request.json();
     // Removing a payment hard-deletes the ledger row: env Super Admin only.
     // Correcting a payment's period: any full admin (Super Admin or Admin).
-    // Everything else: full admins and Managers.
+    // Everything else (fee, plan, payment): full admins (Super Admin or Admin).
     const staff: StaffActor =
       body.action === "removePayment" ? await sirahSuperAdmin(request, "Only the Super Admin can remove a recorded payment.")
       : body.action === "correctPeriod" ? await sirahFullAdmin(request)
-      : await sirahExclusionStaff(request);
+      : await sirahFullStudentStaff(request);
     const actor = staff.label;
     if (typeof body.id !== "string") throw new SirahError("Invalid registration.");
     const order = await prisma.sirahOrder.findUnique({ where: { id: body.id }, select: { id: true, currency: true } });

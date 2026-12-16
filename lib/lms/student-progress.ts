@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getSessionIdentity } from "@/lib/auth/session";
-import { taskAdminRole } from "@/lib/lms/task-admin-access";
+import { progressStaffAllowed, reviewsForSubmissions } from "@/lib/lms/submission-reviews";
 import { hostsForIdentity } from "@/lib/lms/schedule";
 import { sirahStudentCohortAccess } from "@/lib/lms/access";
 import { cohortStudents } from "@/lib/lms/cohort-students";
@@ -32,7 +32,7 @@ export async function teacherProgressCohorts(identity: { email: string } | null)
 
 export async function progressScope(kind: "admin" | "teacher"): Promise<ProgressScope | null> {
   if (kind === "admin") {
-    if (!await taskAdminRole()) return null;
+    if (!await progressStaffAllowed()) return null;
     const [cohorts, orders] = await Promise.all([
       prisma.sirahCohort.findMany({ select: { batchCode: true } }),
       prisma.sirahOrder.findMany({ where: { course: { slug: SIRAH_SLUG }, archivedAt: null }, select: { batchCode: true }, distinct: ["batchCode"] }),
@@ -75,7 +75,8 @@ export async function cohortProgress(cohort: string, now = new Date()) {
     where: { studentId: { in: students.map((student) => student.id) }, taskId: { in: tasks.map((task) => task.id) } },
     select: { id: true, studentId: true, taskId: true, answer: true, link: true, submittedAt: true, attachments: { select: { id: true, filename: true } } },
   }) : [];
+  const reviews = await reviewsForSubmissions(submissions.map((entry) => entry.id));
   const available = new Set(visible.map((task) => task.id));
   const submitted = new Set(submissions.map((entry) => entry.taskId));
-  return { cohort, students, tasks: tasks.filter((task) => available.has(task.id) || submitted.has(task.id)).map((task) => ({ id: task.id, title: task.title, available: available.has(task.id), classTitle: task.session?.title ?? task.recording?.session.title ?? task.externalRecording?.session?.title ?? task.externalRecording?.title ?? "Class" })), submissions };
+  return { cohort, students, tasks: tasks.filter((task) => available.has(task.id) || submitted.has(task.id)).map((task) => ({ id: task.id, title: task.title, available: available.has(task.id), classTitle: task.session?.title ?? task.recording?.session.title ?? task.externalRecording?.session?.title ?? task.externalRecording?.title ?? "Class" })), submissions: submissions.map((entry) => ({ ...entry, reviews: reviews.get(entry.id) ?? [] })) };
 }

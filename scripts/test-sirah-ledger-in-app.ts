@@ -25,10 +25,10 @@ const db = {
 };
 mock.module("server-only", { namedExports: {} });
 mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: db } });
-const staff = async () => ({ label: "manager:test", role: "MANAGER" });
+const staff = async () => ({ label: "admin:test", role: "SUPER_ADMIN" });
 mock.module(file("../lib/sirah/http.ts"), { namedExports: {
   checkSirahOrigin: () => {}, privateJson: (body: unknown) => Response.json(body), sirahReadAccess: staff,
-  sirahExclusionStaff: staff, sirahFullAdmin: staff, sirahSuperAdmin: staff,
+  sirahFullStudentStaff: staff, sirahFullAdmin: staff, sirahSuperAdmin: staff,
   sirahResponseError: (error: unknown) => Response.json({ error: (error as Error).message }, { status: error instanceof TestError ? error.status : 500 }),
 } });
 mock.module(file("../lib/audit/admin-log.ts"), { namedExports: { recordAdminAction: async () => {} } });

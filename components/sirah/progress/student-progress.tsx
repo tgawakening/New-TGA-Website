@@ -3,6 +3,8 @@ import type { ProgressScope } from "@/lib/lms/student-progress";
 import { cohortProgress } from "@/lib/lms/student-progress";
 import s from "./progress.module.css";
 import { ProgressDashboard } from "./progress-dashboard";
+import { TaskCard } from "./task-card";
+import { viewerTimeZone } from "@/lib/time/viewer-zone.server";
 
 type Params = { cohort?: string; sort?: string; student?: string; task?: string };
 type CohortData = NonNullable<Awaited<ReturnType<typeof cohortProgress>>>;
@@ -12,36 +14,28 @@ function url(base: string, options: Record<string, string | undefined>) {
   for (const [key, value] of Object.entries(options)) if (value) query.set(key, value);
   return `${base}${query.size ? `?${query}` : ""}`;
 }
-function pill(submitted: boolean) { return <span className={`${s.pill} ${submitted ? s.submitted : s.pending}`}>{submitted ? "Submitted" : "Not submitted"}</span>; }
-function Submission({ submission }: { submission: CohortData["submissions"][number] }) {
-  return <div className={s.submission}>
-    <p className={s.submittedAt}>Submitted <time dateTime={submission.submittedAt.toISOString()}>{submission.submittedAt.toUTCString()}</time></p>
-    {submission.answer && <p className={s.answer}>{submission.answer}</p>}
-    {submission.link && <p><a href={submission.link} target="_blank" rel="noopener noreferrer">Open the Google Docs link</a></p>}
-    {submission.attachments.length > 0 && <ul className={s.files}>{submission.attachments.map((file) => <li key={file.id}><a href={`/api/sirah/tasks/attachments/${encodeURIComponent(file.id)}`}>{file.filename}</a></li>)}</ul>}
-  </div>;
-}
-function StudentDetail({ data, studentId, base }: { data: CohortData; studentId: string; base: string }) {
+function StudentDetail({ data, studentId, base, zone, canReview }: { data: CohortData; studentId: string; base: string; zone: string; canReview: boolean }) {
   const student = data.students.find((row) => row.id === studentId);
   if (!student) return <p className={s.empty}>Student not found in this cohort.</p>;
+  const tasks = data.tasks.filter((task) => task.available || data.submissions.some((entry) => entry.studentId === student.id && entry.taskId === task.id));
   return <section className={s.card}><div className={s.cardHead}><div><h2>{student.fullName}</h2><p>{student.email} · {data.cohort}</p></div></div>
-    {!data.tasks.length && <p className={s.empty}>No published tasks available.</p>}
-    <ul className={s.details}>{data.tasks.filter((task) => task.available || data.submissions.some((entry) => entry.studentId === student.id && entry.taskId === task.id)).map((task) => {
+    {!tasks.length && <p className={s.empty}>No published tasks available.</p>}
+    <div className={s.taskStack}>{tasks.map((task) => {
       const submission = data.submissions.find((entry) => entry.studentId === student.id && entry.taskId === task.id);
-      return <li key={task.id}><div className={s.detailHead}><div><h3><Link href={url(base, { cohort: data.cohort, task: task.id })}>{task.title}</Link></h3><p>{task.classTitle}{task.available ? "" : " ? No longer available to students"}</p></div>{pill(Boolean(submission))}</div>{submission && <Submission submission={submission} />}</li>;
-    })}</ul>
+      return <TaskCard key={task.id} title={task.title} href={url(base, { cohort: data.cohort, task: task.id })} subtitle={`${task.classTitle}${task.available ? "" : " · No longer available to students"}`} submission={submission} zone={zone} canReview={canReview} />;
+    })}</div>
   </section>;
 }
-function TaskDetail({ data, taskId, base }: { data: CohortData; taskId: string; base: string }) {
+function TaskDetail({ data, taskId, base, zone, canReview }: { data: CohortData; taskId: string; base: string; zone: string; canReview: boolean }) {
   const task = data.tasks.find((row) => row.id === taskId);
   if (!task) return <p className={s.empty}>Task not found in this cohort.</p>;
   const students = [...data.students].sort((a, b) => a.fullName.localeCompare(b.fullName));
   return <section className={s.card}><div className={s.cardHead}><div><h2>{task.title}</h2><p>{task.classTitle} · {data.cohort}</p></div></div>
     {!students.length && <p className={s.empty}>No currently enrolled students in this cohort.</p>}
-    <ul className={s.details}>{students.map((student) => {
+    <div className={s.taskStack}>{students.map((student) => {
       const submission = data.submissions.find((entry) => entry.studentId === student.id && entry.taskId === task.id);
-      return <li key={student.id}><div className={s.detailHead}><div><h3><Link href={url(base, { cohort: data.cohort, student: student.id })}>{student.fullName}</Link></h3><p>{student.email}</p></div>{pill(Boolean(submission))}</div>{submission && <Submission submission={submission} />}</li>;
-    })}</ul>
+      return <TaskCard key={student.id} title={student.fullName} href={url(base, { cohort: data.cohort, student: student.id })} subtitle={student.email} submission={submission} zone={zone} canReview={canReview} />;
+    })}</div>
   </section>;
 }
 export async function StudentProgress({ scope, base, params }: { scope: ProgressScope; base: string; params: Params }) {
@@ -52,10 +46,13 @@ export async function StudentProgress({ scope, base, params }: { scope: Progress
   const cohorts = (params.student || params.task) && selected ? [selected] : scope.cohorts;
   const data = await Promise.all(cohorts.map((cohort) => cohortProgress(cohort)));
   const detail = Boolean(params.student || params.task);
+  const zone = (await viewerTimeZone()) ?? "Asia/Karachi";
+  // Staff (admin scope) may mark submissions reviewed; teachers see the marks.
+  const canReview = scope.kind === "admin";
   return <div className={s.page}>
-    <header className={s.header}><div><p className={s.eyebrow}>Sīrah classroom</p><h1>Student progress</h1><p>Review submitted work across published tasks. Progress is the share of available tasks submitted by each student.</p></div>{detail && <Link className={s.back} href={url(base, { cohort: selected })}>Back to progress</Link>}</header>
-    {!detail && <ProgressDashboard data={data.filter((entry): entry is CohortData => entry !== null)} cohorts={scope.cohorts} base={base} initialCohort={selected} />}
+    <header className={s.header}><div><p className={s.eyebrow}>Sīrah classroom</p><h1>Student progress</h1><p>Review submitted work across published tasks and mark it reviewed. Progress is the share of available tasks submitted by each student.</p></div>{detail && <Link className={s.back} href={url(base, { cohort: selected })}>Back to progress</Link>}</header>
+    {!detail && <ProgressDashboard data={data.filter((entry): entry is CohortData => entry !== null)} cohorts={scope.cohorts} base={base} initialCohort={selected} zone={zone} canReview={canReview} />}
     {!scope.cohorts.length && <p className={s.empty}>No cohorts are assigned to you yet.</p>}
-    {data.map((entry, index) => !entry ? <p className={s.empty} key={cohorts[index]}>Tasks are not available yet.</p> : params.student ? <StudentDetail key={entry.cohort} data={entry} studentId={params.student} base={base} /> : params.task ? <TaskDetail key={entry.cohort} data={entry} taskId={params.task} base={base} /> : null)}
+    {data.map((entry, index) => !entry ? <p className={s.empty} key={cohorts[index]}>Tasks are not available yet.</p> : params.student ? <StudentDetail key={entry.cohort} data={entry} studentId={params.student} base={base} zone={zone} canReview={canReview} /> : params.task ? <TaskDetail key={entry.cohort} data={entry} taskId={params.task} base={base} zone={zone} canReview={canReview} /> : null)}
   </div>;
 }

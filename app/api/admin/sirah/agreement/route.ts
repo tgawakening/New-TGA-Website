@@ -1,6 +1,6 @@
 import { taskAdminRole } from "@/lib/lms/task-admin-access";
 import { prisma } from "@/lib/prisma";
-import { checkSirahOrigin, privateJson, sirahExclusionStaff, sirahReadAccess, sirahResponseError } from "@/lib/sirah/http";
+import { checkSirahOrigin, privateJson, sirahFullStudentStaff, sirahReadAccess, sirahResponseError } from "@/lib/sirah/http";
 import { recordAdminAction } from "@/lib/audit/admin-log";
 import { verifyDirectUpload, readDirectUpload, presignPrivateAttachment } from "@/lib/sirah/direct-upload";
 import { DOCUMENT_URL_SECONDS } from "@/lib/sirah/spaces";
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   try {
     if (!await taskAdminRole()) throw new SirahError("Admin access is required.", 403);
     const access = await sirahReadAccess(request);
-    if (access.role === "COMMUNITY_LEAD") throw new SirahError("Student records are not available for this role.", 403);
+    if (!access.fullStudentAccess) throw new SirahError("Agreements are for the Super Admin and Admins only.", 403);
     const orderId = new URL(request.url).searchParams.get("id") || "";
     const file = await prisma.sirahAgreement.findUnique({ where: { orderId } });
     if (!file) throw new SirahError("Agreement not found.", 404);
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
     if (!await taskAdminRole()) throw new SirahError("Admin access is required.", 403);
-    const staff = await sirahExclusionStaff(request);
+    const staff = await sirahFullStudentStaff(request);
     const actor = staff.label;
     const form = await request.formData();
     const id = form.get("id"), token = form.get("uploadToken");

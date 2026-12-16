@@ -206,13 +206,16 @@ test("a manager can exclude and un-exclude one record, and sees the excluded vie
   assert.ok(table("sirahAudit").some((a) => a.orderId === junk.id && a.action === "INCLUDED_IN_ANALYTICS"));
 });
 
-test("checkbox selection: bulk exclude / un-exclude for super admin and manager", async () => {
+test("checkbox selection: bulk exclude / un-exclude for the super admin only, never a manager", async () => {
   const a = order();
   const b = paidOrder();
   const c = order();
   const manager = user("SIRAH_REVIEWER");
   const session = await createSession(manager.id, 12);
-  for (const as of [{ superAdmin: true }, { session }] as As[]) {
+  for (const action of ["EXCLUDE", "INCLUDE"])
+    assert.equal((await bulk({ session }, { action, orderIds: [a.id, b.id] })).status, 403, action);
+  assert.equal(row(a.id)!.excludedAt, null);
+  for (const as of [{ superAdmin: true }] as As[]) {
     const excluded = await bulk(as, { action: "EXCLUDE", orderIds: [a.id, b.id] });
     assert.equal(excluded.status, 200, JSON.stringify(as));
     assert.deepEqual((await excluded.json()).results.map((r: Row) => r.ok), [true, true]);

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import {
   checkSirahOrigin,
-  sirahExclusionStaff,
+  sirahFullStudentStaff,
   sirahResponseError,
   privateJson,
 } from "@/lib/sirah/http";
@@ -10,13 +10,14 @@ import { sirahBulkExclusionSchema } from "@/lib/sirah/admin-records";
 import { applySirahBulkExclusion } from "@/services/sirah-records.service";
 
 // Checkbox selection: exclude / un-exclude many records from analytics.
-// Super admin or manager. The schema only knows EXCLUDE and INCLUDE, and the
+// Super Admin or Admin (the selection is hidden from Managers and Community
+// Leads). The schema only knows EXCLUDE and INCLUDE, and the
 // service only toggles the analytics flag, so this endpoint can never archive,
 // restore or delete anything. Delete stays one record at a time on /records.
 export async function POST(request: Request) {
   try {
     checkSirahOrigin(request);
-    const staff = await sirahExclusionStaff(request);
+    const staff = await sirahFullStudentStaff(request);
     const parsed = sirahBulkExclusionSchema.safeParse(await request.json());
     if (!parsed.success)
       return NextResponse.json(

@@ -35,6 +35,10 @@ const FULL_ADMIN = {
   // Super Admin grants or removes the Admin role (canManageAdmins).
   canManageAccess: true,
   canMarkGroupAdded: true,
+  // The whole student record (bulk selection, every View Details action,
+  // ledger, receipts, agreement, archive, group status) and the Partners
+  // reports. Managers and Community Leads get the grace-access section only.
+  fullStudentAccess: true,
 };
 
 export async function getSirahWorkspaceAccess(request?: Request) {
@@ -65,8 +69,10 @@ export async function getSirahWorkspaceAccess(request?: Request) {
     // refunds remain env super-admin only, gated separately at the endpoint.
     canManageEnrolments: manager,
     canManageAccess: false,
-    // The single write a Community Lead (SIRAH_VIEWER) may make: the
-    // "added to course group" toggle, via its own dedicated endpoint.
-    canMarkGroupAdded: true,
+    // The "added to course group" toggle is for Super Admin and Admin only.
+    canMarkGroupAdded: false,
+    // View Details shows only "Allow LMS access without payment" for these
+    // roles; every other student-record action is refused server-side.
+    fullStudentAccess: false,
   };
 }
