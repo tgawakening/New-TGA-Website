@@ -65,6 +65,16 @@ test("the register sheet status gains a suffix only while grace is open", () => 
   assert.equal(registerFeeStatus(order, now), "December pending");
   assert.equal(registerFeeStatus({ ...order, graceAccessUntil: until }, now), "December pending - access granted to 31 Dec 2026");
   assert.equal(registerFeeStatus({ ...order, graceAccessUntil: until }, pk("2027-01-01")), "December pending");
+  // The staff reason rides along on the same line while the grant is open.
+  const graced = { ...order, graceAccessUntil: until, graceAccessReason: "Salary on the 25th" };
+  assert.equal(registerFeeStatus(graced, now), "December pending - access granted to 31 Dec 2026 (reason: Salary on the 25th)");
+  assert.equal(
+    registerFeeStatus({ ...graced, graceAccessReason: "  Salary\r\non the   25th\n" }, now),
+    "December pending - access granted to 31 Dec 2026 (reason: Salary on the 25th)",
+    "a multi-line reason stays on one line",
+  );
+  assert.equal(registerFeeStatus({ ...graced, graceAccessReason: "   " }, now), "December pending - access granted to 31 Dec 2026");
+  assert.equal(registerFeeStatus(graced, pk("2027-01-01")), "December pending", "no reason once the grant has passed");
   assert.equal(sirahGraceAccessNote({ graceAccessUntil: until, enrolmentState: "CANCELLED" }, now), "");
   assert.equal(sirahGraceAccessActive({ graceAccessUntil: null, enrolmentState: "ACTIVE" }, now), false);
 });

@@ -41,6 +41,7 @@ export type RegisterOrder = {
   nextBillingAt: Date | null;
   /** Staff "pay later" grace; shown as a suffix on column M while open. */
   graceAccessUntil?: Date | null;
+  graceAccessReason?: string | null;
   hasMonthlyPlan: boolean;
   user: { fullName: string; email: string };
   events: { kind: string; amountMinor: number }[];
