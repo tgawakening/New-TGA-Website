@@ -82,7 +82,7 @@ test("Scholarships counts only active, in-scope full scholarships", async () => 
   assert.equal(counts.pending, 0, "a full scholarship is never 'payment pending'");
 });
 
-/** The funnel identities the Overview caption states. */
+/** The funnel identities, which hold while no owing student has lapsed access. */
 function assertReconciles(counts: Awaited<ReturnType<typeof sirahOverviewCounts>>) {
   assert.equal(counts.paidThisMonth + counts.pendingThisMonth, counts.activePaying);
   assert.equal(counts.paidThisMonth + counts.pendingThisMonth + counts.scholarships, counts.active);
@@ -123,6 +123,29 @@ test("active students = month paid + month pending + scholarships, exactly", asy
   assertReconciles(counts);
 });
 
+test("a student whose access lapsed for non-payment still counts as month-pending", async () => {
+  student(); // active, owes December
+  student({ nextBillingAt: JAN_7 }); // paid December
+  const before = await sirahOverviewCounts(dec.start);
+  // Past the grace day the renewal sweep pauses access: enrolment PENDING,
+  // payment UNPAID, next billing date still the December billing day.
+  student({ enrolmentState: "PENDING", paymentState: "UNPAID", paidCount: 1 });
+  student({ enrolmentState: "PENDING", paymentState: "FAILED", paidCount: 2, nextBillingAt: pk("2026-11-07T00:00:00") });
+  // Not owing students: a never-paid registration, a lapsed full scholarship,
+  // a cancelled, an excluded and an archived student.
+  student({ enrolmentState: "PENDING", paymentState: "UNPAID", paidCount: 0 });
+  fullScholarship({ enrolmentState: "PENDING", paymentState: "UNPAID", paidCount: 1 });
+  student({ enrolmentState: "PENDING", paymentState: "UNPAID", cancelledAt: new Date() });
+  student({ enrolmentState: "PENDING", paymentState: "UNPAID", excludedAt: new Date(), excludedBy: "admin:test" });
+  student({ enrolmentState: "PENDING", paymentState: "UNPAID", archivedAt: new Date() });
+  const after = await sirahOverviewCounts(dec.start);
+  assert.equal(before.pendingThisMonth, 1);
+  assert.equal(after.pendingThisMonth, 3, "both lapsed paying students owe December");
+  assert.equal(after.paidThisMonth, before.paidThisMonth, "December paid is unchanged");
+  assert.equal(after.active, before.active, "lapsed students are not Active students");
+  assert.equal(after.scholarships, before.scholarships);
+});
+
 test("a zero-fee scholarship moves only Scholarships and Active students", async () => {
   student();
   student({ nextBillingAt: JAN_7 });
@@ -148,13 +171,13 @@ test("the funnel cards are in order and the month labels follow the billing mont
   assert.deepEqual(decTiles.map((t) => t.value), [12, 10, 4, 3, 3, 1]);
   assert.equal(decTiles[0].hint, "All direct registrations");
   assert.equal(decTiles[1].hint, "Enrolled with course access");
-  assert.equal(decTiles[3].hint, "Active paying students who still owe December");
+  assert.equal(decTiles[3].hint, "Paying students who still owe December, access lapsed included");
   assert.deepEqual(decTiles[4], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
-  assert.equal(sirahOverviewReconcileCaption(before.monthName), "TGA's own students (referral-partner students are under Partners): Active students = December paid + December pending + scholarships.");
+  assert.equal(sirahOverviewReconcileCaption(before.monthName), "TGA's own students (referral-partner students are under Partners). Active students are those with course access. December pending counts every paying student who still owes December, including those whose access has lapsed.");
   const janTiles = sirahOverviewTiles(counts, after.monthName, true);
   assert.equal(janTiles[2].label, "January paid");
   assert.equal(janTiles[3].label, "January pending");
-  assert.equal(janTiles[3].hint, "Active paying students who still owe January");
+  assert.equal(janTiles[3].hint, "Paying students who still owe January, access lapsed included");
   // Community leads get no student links.
   assert.ok(sirahOverviewTiles(counts, "December", false).every((t) => t.href === null));
 });

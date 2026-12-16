@@ -1062,6 +1062,7 @@ export function SirahAdminStudents({
                     {label(value)}
                   </option>
                 ))}
+                <option value="FULL_SCHOLARSHIP">Full scholarship</option>
               </select>
             </label>
             <label>

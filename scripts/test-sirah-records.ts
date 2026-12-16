@@ -517,3 +517,15 @@ test("the purge never deletes a kept archive, including a deleted record later a
   assert.ok(row(kept.id));
   assert.ok(row(converted.id));
 });
+
+test("payment filter: full scholarships have their own option and are not 'Pending payment'", async () => {
+  const owes = order();
+  const partial = order({ pricingVersion: "scholarship-application-v1", amountMinor: 1000 });
+  const full = order({ pricingVersion: "scholarship-application-v1", amountMinor: 0, totalMinor: 0 });
+  const activeFull = order({ pricingVersion: "scholarship-application-v1", amountMinor: 0, totalMinor: 0, enrolmentState: "ACTIVE" });
+  const paid = paidOrder();
+  assert.deepEqual(new Set(await listIds("payment=UNPAID")), new Set([owes.id, partial.id]));
+  assert.deepEqual(new Set(await listIds("payment=FULL_SCHOLARSHIP")), new Set([full.id, activeFull.id]));
+  assert.deepEqual(await listIds("payment=PAID"), [paid.id]);
+  assert.equal((await listIds()).length, 5);
+});
