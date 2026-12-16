@@ -28,6 +28,7 @@ import {
   dispatchSirahNotifications,
 } from "./sirah-notifications.service";
 import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
+import { sirahGraceAccessActive } from "@/lib/sirah/fee-status";
 export async function serializable<T>(
   work: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T> {
@@ -371,9 +372,18 @@ export function canAccessSirah(
     plan?: SirahOrder["plan"];
     method?: SirahOrder["method"];
     programmeStart?: Date | null;
+    graceAccessUntil?: Date | null;
   },
   now = new Date(),
 ) {
+  // Staff "pay later" grace (lib/sirah/fee-status.ts): an active or completed
+  // enrolment inside the programme gets in until graceAccessUntil, whatever it
+  // has paid. It deliberately skips the paid-through limits below (accessEndsAt
+  // and, for bank / JazzCash monthly payers, the paid-count ceiling), since
+  // those are exactly what lapse for an unpaid month. Otherwise the rule below
+  // is unchanged.
+  if (sirahGraceAccessActive(order, now) && (!order.programmeEnd || order.programmeEnd > now))
+    return true;
   // Also protect pre-fix rows with a null/overlong accessEndsAt. A receipt
   // buys a month of the programme schedule, never the whole year. On the
   // cohort cycle that month runs to a billing day, plus its grace period.

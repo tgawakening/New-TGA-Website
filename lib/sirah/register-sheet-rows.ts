@@ -11,7 +11,7 @@
  */
 
 import { currencyScale } from "./catalog";
-import { sirahDueMonthStatus, sirahIsFullScholarship } from "./fee-status";
+import { sirahDueMonthStatus, sirahGraceAccessNote, sirahIsFullScholarship } from "./fee-status";
 import {
   sirahDisplayPaymentState,
   sirahNetReceivedMinor,
@@ -39,6 +39,8 @@ export type RegisterOrder = {
   paymentState: string;
   enrolmentState: string;
   nextBillingAt: Date | null;
+  /** Staff "pay later" grace; shown as a suffix on column M while open. */
+  graceAccessUntil?: Date | null;
   hasMonthlyPlan: boolean;
   user: { fullName: string; email: string };
   events: { kind: string; amountMinor: number }[];
@@ -80,6 +82,11 @@ function paymentStateText(state: string) {
  * on differently. Orders no rule covers read like the pill's fallback.
  */
 export function registerFeeStatus(order: RegisterOrder, now: Date) {
+  // While staff grace is open: "<status> - access granted to 31 Dec 2026".
+  return feeStatusText(order, now) + sirahGraceAccessNote(order, now);
+}
+
+function feeStatusText(order: RegisterOrder, now: Date) {
   if (sirahIsFullScholarship(order)) return "Scholarship (free)";
   if (order.enrolmentState === "CANCELLED") return "Cancelled / refunded";
   if (order.method === null && order.plan === "ANNUAL") return "Annual (no monthly fee)";

@@ -21,7 +21,7 @@ import { AdminReceiptUpload } from "./admin-receipt-upload";
 import { AdminAddRegistration } from "./admin-add-registration";
 import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
-import { sirahDueMonthStatus, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
+import { sirahDueMonthStatus, sirahGraceAccessActive, sirahGraceAccessDate, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
@@ -78,6 +78,13 @@ const recordActionDone: Record<RecordAction, string> = {
   RESTORE: "restored from the archive",
 };
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The Pakistan calendar day (YYYY-MM-DD) `days` after `now`, for the grace date picker. */
+function pakistanDay(now: string | undefined, days = 0) {
+  const base = now ? new Date(now).getTime() : Date.now();
+  return new Date(base + 5 * 60 * 60 * 1000 + days * DAY_MS).toISOString().slice(0, 10);
+}
+/** Matches MAX_GRACE_DAYS in services/sirah-grace-access.service.ts. */
+const MAX_GRACE_DAYS = 120;
 /** Archive view: days left before the maintenance job deletes it for good. */
 function purgeLabel(purgeAt: Date | string) {
   const days = Math.ceil((new Date(purgeAt).getTime() - Date.now()) / DAY_MS);
@@ -294,6 +301,8 @@ export function SirahAdminStudents({
   const [payment, setPayment] = useState(initialPayment);
   const [group, setGroup] = useState<string>(initialGroup);
   const [groupBusy, setGroupBusy] = useState("");
+  const [graceBusy, setGraceBusy] = useState(false);
+  const [graceNote, setGraceNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [enrolment, setEnrolment] = useState("");
   const [country, setCountry] = useState("");
   const [method, setMethod] = useState("");
@@ -770,6 +779,47 @@ export function SirahAdminStudents({
       else setLoadError(text);
     } finally {
       setGroupBusy("");
+    }
+  }
+
+  /** "Pay later" LMS access: grant (or replace) or remove a dated grace.
+   * Access only; billing is untouched. */
+  async function saveGrace(
+    student: Student,
+    body: { action: "GRANT"; until: string; reason: string } | { action: "CLEAR" },
+  ) {
+    if (
+      body.action === "CLEAR" &&
+      !(await confirmDialog({
+        title: "Remove access without payment?",
+        message: `${student.user.fullName} keeps course access only if their payments allow it.`,
+        confirmLabel: "Remove",
+      }))
+    )
+      return false;
+    setGraceBusy(true);
+    setGraceNote(null);
+    try {
+      const response = await fetch("/api/admin/sirah/grace-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: student.id, ...body }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || "Could not update course access.");
+      setGraceNote({ id: student.id, ok: true, text: body.action === "GRANT" ? "LMS access granted without payment." : "Access without payment removed." });
+      setReload((key) => key + 1);
+      const detail = await readSnapshot(
+        new URLSearchParams({ q: student.reference }).toString(),
+      ).catch(() => null);
+      const fresh = detail?.rows.find((entry) => entry.id === student.id);
+      if (fresh) setSelected(fresh);
+      return true;
+    } catch (cause) {
+      setGraceNote({ id: student.id, ok: false, text: cause instanceof Error ? cause.message : "Could not update course access." });
+      return false;
+    } finally {
+      setGraceBusy(false);
     }
   }
 
@@ -1313,6 +1363,16 @@ export function SirahAdminStudents({
                       </strong>
                       <p className={styles.plan}>{student.hasMonthlyPlan ? "Monthly plan" : noPlanLabel(student.plan)}</p>
                       <PaymentStatus order={student} now={data.now} />
+                      {sirahGraceAccessActive(student, data.now) && student.graceAccessUntil && (
+                        <p>
+                          <span
+                            className="ga-admin-status is-pending"
+                            title={`Until ${sirahGraceAccessDate(student.graceAccessUntil)}: ${student.graceAccessReason ?? ""}`}
+                          >
+                            Access granted, unpaid
+                          </span>
+                        </p>
+                      )}
                     </div>
                     <div className={`${styles.cAccess} ${styles.pillCell}`}>
                       <span className={styles.cellLabel}>Course access</span>
@@ -1677,6 +1737,87 @@ export function SirahAdminStudents({
                 )}
               </div>
             </section>
+
+            {(canManageEnrolments || sirahGraceAccessActive(selected, data?.now ?? new Date())) && (
+              <section className="ga-admin-modal-section">
+                <h4>Allow LMS access without payment</h4>
+                {sirahGraceAccessActive(selected, data?.now ?? new Date()) && selected.graceAccessUntil ? (
+                  <div className={styles.groupDetail}>
+                    <span className="ga-admin-status is-pending">Access granted, unpaid</span>
+                    <p className={styles.groupMeta}>
+                      Access granted until {sirahGraceAccessDate(selected.graceAccessUntil)} - {selected.graceAccessReason}
+                      {" "}(by {selected.graceAccessGrantedBy ?? "staff"}
+                      {selected.graceAccessGrantedAt ? `, ${date(selected.graceAccessGrantedAt)}` : ""})
+                    </p>
+                    {canManageEnrolments && (
+                      <button
+                        type="button"
+                        className="ga-admin-ghost-btn"
+                        disabled={graceBusy}
+                        onClick={() => void saveGrace(selected, { action: "CLEAR" })}
+                      >
+                        {graceBusy ? "Saving…" : "Remove"}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className={styles.groupMeta}>
+                    For students paying later. Opens the classroom until the chosen date
+                    (end of day, Pakistan time), then it ends on its own. Payments, billing
+                    dates and revenue are not changed.
+                  </p>
+                )}
+                {canManageEnrolments && (
+                  <form
+                    key={selected.id + String(selected.graceAccessUntil ?? "")}
+                    className={styles.form}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const form = event.currentTarget;
+                      const values = new FormData(form);
+                      void saveGrace(selected, {
+                        action: "GRANT",
+                        until: String(values.get("until") || ""),
+                        reason: String(values.get("reason") || "").trim(),
+                      }).then((ok) => { if (ok) form.reset(); });
+                    }}
+                  >
+                    <fieldset disabled={graceBusy || detailStale}>
+                      <legend className="sr-only">Allow LMS access without payment</legend>
+                      <label>
+                        Access until
+                        <input
+                          type="date"
+                          name="until"
+                          required
+                          min={pakistanDay(data?.now)}
+                          max={pakistanDay(data?.now, MAX_GRACE_DAYS)}
+                        />
+                      </label>
+                      <label>
+                        Reason
+                        <input name="reason" required minLength={3} maxLength={500} placeholder="e.g. Will pay on the 25th (spoke to parent)" />
+                      </label>
+                      <button type="submit" className="ga-admin-primary-btn">
+                        {graceBusy
+                          ? "Saving…"
+                          : sirahGraceAccessActive(selected, data?.now ?? new Date())
+                            ? "Replace grant"
+                            : "Grant"}
+                      </button>
+                    </fieldset>
+                  </form>
+                )}
+                {graceNote?.id === selected.id && (
+                  <p
+                    className={graceNote.ok ? "ga-admin-success-banner" : "ga-admin-error-banner"}
+                    role={graceNote.ok ? "status" : "alert"}
+                  >
+                    {graceNote.text}
+                  </p>
+                )}
+              </section>
+            )}
 
             <section className="ga-admin-modal-section">
               <h4>Admin actions</h4>
