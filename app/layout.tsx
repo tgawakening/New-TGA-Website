@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { ConfirmDialogHost } from "@/components/confirm-dialog";
 import { indigoFontVariables } from "@/lib/fonts";
@@ -24,6 +24,12 @@ export const metadata: Metadata = {
   icons: {
     apple: [{ url: "/brand/apple-touch-icon.png", type: "image/png", sizes: "180x180" }],
   },
+  // Installable app: app/manifest.ts is linked automatically. iOS ignores the
+  // manifest's display mode and reads these tags for Add to Home Screen.
+  // "default" keeps the status bar opaque, so no page has to pad for it.
+  applicationName: "The Global Awakening",
+  appleWebApp: { capable: true, title: "TGA", statusBarStyle: "default" },
+  other: { "apple-mobile-web-app-capable": "yes" },
   alternates: {
     canonical: "/",
   },
@@ -50,6 +56,11 @@ export const metadata: Metadata = {
     images: ["/logo.webp"],
   },
 };
+
+/* The site-wide default: the Indigo shell (styles/tokens.css --bg), matching
+ * the manifest. Layouts with their own chrome (the signed-in app, Sīrah Admin,
+ * Indigo pages) set their own themeColor, which replaces this one. */
+export const viewport: Viewport = { themeColor: "#141d33" };
 
 export default function RootLayout({
   children,
