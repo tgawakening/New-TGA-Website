@@ -41,6 +41,16 @@ ADMIN_NOTIFICATION_EMAIL=admin@your-domain.com
 ## Prisma and database notes
 
 - `postinstall` runs `prisma generate`, which is needed for Vercel builds.
+- **Migrations apply automatically on every deploy.** `npm start` first runs the
+  `prestart` script, `prisma migrate deploy`, which applies any pending migration in
+  `prisma/migrations` before `next start` serves traffic. If a migration fails, the
+  new server never starts, so the host keeps the previous deployment live.
+  `prisma` is a production dependency so the CLI is still installed at run time
+  (the host prunes devDependencies after the build).
+- The host's run command must be `npm start` (or `npm run start`) for this to happen.
+  Running `next start` directly skips it.
+- Every migration must stay additive (new nullable columns, new tables, new indexes).
+  It goes live with the next deploy, with nobody running it by hand.
 - Managed DigitalOcean MySQL should use SSL in the Prisma connection URL.
 - This repo includes the CA file at `certs/ca-certificate.crt`, and production `DATABASE_URL` should reference it with `sslcert=./certs/ca-certificate.crt&sslaccept=strict`.
 - The same DigitalOcean connection string can also be used in `.env.local` for development.
@@ -62,10 +72,11 @@ npx prisma migrate deploy
 4. Ensure the production database is either:
    - a fresh schema for `prisma migrate deploy`, or
    - already synced and intentionally managed outside migration history.
-5. Run database migrations once from a trusted machine or CI job:
+5. Database migrations run on each deploy (`prestart`, above). To check a database's
+   migration state from a trusted machine without changing it:
 
 ```bash
-npx prisma migrate deploy
+npx prisma migrate status
 ```
 
 6. If you need seed data:
