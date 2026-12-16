@@ -68,12 +68,17 @@ export function sirahActiveGraceWhere(now: Date) {
   };
 }
 
-/** Appended to a fee status while grace is open: " - access granted to 31 Dec 2026"; "" otherwise. */
+/**
+ * Appended to a fee status while grace is open:
+ * " - access granted to 31 Dec 2026 (reason: Salary on the 25th)"; "" otherwise.
+ * The reason is flattened to one line (line breaks and runs of spaces become
+ * a single space) and left off when blank.
+ */
 export function sirahGraceAccessNote(
-  order: { graceAccessUntil?: Date | string | null; enrolmentState: string },
+  order: { graceAccessUntil?: Date | string | null; graceAccessReason?: string | null; enrolmentState: string },
   now: Date | string,
 ) {
-  return sirahGraceAccessActive(order, now) && order.graceAccessUntil
-    ? ` - access granted to ${sirahGraceAccessDate(order.graceAccessUntil)}`
-    : "";
+  if (!sirahGraceAccessActive(order, now) || !order.graceAccessUntil) return "";
+  const reason = (order.graceAccessReason ?? "").replace(/\s+/g, " ").trim();
+  return ` - access granted to ${sirahGraceAccessDate(order.graceAccessUntil)}${reason ? ` (reason: ${reason})` : ""}`;
 }
