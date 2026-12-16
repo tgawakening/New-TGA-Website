@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { EllipsisIcon, SmartphoneIcon } from "lucide-react";
 import type { NavItem } from "@/lib/app/nav";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,25 @@ import { NavIcon } from "./nav-icon";
 import { useAppInstall } from "./app-pwa";
 
 const tab =
-  "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-sm font-semibold transition-colors duration-150 ease-out";
+  "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-sm font-semibold transition-[color,transform] duration-150 ease-out [-webkit-tap-highlight-color:transparent] active:scale-95 motion-reduce:active:scale-100";
+
+/** The tab's icon pill. A tapped tab lights up at once and pulses while its
+ * page loads (like the sidebar's pending dot), so a slow page never feels
+ * like a missed tap. Must render inside the tab's Link. */
+function TabPill({ active, children }: { active: boolean; children: React.ReactNode }) {
+  const { pending } = useLinkStatus();
+  return (
+    <span
+      className={cn(
+        "flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150",
+        (active || pending) && "bg-accent",
+        pending && "animate-[app-live-pulse_1s_ease-in-out_infinite]",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
 
 /** Phones and tablets: up to four primary destinations plus More. Reads the
  * same nav model as the sidebar. */
@@ -36,9 +54,9 @@ export function BottomTabs({ items, activeId }: { items: NavItem[]; activeId: st
                 aria-current={active ? "page" : undefined}
                 className={cn(tab, active ? "text-primary" : "text-muted-foreground hover:text-foreground")}
               >
-                <span className={cn("flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150", active && "bg-accent")}>
+                <TabPill active={active}>
                   <NavIcon name={item.icon} className="size-5" />
-                </span>
+                </TabPill>
                 <span className="max-w-full truncate">{item.short ?? item.label}</span>
                 {item.badge ? (
                   <>
