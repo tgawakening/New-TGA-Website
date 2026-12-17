@@ -1961,3 +1961,19 @@ model PartnerRemittance {
 
   @@index([periodMonth])
 }
+
+/// A monthly course cost (e.g. tools, staff) for a month ("2026-12"). Comes
+/// off recognised revenue before the teacher split (services/finance.service.ts).
+model Expense {
+  id          String   @id @default(cuid())
+  periodMonth String   @db.VarChar(7)
+  amountMinor Int
+  currency    String   @db.VarChar(3)
+  label       String   @db.VarChar(191)
+  note        String?  @db.VarChar(500)
+  createdBy   String   @db.VarChar(320)
+  createdAt   DateTime @default(now()) @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @db.DateTime(3)
+
+  @@index([periodMonth])
+}

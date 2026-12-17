@@ -123,3 +123,46 @@ test("the partner line: a paid remittance counts as received and recognised; it 
   assert.equal(partner.currencies[0].recognisedMinor, 4270000);
   assert.equal(result.gbp.recognised, toGbpPence(4270000, "PKR", DEFAULT_FX_RATES));
 });
+
+test("teacher split: 70% of recognised less refunds less expenses, advance recovered up to the share", async () => {
+  const { teacherSplit } = await import("../lib/sirah/finance");
+  const split = teacherSplit({ recognisedGbp: 110000, refundsGbp: 10000, expensesGbp: 20000, percent: 70, outstandingAdvanceGbp: 30000 });
+  assert.equal(split.netGbp, 80000);
+  assert.equal(split.shareGbp, 56000);
+  assert.equal(split.otherPercent, 30);
+  assert.equal(split.otherShareGbp, 24000);
+  assert.equal(split.advanceAppliedGbp, 30000);
+  assert.equal(split.payableGbp, 26000);
+  assert.equal(split.advanceRemainingGbp, 0);
+  const loss = teacherSplit({ recognisedGbp: 10000, refundsGbp: 32389, expensesGbp: 0, percent: 70, outstandingAdvanceGbp: 0 });
+  assert.equal(loss.netGbp, -22389);
+  assert.equal(loss.shareGbp, 0);
+  assert.equal(loss.otherShareGbp, 0);
+  assert.throws(() => teacherSplit({ recognisedGbp: 1, refundsGbp: 0, expensesGbp: 0, percent: 120, outstandingAdvanceGbp: 0 }));
+});
+
+test("teacher split series: a £300 advance is recovered once across months, and the to-date summary adds up", async () => {
+  const { teacherSplitSeries } = await import("../lib/sirah/finance");
+  const base: Record<string, number> = { "2026-10": 10000, "2026-11": 20000, "2026-12": 40000 };
+  const series = teacherSplitSeries({
+    months: ["2026-12", "2026-10", "2026-11"],
+    percent: 70,
+    // £300 given in September (before the first month), counted from October.
+    advances: [{ month: "2026-09", gbp: 30000 }],
+    month: key => ({ recognisedGbp: base[key], refundsGbp: 0, expensesGbp: 0 }),
+  });
+  assert.deepEqual(series.months.map(item => [item.month, item.shareGbp, item.advanceAppliedGbp, item.payableGbp, item.advanceRemainingGbp]), [
+    ["2026-10", 7000, 7000, 0, 23000],
+    ["2026-11", 14000, 14000, 0, 9000],
+    ["2026-12", 28000, 9000, 19000, 0],
+  ]);
+  assert.deepEqual(series.toDate, { earnedGbp: 49000, advanceGivenGbp: 30000, advanceRecoveredGbp: 30000, advanceRemainingGbp: 0 });
+  // A reduction the team recorded (repaid another way) counts as recovered and is not taken again from shares.
+  const repaid = teacherSplitSeries({
+    months: ["2026-10", "2026-11"], percent: 70,
+    advances: [{ month: "2026-10", gbp: 30000 }, { month: "2026-11", gbp: -10000 }],
+    month: () => ({ recognisedGbp: 10000, refundsGbp: 0, expensesGbp: 0 }),
+  });
+  assert.deepEqual(repaid.months.map(item => item.advanceAppliedGbp), [7000, 7000]);
+  assert.deepEqual(repaid.toDate, { earnedGbp: 14000, advanceGivenGbp: 30000, advanceRecoveredGbp: 24000, advanceRemainingGbp: 6000 });
+});

@@ -39,3 +39,5 @@
 .remove:hover { background: #fdecec; }
 @media (max-width: 700px) { .wide { grid-column: auto; } }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.kv .indent { padding-left: .9rem; font-size: .8rem; font-weight: 500; }
+.cardNote { margin: .5rem 0 0 !important; font-size: .72rem; }

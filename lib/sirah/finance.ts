@@ -206,3 +206,84 @@ export function pendingExpected(rows: FeeStatusRow[], rates: FxRates) {
   const shape = (value: FeeStatusTotals) => ({ students: value.students, stripeGbpPence: value.stripeGbpPence, stripe: groups(value.stripe), manual: groups(value.manual) });
   return { pending: shape(pending), expected: shape(expected), committed, unconverted: [...unconverted].sort() };
 }
+
+/* ---------- Teacher split (planning) ---------- */
+
+/**
+ * The teacher's split of one month, all in pence. The base is the month's
+ * recognised revenue (the same GBP figure as the Finance page, partner
+ * remittances included) less that month's refunds (system + manual, as the
+ * Finance page deducts them) less that month's expenses. The teacher's share
+ * is their percent of the base, never below zero. The advance outstanding at
+ * the start of the month is recovered from that share, up to the share
+ * itself; what is left carries to the next month.
+ */
+export function teacherSplit(input: { recognisedGbp: number; refundsGbp: number; expensesGbp: number; percent: number; outstandingAdvanceGbp: number }) {
+  const { recognisedGbp, refundsGbp, expensesGbp, percent } = input;
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error("The share must be between 0 and 100 percent.");
+  const netGbp = recognisedGbp - refundsGbp - expensesGbp;
+  const shareGbp = Math.max(0, Math.round((netGbp * percent) / 100));
+  const outstandingAdvanceGbp = Math.max(0, input.outstandingAdvanceGbp);
+  const advanceAppliedGbp = Math.min(outstandingAdvanceGbp, shareGbp);
+  return {
+    recognisedGbp,
+    refundsGbp,
+    expensesGbp,
+    netGbp,
+    percent,
+    otherPercent: Math.round((100 - percent) * 100) / 100,
+    shareGbp,
+    otherShareGbp: Math.max(0, netGbp) - shareGbp,
+    outstandingAdvanceGbp,
+    advanceAppliedGbp,
+    advanceRemainingGbp: outstandingAdvanceGbp - advanceAppliedGbp,
+    payableGbp: shareGbp - advanceAppliedGbp,
+  };
+}
+
+export type TeacherSplitMonth = ReturnType<typeof teacherSplit> & { month: string };
+
+/**
+ * Every month's split in order, so an advance is recovered once: each month
+ * starts from what the months before left outstanding. `advances` are the
+ * TeacherAdvance ledger in GBP by month: + an advance given, − a reduction
+ * the team recorded (repaid another way). Also the "to date" summary:
+ * total share earned, advance given, recovered (from shares and recorded
+ * reductions) and still outstanding at the end of the last month.
+ */
+export function teacherSplitSeries(input: {
+  months: string[];
+  month: (key: string) => { recognisedGbp: number; refundsGbp: number; expensesGbp: number };
+  percent: number;
+  advances: { month: string; gbp: number }[];
+}) {
+  let outstanding = 0, given = 0, recorded = 0, earned = 0, applied = 0;
+  const months: TeacherSplitMonth[] = [];
+  const sorted = [...input.months].sort((a, b) => monthNumber(a) - monthNumber(b));
+  // Ledger entries dated before the first month still count, at its start.
+  const first = sorted.length ? monthNumber(sorted[0]) : 0;
+  for (const key of sorted) {
+    for (const entry of input.advances) {
+      const at = Math.max(monthNumber(entry.month), first);
+      if (at !== monthNumber(key)) continue;
+      if (entry.gbp > 0) given += entry.gbp; else recorded += -entry.gbp;
+      outstanding = Math.max(0, outstanding + entry.gbp);
+    }
+    const split = teacherSplit({ ...input.month(key), percent: input.percent, outstandingAdvanceGbp: outstanding });
+    outstanding = split.advanceRemainingGbp;
+    earned += split.shareGbp;
+    applied += split.advanceAppliedGbp;
+    months.push({ month: key, ...split });
+  }
+  return {
+    months,
+    toDate: {
+      earnedGbp: earned,
+      advanceGivenGbp: given,
+      advanceRecoveredGbp: applied + recorded,
+      advanceRemainingGbp: outstanding,
+    },
+  };
+}
+
+export type FinanceTeacherSplitView = TeacherSplitMonth & { email: string; partnerGbp: number };

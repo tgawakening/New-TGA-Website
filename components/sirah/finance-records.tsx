@@ -1,11 +1,13 @@
-import type { ManualRefund, PartnerRemittance } from "@prisma/client";
+import type { Expense, ManualRefund, PartnerRemittance } from "@prisma/client";
 import { formatSirahMoney } from "@/lib/sirah/catalog";
-import { FINANCE_ACCOUNT_LABELS } from "@/lib/sirah/finance";
+import { FINANCE_ACCOUNT_LABELS, formatGbp, type FinanceTeacherSplitView } from "@/lib/sirah/finance";
 import { SIRAH_PARTNERS } from "@/lib/sirah/partners";
 import {
+  addExpense,
   addManualRefund,
   addPartnerRemittance,
   payPartnerRemittance,
+  removeExpense,
   removeManualRefund,
   removePartnerRemittance,
   sendManualRefund,
@@ -107,5 +109,53 @@ export function FxRates({ rates, period, canEdit }: { rates: [string, number][];
       <label className={styles.field}>Its rate per £1<input name="newRate" inputMode="decimal" /></label>
       <button type="submit" className={styles.periodButton}>Save rates</button>
     </form> : <p className={styles.muted}>{rates.map(([currency, rate]) => `${currency} ${rate}`).join(" · ")}</p>}
+  </section>;
+}
+
+export function Expenses({ rows, period, canEdit }: { rows: Expense[]; period: string; canEdit: boolean }) {
+  return <section id="finance-expenses" className={`ga-admin-workspace-card ${styles.mainCard}`} aria-labelledby="finance-expenses-heading">
+    <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{monthLabel(period)} · costs</p><h3 id="finance-expenses-heading">Expenses</h3><p>Monthly costs taken off recognised revenue before the teacher split.</p></div></div>
+    {rows.length ? <div className={styles.tableWrap}><table className={styles.table}>
+      <thead><tr><th scope="col">For</th><th scope="col">Amount</th><th scope="col">Note</th><th scope="col">Recorded by</th>{canEdit ? <th scope="col"><span className={f.srOnly}>Actions</span></th> : null}</tr></thead>
+      <tbody>{rows.map(row => <tr key={row.id}>
+        <td>{row.label}</td><td>{money(row.amountMinor, row.currency)}</td><td>{row.note ?? ""}</td><td>{row.createdBy}</td>
+        {canEdit ? <td><div className={f.rowActions}><form action={removeExpense}><input type="hidden" name="id" value={row.id} /><input type="hidden" name="period" value={period} /><button type="submit" className={f.remove}>Remove</button></form></div></td> : null}
+      </tr>)}</tbody>
+    </table></div> : <p className={styles.muted}>No expenses recorded for {monthLabel(period)}.</p>}
+    {canEdit ? <details className={f.formDetails}>
+      <summary>Record an expense</summary>
+      <form action={addExpense} className={f.form}>
+        <input type="hidden" name="period" value={period} />
+        <label className={styles.field}>For<input name="label" maxLength={191} placeholder="Claude" required /></label>
+        <label className={styles.field}>Month<input type="month" name="periodMonth" defaultValue={period} required /></label>
+        <label className={styles.field}>Currency<input name="currency" defaultValue="GBP" maxLength={3} pattern="[A-Za-z]{3}" required /></label>
+        <label className={styles.field}>Amount<input name="amount" inputMode="decimal" required /></label>
+        <label className={`${styles.field} ${f.wide}`}>Note <small>Optional</small><input name="note" maxLength={500} /></label>
+        <button type="submit" className={styles.periodButton}>Record expense</button>
+      </form>
+    </details> : null}
+  </section>;
+}
+
+/** The teacher split for planning (admin page only): one card per revenue-partner teacher. */
+export function TeacherSplits({ splits, period }: { splits: FinanceTeacherSplitView[]; period: string }) {
+  return <section id="finance-split" className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-split-heading">
+    <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{monthLabel(period)} · planning</p><h3 id="finance-split-heading">Teacher split</h3><p>Recognised revenue in GBP (partner remittances included), less this month&apos;s refunds and expenses, shared at each teacher&apos;s agreed percent. Advances are recovered from the shares month by month. The teacher&apos;s Earnings page shows only their own share and advance.</p></div><span className={styles.sectionBadge}>GBP, approximate</span></div>
+    {splits.length ? <div className={f.split}>{splits.map(split => <div className={f.splitCard} key={split.email}>
+      <h4>{split.email}</h4>
+      <p>Agreed share {split.percent}%</p>
+      <dl className={f.kv}>
+        <dt>Recognised revenue</dt><dd>{formatGbp(split.recognisedGbp)}</dd>
+        <dt className={f.indent}>of which partner remittances</dt><dd className={f.indent}>{formatGbp(split.partnerGbp)}</dd>
+        <dt>Refunds</dt><dd>{split.refundsGbp ? `−${formatGbp(split.refundsGbp)}` : formatGbp(0)}</dd>
+        <dt>Expenses</dt><dd>{split.expensesGbp ? `−${formatGbp(split.expensesGbp)}` : formatGbp(0)}</dd>
+        <dt>Base for the split</dt><dd className={split.netGbp < 0 ? f.negative : ""}>{formatGbp(split.netGbp)}</dd>
+        <dt>Teacher share ({split.percent}%)</dt><dd className={f.strong}>{formatGbp(split.shareGbp)}</dd>
+        <dt>Other share ({split.otherPercent}%)</dt><dd>{formatGbp(split.otherShareGbp)}</dd>
+        <dt>Advance recovered</dt><dd>{split.advanceAppliedGbp ? `−${formatGbp(split.advanceAppliedGbp)}` : formatGbp(0)}</dd>
+        <dt>Payable to teacher</dt><dd className={f.strong}>{formatGbp(split.payableGbp)}</dd>
+        {split.advanceRemainingGbp ? <><dt>Advance still outstanding</dt><dd>{formatGbp(split.advanceRemainingGbp)}</dd></> : null}
+      </dl>
+    </div>)}</div> : <p className={styles.muted}>No teacher is marked as a revenue partner. Mark one on Live sessions to see the split.</p>}
   </section>;
 }

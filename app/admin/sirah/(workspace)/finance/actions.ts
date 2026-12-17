@@ -3,8 +3,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import {
+  createExpense,
   createManualRefund,
   createPartnerRemittance,
+  deleteExpense,
   deleteManualRefund,
   deletePartnerRemittance,
   FinanceRecordError,
@@ -89,4 +91,14 @@ export async function updateFxRates(form: FormData) {
   if (code && !text(form, "newRate")) back(form, { error: "Enter a rate for the new currency." }, "finance-rates");
   if (code) rates[code] = text(form, "newRate");
   await run(form, "finance-rates", "Rates saved.", actor => saveFxRates(rates, actor));
+}
+
+export async function addExpense(form: FormData) {
+  await run(form, "finance-expenses", "Expense recorded.", actor => createExpense({
+    periodMonth: text(form, "periodMonth"), label: text(form, "label"), currency: text(form, "currency"), amount: text(form, "amount"), note: text(form, "note"),
+  }, actor));
+}
+
+export async function removeExpense(form: FormData) {
+  await run(form, "finance-expenses", "Expense removed.", actor => deleteExpense(text(form, "id"), actor));
 }
