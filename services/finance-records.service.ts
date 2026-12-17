@@ -168,3 +168,29 @@ export async function saveFxRates(input: Record<string, string>, actor: StaffAct
     return changed;
   });
 }
+
+/* ---------- Expenses ---------- */
+
+export type ExpenseInput = { periodMonth: string; label: string; currency: string; amount: string; note: string };
+
+export async function createExpense(input: ExpenseInput, actor: StaffActor) {
+  const periodMonth = monthKey(input.periodMonth);
+  const label = input.label.trim();
+  if (!label || label.length > 191) throw new FinanceRecordError("Enter what the expense is for, for example Claude or Talha.");
+  const currency = currencyCode(input.currency);
+  const minor = amountMinor(input.amount, currency);
+  return prisma.$transaction(async tx => {
+    const row = await tx.expense.create({ data: { periodMonth, label, currency, amountMinor: minor, note: note(input.note), createdBy: actorLabel(actor) }, select: { id: true } });
+    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_ADDED", targetType: "Expense", targetId: row.id, details: { periodMonth, label, currency, amountMinor: minor } }, tx);
+    return row;
+  });
+}
+
+export async function deleteExpense(id: string, actor: StaffActor) {
+  return prisma.$transaction(async tx => {
+    const row = await tx.expense.findUnique({ where: { id } });
+    if (!row) throw new FinanceRecordError("That expense no longer exists.");
+    await tx.expense.delete({ where: { id } });
+    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_REMOVED", targetType: "Expense", targetId: id, details: { periodMonth: row.periodMonth, label: row.label, currency: row.currency, amountMinor: row.amountMinor } }, tx);
+  });
+}

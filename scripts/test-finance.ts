@@ -123,3 +123,22 @@ test("the partner line: a paid remittance counts as received and recognised; it 
   assert.equal(partner.currencies[0].recognisedMinor, 4270000);
   assert.equal(result.gbp.recognised, toGbpPence(4270000, "PKR", DEFAULT_FX_RATES));
 });
+
+test("teacher split: 70% of recognised less expenses, advance recovered up to the share", async () => {
+  const { teacherSplit } = await import("../lib/sirah/finance");
+  const split = teacherSplit({ recognisedGbp: 100000, expensesGbp: 20000, percent: 70, outstandingAdvanceGbp: 30000 });
+  assert.equal(split.netGbp, 80000);
+  assert.equal(split.shareGbp, 56000);
+  assert.equal(split.otherPercent, 30);
+  assert.equal(split.advanceAppliedGbp, 30000);
+  assert.equal(split.payableGbp, 26000);
+  assert.equal(split.advanceRemainingGbp, 0);
+  const small = teacherSplit({ recognisedGbp: 10000, expensesGbp: 0, percent: 70, outstandingAdvanceGbp: 30000 });
+  assert.equal(small.advanceAppliedGbp, 7000);
+  assert.equal(small.payableGbp, 0);
+  assert.equal(small.advanceRemainingGbp, 23000);
+  const loss = teacherSplit({ recognisedGbp: 10000, expensesGbp: 15000, percent: 70, outstandingAdvanceGbp: 0 });
+  assert.equal(loss.netGbp, -5000);
+  assert.equal(loss.shareGbp, 0);
+  assert.throws(() => teacherSplit({ recognisedGbp: 1, expensesGbp: 0, percent: 120, outstandingAdvanceGbp: 0 }));
+});

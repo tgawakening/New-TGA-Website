@@ -11,11 +11,15 @@ import {
   financeMonthTotals,
   pendingExpected,
   shiftMonth,
+  teacherSplit,
+  toGbpPence,
   type FinancePayment,
   type FinanceRefund,
   type FxRates,
 } from "@/lib/sirah/finance";
+import { outstandingAdvances, resolveSharePercent } from "@/lib/lms/teacher-earnings";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
+import { teacherAdvanceHistory } from "./teacher-advances.service";
 
 /* Read-only finance reporting for the admin Finance page. Reads payment
  * events and orders; writes nothing. The rules are in lib/sirah/finance.ts. */
@@ -131,3 +135,68 @@ export async function financePendingExpected(now = new Date()) {
 }
 
 export type FinancePendingExpected = Awaited<ReturnType<typeof financePendingExpected>>;
+
+/* ---------- Expenses and the teacher split ---------- */
+
+/** The month's expenses (e.g. tools, staff), oldest first. */
+export async function financeExpenses(month: string) {
+  return prisma.expense.findMany({ where: { periodMonth: month }, orderBy: { createdAt: "asc" } });
+}
+
+/** Minor amounts per currency to one pence total; currencies without a rate are named. */
+function sumGbp(items: { currency: string; amountMinor: number }[], rates: FxRates, unconverted: Set<string>) {
+  let total = 0;
+  for (const item of items) {
+    const pence = toGbpPence(item.amountMinor, item.currency, rates);
+    if (pence === null) unconverted.add(item.currency); else total += pence;
+  }
+  return total;
+}
+
+/**
+ * One teacher's split of a month (lib/sirah/finance.ts teacherSplit), from
+ * the SAME recognised revenue in GBP as the admin Finance page
+ * (financeMonthReport), less the month's expenses, at the host's agreed
+ * share, with their outstanding advance (TeacherAdvance, every currency
+ * converted to GBP) recovered from it. For the admin page: it carries
+ * expenses and the other share. Teachers get teacherOwnShare instead.
+ */
+export async function financeTeacherSplit(month: string | undefined, host: { id: string; percent: number }, now = new Date()) {
+  const report = await financeMonthReport(month, now);
+  const [expenses, history] = await Promise.all([financeExpenses(report.period.key), teacherAdvanceHistory([host.id])]);
+  const unconverted = new Set(report.unconverted);
+  const expensesGbp = sumGbp(expenses, report.rates, unconverted);
+  const outstandingAdvanceGbp = sumGbp(outstandingAdvances(history), report.rates, unconverted);
+  return {
+    period: report.period,
+    expenses,
+    unconverted: [...unconverted].sort(),
+    ...teacherSplit({ recognisedGbp: report.gbp.recognised, expensesGbp, percent: host.percent, outstandingAdvanceGbp }),
+  };
+}
+
+export type FinanceTeacherSplit = Awaited<ReturnType<typeof financeTeacherSplit>>;
+
+/**
+ * What the teacher's own Earnings page may show: their percent, their share,
+ * the advance recovered from it, the advance still outstanding and what is
+ * payable. Never recognised revenue, accounts, partner money, refunds,
+ * expenses or the other share.
+ */
+export async function teacherOwnShare(month: string | undefined, host: { id: string; percent: number }, now = new Date()) {
+  const split = await financeTeacherSplit(month, host, now);
+  return {
+    period: split.period,
+    percent: split.percent,
+    shareGbp: split.shareGbp,
+    advanceAppliedGbp: split.advanceAppliedGbp,
+    advanceRemainingGbp: split.advanceRemainingGbp,
+    payableGbp: split.payableGbp,
+  };
+}
+
+/** Active Zoom hosts marked as revenue partners, with their agreed share, for the admin split. */
+export async function financeRevenuePartners() {
+  const hosts = await prisma.zoomHost.findMany({ where: { active: true, revenuePartner: true }, select: { id: true, email: true, revenueSharePercent: true }, orderBy: { email: "asc" } });
+  return hosts.map(host => ({ id: host.id, email: host.email, percent: resolveSharePercent(host.revenueSharePercent) }));
+}

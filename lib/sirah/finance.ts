@@ -206,3 +206,35 @@ export function pendingExpected(rows: FeeStatusRow[], rates: FxRates) {
   const shape = (value: FeeStatusTotals) => ({ students: value.students, stripeGbpPence: value.stripeGbpPence, stripe: groups(value.stripe), manual: groups(value.manual) });
   return { pending: shape(pending), expected: shape(expected), committed, unconverted: [...unconverted].sort() };
 }
+
+/* ---------- Teacher split (planning) ---------- */
+
+/**
+ * The teacher's split of one month, all in pence. Net after expenses is the
+ * month's recognised revenue (the same GBP figure as the Finance page) less
+ * that month's expenses. The teacher's share is their percent of net, never
+ * below zero. The outstanding advance is recovered from that share, up to the
+ * share itself; what is left stays outstanding for later months.
+ */
+export function teacherSplit(input: { recognisedGbp: number; expensesGbp: number; percent: number; outstandingAdvanceGbp: number }) {
+  const { recognisedGbp, expensesGbp, percent } = input;
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error("The share must be between 0 and 100 percent.");
+  const netGbp = recognisedGbp - expensesGbp;
+  const shareGbp = Math.max(0, Math.round((netGbp * percent) / 100));
+  const outstandingAdvanceGbp = Math.max(0, input.outstandingAdvanceGbp);
+  const advanceAppliedGbp = Math.min(outstandingAdvanceGbp, shareGbp);
+  return {
+    recognisedGbp,
+    expensesGbp,
+    netGbp,
+    percent,
+    otherPercent: Math.round((100 - percent) * 100) / 100,
+    shareGbp,
+    outstandingAdvanceGbp,
+    advanceAppliedGbp,
+    advanceRemainingGbp: outstandingAdvanceGbp - advanceAppliedGbp,
+    payableGbp: shareGbp - advanceAppliedGbp,
+  };
+}
+
+export type FinanceTeacherSplitView = ReturnType<typeof teacherSplit> & { email: string };

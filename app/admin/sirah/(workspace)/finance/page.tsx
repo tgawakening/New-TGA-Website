@@ -1,12 +1,12 @@
 import { Fragment } from "react";
 import { requireFinanceAccess } from "@/lib/sirah/finance-access";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
-import { FxRates, ManualRefunds, PartnerRemittances } from "@/components/sirah/finance-records";
+import { Expenses, FxRates, ManualRefunds, PartnerRemittances, TeacherSplits } from "@/components/sirah/finance-records";
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
 import { formatGbp, type FinanceAccountMonth, type FinanceCurrencyLine } from "@/lib/sirah/finance";
 import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
-import { financeMonthReport, financePendingExpected } from "@/services/finance.service";
+import { financeExpenses, financeMonthReport, financePendingExpected, financeRevenuePartners, financeTeacherSplit } from "@/services/finance.service";
 import { MoneyRows } from "@/components/sirah/course-revenue-money";
 import styles from "@/components/sirah/course-revenue.module.css";
 import f from "@/components/sirah/finance.module.css";
@@ -46,16 +46,22 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const notice = typeof params.notice === "string" ? params.notice.slice(0, 200) : null;
   const error = typeof params.error === "string" ? params.error.slice(0, 200) : null;
   const now = new Date();
-  const [report, standing] = await Promise.all([
+  const [report, standing, partners] = await Promise.all([
     financeMonthReport(typeof params.period === "string" ? params.period : undefined, now),
     financePendingExpected(now),
+    financeRevenuePartners(),
   ]);
   const { period, gbp } = report;
+  // The split for planning reads the same recognised revenue as this page (financeTeacherSplit).
+  const [expenses, splits] = await Promise.all([
+    financeExpenses(period.key),
+    Promise.all(partners.map(async host => ({ email: host.email, ...(await financeTeacherSplit(period.key, host, now)) }))),
+  ]);
   const months: { key: string; label: string }[] = [];
   for (let key = period.current, i = 0; i < 12; i++, key = previousMonth(key))
     months.push({ key, label: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`)) });
   const rates = Object.entries(report.rates).filter(([currency]) => currency !== "GBP").sort(([a], [b]) => a.localeCompare(b));
-  const unconverted = [...new Set([...report.unconverted, ...standing.unconverted])];
+  const unconverted = [...new Set([...report.unconverted, ...standing.unconverted, ...splits.flatMap(split => split.unconverted)])];
   const dated = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
 
   return <div className={styles.report}>
@@ -103,6 +109,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
     <ManualRefunds rows={report.records.manualRefunds} period={period.key} today={pakistanCalendarDate(now)} canEdit={canEdit} />
     <PartnerRemittances rows={report.records.remittances} upcoming={report.records.upcomingRemittances} period={period.key} canEdit={canEdit} />
+    <Expenses rows={expenses} period={period.key} canEdit={canEdit} />
+    <TeacherSplits splits={splits} period={period.key} />
 
     <section className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-pending-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Now · {dated.format(now)}</p><h3 id="finance-pending-heading">Pending vs Expected</h3><p>From each student&apos;s fee status, as on the register sheet. Current batch, TGA&apos;s own students.</p></div></div>

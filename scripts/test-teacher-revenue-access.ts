@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { beforeEach, mock } from "node:test";
+import { reportPeriod } from "../lib/sirah/course-revenue-period";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Module = require("node:module") as { _extensions: Record<string, (m: { exports: unknown }) => void> };
@@ -28,6 +29,9 @@ let revenueCohorts: { batchCode: string; revenueHostId: string | null }[] = [];
 let cohortColumn = true;
 let scopes: (string[] | undefined)[] = [];
 let feeScopes: (string[] | undefined)[] = [];
+// Hosts and months the page asked the finance service for (teacherOwnShare).
+let ownReads: { host: string; month: string | undefined }[] = [];
+let ownShare = { percent: 70, shareGbp: 0, advanceAppliedGbp: 0, advanceRemainingGbp: 0, payableGbp: 0 };
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: {
   notFound: () => { throw new Error("NOT_FOUND"); },
@@ -78,7 +82,16 @@ mock.module(file("../services/course-revenue.service.ts"), { namedExports: { cou
   ] };
 } } });
 
-beforeEach(() => { role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; revenueCohorts = []; cohortColumn = true; scopes = []; feeScopes = []; });
+mock.module(file("../services/finance.service.ts"), { namedExports: {
+  financePeriod: (value: string | undefined, now?: Date) => reportPeriod(value === "all" ? undefined : value, now),
+  teacherOwnShare: async (month: string | undefined, host: { id: string }) => {
+    reads++;
+    ownReads.push({ host: host.id, month });
+    return { period: reportPeriod(month), ...ownShare };
+  },
+} });
+
+beforeEach(() => { ownReads = []; ownShare = { percent: 70, shareGbp: 0, advanceAppliedGbp: 0, advanceRemainingGbp: 0, payableGbp: 0 }; role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; revenueCohorts = []; cohortColumn = true; scopes = []; feeScopes = []; });
 const page = async (query: { period?: string; host?: string } = {}) => (await import("../app/seerah/classroom/teaching/revenue/page")).default({ searchParams: Promise.resolve(query) });
 
 test("signed-out visitors are sent to sign in and nothing is read", async () => {
@@ -103,20 +116,17 @@ test("the Super Admin and a revenue-partner host get the real page; reads are sc
   sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }, { zoomHostId: "host_2", cohortId: "OTHER-COHORT" }];
   role = "SUPER_ADMIN"; partner = true;
   assert.equal(await shows(), false); assert.equal(reads, 1);
-  assert.deepEqual(scopes, [["SIRAH-2026"]]);
+  assert.deepEqual(ownReads.map(item => item.host), ["host_1"]);
   role = null; identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }];
   assert.equal(await shows(), false); assert.equal(reads, 2);
-  // The current month is the default, so the billing-month figures are read, for the same cohorts only.
-  assert.deepEqual(scopes[1], ["SIRAH-2026"]);
-  assert.deepEqual(feeScopes.at(-1), ["SIRAH-2026"]);
-  // A teacher cannot ask for another teacher's host: the parameter is ignored and their own cohort is read.
+  // A teacher cannot ask for another teacher's host: the parameter is ignored and their own share is read.
   await page({ host: "host_2" });
-  assert.deepEqual(scopes.at(-1), ["SIRAH-2026"]);
-  assert.ok(!scopes.flat().includes("OTHER-COHORT"));
-  // A past month reads that month and no billing-month card.
-  const feeReads = feeScopes.length;
+  assert.equal(ownReads.at(-1)!.host, "host_1");
+  assert.ok(!ownReads.some(item => item.host === "host_2"));
+  // A past month reads that month; the old course-wide report is never read.
   await page({ period: "2026-11" });
-  assert.equal(feeScopes.length, feeReads);
+  assert.equal(ownReads.at(-1)!.month, "2026-11");
+  assert.deepEqual(scopes, []);
   // A Super Admin who also teaches keeps the real page.
   role = "SUPER_ADMIN";
   assert.equal(await shows(), false);
@@ -151,8 +161,7 @@ test("a cohort assigned for revenue counts without any live sessions, merged wit
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
   revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }, { batchCode: "OTHER-COHORT", revenueHostId: "host_2" }, { batchCode: "UNASSIGNED", revenueHostId: null }];
   await page();
-  assert.deepEqual(scopes, [["SIRAH-2026"]]);
-  assert.deepEqual(feeScopes, [["SIRAH-2026"]]);
+  assert.deepEqual(ownReads.map(item => item.host), ["host_1"]);
   // Session cohorts still count, and a cohort reached both ways is read once.
   sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }, { zoomHostId: "host_1", cohortId: "SIRAH-2025" }, { zoomHostId: "host_2", cohortId: "OTHER-COHORT" }];
   const { teacherEarningsCohorts } = await import("../services/teacher-earnings.service");
@@ -163,28 +172,31 @@ test("a cohort assigned for revenue counts without any live sessions, merged wit
   assert.deepEqual(await teacherEarningsCohorts(["host_1"]), ["SIRAH-2025", "SIRAH-2026"]);
 });
 
-test("an assigned cohort with no receipts in the month shows the normal layout at £0.00, not the no-classes message", async () => {
-  const { TeacherEarningsView } = await import("../components/indigo/classroom/teacher-earnings-view");
+test("an assigned cohort with nothing earned in the month shows the normal layout at £0.00, not the no-classes message", async () => {
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
   revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }];
-  const assigned = walk(await page({ period: "2026-11" }));
-  assert.ok(assigned.types.includes(TeacherEarningsView));
-  assert.ok(!assigned.text.join(" ").includes("No course cohort is assigned"));
-  // Only a host with no cohort at all gets the message.
+  const assigned = walk(await page({ period: "2026-11" })).text.join(" ");
+  assert.ok(assigned.includes("Payable for"));
+  assert.ok(assigned.includes("£0.00"));
+  assert.ok(!assigned.includes("No course cohort is assigned"));
+  // Only a host with no cohort at all gets the message, and nothing is read.
   revenueCohorts = [];
-  const none = walk(await page({ period: "2026-11" }));
-  assert.ok(!none.types.includes(TeacherEarningsView));
-  assert.ok(none.text.join(" ").includes("No course cohort is assigned"));
-  // The view itself, with nothing received, shows the GBP figures at zero.
-  const { createElement } = await import("react");
-  const { renderToStaticMarkup } = await import("react-dom/server");
-  const html = renderToStaticMarkup(createElement(TeacherEarningsView, {
-    agreedPercent: 70, customShare: false, periodLabel: "November 2026", received: [], refunds: [], advances: [], methods: [], feeMonth: null,
-    defaultRates: { PKR: "0.0028" }, ratesNote: "",
-  }));
-  assert.match(html, /Revenue after refunds<\/dt><dd>~ £0\.00/);
-  assert.match(html, /70% of revenue<\/dt><dd>~ £0\.00/);
-  assert.match(html, /Net after advance<\/dt><dd[^>]*>~ £0\.00/);
+  const reads0 = reads;
+  const none = walk(await page({ period: "2026-11" })).text.join(" ");
+  assert.ok(none.includes("No course cohort is assigned"));
+  assert.equal(reads, reads0);
+});
+
+test("the teacher sees only their own share and advance: no revenue totals, refunds, expenses, partner money or the other share", async () => {
+  identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
+  revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }];
+  ownShare = { percent: 70, shareGbp: 56000, advanceAppliedGbp: 30000, advanceRemainingGbp: 0, payableGbp: 26000 };
+  const text = walk(await page({ period: "2026-11" })).text.join(" ");
+  assert.ok(text.includes("£560.00"));
+  assert.ok(text.includes("£300.00"));
+  assert.ok(text.includes("£260.00"));
+  for (const hidden of ["Recognised", "recognised", "Expense", "expense", "30%", "Refund", "refund", "Partner", "partner", "Stripe", "Areej"])
+    assert.ok(!text.includes(hidden), hidden);
 });
 
 test("a null share falls back to the single 70% default and never throws", async () => {
