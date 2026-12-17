@@ -4,7 +4,7 @@ import * as React from "react";
 import Link, { useLinkStatus } from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { CommandIcon, MonitorDownIcon } from "lucide-react";
+import { CommandIcon, GlobeIcon, MonitorDownIcon } from "lucide-react";
 import { MushirLanternIcon } from "@/components/mushir/lantern-icon";
 import { navFor, TEACHER_ACCOUNT_HREF, todayHref, viewLabel, type AppView, type NavItem, type ViewLabels } from "@/lib/app/nav";
 import { applyLaunchGates, featureOpen, isStaffViewer } from "@/lib/app/launch-flags";
@@ -138,6 +138,7 @@ export function AppShell({
             </nav>
             <div className="flex flex-col gap-2 border-t border-border p-3">
               <SidebarInstall />
+              <MainSiteLink />
               {staff && (
                 <button
                   type="button"
@@ -191,6 +192,7 @@ export function AppShell({
                   <span className="sr-only">Ask Mushir, the help guide</span>
                 </button>
               )}
+              <MainSiteLink compact tight={canSwitch || staff} />
               <AccountMenu name={viewer.name} email={viewer.email} partner={viewer.partner} profile={majlisOpen} accountHref={accountHref} compact />
             </div>
           </header>
@@ -219,6 +221,38 @@ export function AppShell({
         </AppPwaProvider>
       </div>
     </ActiveView.Provider>
+  );
+}
+
+/** The way back to the public site (the homepage) from inside the app. The
+ * app opens into the LMS; this is the escape hatch. A plain link: the
+ * session is untouched, so coming back to the app needs no sign-in. */
+function MainSiteLink({ compact = false, tight = false }: { compact?: boolean; tight?: boolean }) {
+  if (compact) {
+    // Students' top bar has room for the words; a staff bar (role switcher,
+    // Jump to) shows the icon alone on small phones.
+    return (
+      <Link
+        href="/"
+        prefetch={false}
+        className={cn(
+          "inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground",
+          tight && "max-sm:size-11 max-sm:justify-center max-sm:px-0",
+        )}
+      >
+        <GlobeIcon className="size-4" aria-hidden="true" />
+        <span className={cn(tight && "max-sm:sr-only")}>Main site</span>
+      </Link>
+    );
+  }
+  return (
+    <Link
+      href="/"
+      prefetch={false}
+      className="flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground"
+    >
+      <GlobeIcon className="size-4" aria-hidden="true" /> Main site
+    </Link>
   );
 }
 

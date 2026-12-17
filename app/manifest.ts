@@ -9,7 +9,13 @@ import type { MetadataRoute } from "next";
  * the splash screen and title bar match the site before the page paints.
  * Icons: the official TGA lockup centred on white. The 512px file already
  * keeps the whole lockup inside the maskable safe zone (the central 80%
- * circle), so it is listed once as "any" and once as "maskable". */
+ * circle), so it is listed once as "any" and once as "maskable".
+ *
+ * start_url: the app opens into the student's LMS (/dashboard, the same place
+ * /login sends a student), not the public homepage. Signed out, /dashboard
+ * sends them to /login, which returns them to /dashboard after sign-in. The
+ * homepage stays one tap away ("Main site" in the app bar). `id` stays "/" so
+ * existing installs are the same app, not a second one. */
 
 const INDIGO_BG = "#141d33"; // --bg
 const INDIGO_INK = "#0d1424"; // --ink
@@ -20,7 +26,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "The Global Awakening",
     short_name: "TGA",
     description: "Your TGA classroom: live classes, recordings, tasks and course notes.",
-    start_url: "/",
+    start_url: "/dashboard",
     scope: "/",
     display: "standalone",
     orientation: "portrait-primary",
