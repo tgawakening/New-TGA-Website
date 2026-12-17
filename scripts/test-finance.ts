@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  committedDate,
+  feeStatusBucket,
+  financeAccount,
+  financeMonthTotals,
+  pendingExpected,
+  recognition,
+  shiftMonth,
+  toGbpPence,
+  DEFAULT_FX_RATES,
+  type FinancePayment,
+} from "../lib/sirah/finance";
+
+/* Pure: the finance methodology (lib/sirah/finance.ts). Accounts, cash vs
+ * recognised revenue, annual 1/12 recognition and advance held, refunds in
+ * their own month, GBP conversion, and Pending vs Expected from fee status. */
+
+test("accounts: Stripe, Sis Areej for the manual methods, Other for the rest", () => {
+  assert.equal(financeAccount("STRIPE"), "STRIPE");
+  for (const method of ["BANK_TRANSFER", "BANK", "JAZZCASH", "EASYPAISA", "MANUAL"]) assert.equal(financeAccount(method), "AREEJ");
+  assert.equal(financeAccount("PAYPAL"), "OTHER");
+  assert.equal(financeAccount(null), "OTHER");
+});
+
+test("months shift across years", () => {
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+  assert.equal(shiftMonth("2026-11", -11), "2025-12");
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+});
+
+test("monthly payments are recognised in full in the month paid only", () => {
+  assert.deepEqual(recognition(1500, "2026-11", "2026-11", false), { recognisedMinor: 1500, advanceHeldMinor: 0 });
+  assert.deepEqual(recognition(1500, "2026-11", "2026-12", false), { recognisedMinor: 0, advanceHeldMinor: 0 });
+  assert.deepEqual(recognition(1500, "2026-12", "2026-11", false), { recognisedMinor: 0, advanceHeldMinor: 0 });
+});
+
+test("annual payments are recognised 1/12 a month and the twelve parts add up exactly", () => {
+  let total = 0;
+  for (let k = 0; k < 12; k++) total += recognition(32389, "2026-11", shiftMonth("2026-11", k), true).recognisedMinor;
+  assert.equal(total, 32389);
+  assert.deepEqual(recognition(32389, "2026-11", shiftMonth("2026-11", 11), true), { recognisedMinor: 2699, advanceHeldMinor: 0 });
+  assert.deepEqual(recognition(32389, "2026-11", shiftMonth("2026-11", 12), true), { recognisedMinor: 0, advanceHeldMinor: 0 });
+});
+
+test("the spec example: two annual students in November hold £434.40 and recognise £39.49", () => {
+  const payments: FinancePayment[] = [
+    { account: "STRIPE", currency: "GBP", amountMinor: 15000, month: "2026-11", annual: true },
+    { account: "STRIPE", currency: "GBP", amountMinor: 32389, month: "2026-11", annual: true },
+  ];
+  const nov = financeMonthTotals("2026-11", payments, [], DEFAULT_FX_RATES);
+  assert.equal(nov.gbp.cash, 47389);
+  assert.equal(nov.gbp.recognised, 3949);
+  assert.equal(nov.gbp.advanceHeld, 43440);
+  const dec = financeMonthTotals("2026-12", payments, [], DEFAULT_FX_RATES);
+  assert.equal(dec.gbp.cash, 0);
+  assert.equal(dec.gbp.recognised, 3949);
+  assert.equal(dec.gbp.advanceHeld, 43440 - 3949);
+});
+
+test("refunds come off their own month, per account, and GBP totals convert every currency", () => {
+  const payments: FinancePayment[] = [
+    { account: "STRIPE", currency: "GBP", amountMinor: 10000, month: "2026-11", annual: false },
+    { account: "STRIPE", currency: "USD", amountMinor: 12700, month: "2026-11", annual: false },
+    { account: "AREEJ", currency: "PKR", amountMinor: 3700000, month: "2026-11", annual: false },
+  ];
+  const result = financeMonthTotals("2026-11", payments, [
+    { account: "STRIPE", currency: "GBP", amountMinor: 2500, month: "2026-11" },
+    { account: "AREEJ", currency: "PKR", amountMinor: 370000, month: "2026-12" },
+  ], DEFAULT_FX_RATES);
+  const stripe = result.accounts.find(item => item.account === "STRIPE")!;
+  const areej = result.accounts.find(item => item.account === "AREEJ")!;
+  assert.equal(stripe.gbp.cash, 20000);
+  assert.equal(stripe.gbp.refunds, 2500);
+  assert.equal(stripe.gbp.netRecognised, 17500);
+  assert.equal(areej.currencies[0].refundMinor, 0, "December's refund is not November's");
+  assert.equal(areej.gbp.cash, 10000);
+  assert.equal(result.gbp.cash, 30000);
+  assert.equal(result.accounts.some(item => item.account === "OTHER"), false, "an empty Other account is not shown");
+});
+
+test("a currency with no rate is named, not silently converted", () => {
+  const result = financeMonthTotals("2026-11", [{ account: "STRIPE", currency: "AED", amountMinor: 5000, month: "2026-11", annual: false }], [], DEFAULT_FX_RATES);
+  assert.deepEqual(result.unconverted, ["AED"]);
+  assert.equal(result.gbp.cash, 0);
+  assert.equal(toGbpPence(37000, "PKR", DEFAULT_FX_RATES), 100);
+});
+
+test("fee status: Expected when access is granted to a date, Pending when unpaid or declined", () => {
+  assert.equal(feeStatusBucket("December pending - access granted to 31 Dec 2026 (reason: salary)"), "EXPECTED");
+  assert.equal(feeStatusBucket("December pending"), "PENDING");
+  assert.equal(feeStatusBucket("Pending payment"), "PENDING");
+  assert.equal(feeStatusBucket("Card declined"), "PENDING");
+  assert.equal(feeStatusBucket("Paid (refund pending)"), null);
+  assert.equal(feeStatusBucket("Up to date"), null);
+  assert.equal(committedDate("December pending - access granted to 5 Jan 2027 (reason: x)"), "5 Jan 2027");
+  assert.equal(committedDate("December pending"), null);
+});
+
+test("Pending vs Expected: Stripe in GBP, manual per currency, committed list soonest first", () => {
+  const result = pendingExpected([
+    { name: "A", method: "STRIPE", currency: "USD", feeMinor: 1270, status: "December pending" },
+    { name: "B", method: "JAZZCASH", currency: "PKR", feeMinor: 500000, status: "Card declined" },
+    { name: "C", method: "BANK_TRANSFER", currency: "PKR", feeMinor: 250000, status: "December pending - access granted to 9 Jan 2027" },
+    { name: "D", method: "STRIPE", currency: "GBP", feeMinor: 2999, status: "December pending - access granted to 2 Jan 2027" },
+    { name: "E", method: "STRIPE", currency: "GBP", feeMinor: 2999, status: "Up to date" },
+  ], DEFAULT_FX_RATES);
+  assert.equal(result.pending.students, 2);
+  assert.equal(result.pending.stripeGbpPence, 1000);
+  assert.deepEqual(result.pending.manual, [{ currency: "PKR", amountMinor: 500000 }]);
+  assert.equal(result.expected.students, 2);
+  assert.equal(result.expected.stripeGbpPence, 2999);
+  assert.deepEqual(result.committed.map(row => [row.name, row.committedOn]), [["D", "2 Jan 2027"], ["C", "9 Jan 2027"]]);
+});
