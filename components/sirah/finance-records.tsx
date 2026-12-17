@@ -140,16 +140,18 @@ export function Expenses({ rows, period, canEdit }: { rows: Expense[]; period: s
 /** The teacher split for planning (admin page only): one card per revenue-partner teacher. */
 export function TeacherSplits({ splits, period }: { splits: FinanceTeacherSplitView[]; period: string }) {
   return <section id="finance-split" className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-split-heading">
-    <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{monthLabel(period)} · planning</p><h3 id="finance-split-heading">Teacher split</h3><p>Recognised revenue in GBP, less this month&apos;s expenses, shared at each teacher&apos;s agreed percent. Their outstanding advance is recovered from their share. The teacher&apos;s Earnings page shows only their own share and advance.</p></div><span className={styles.sectionBadge}>GBP, approximate</span></div>
+    <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{monthLabel(period)} · planning</p><h3 id="finance-split-heading">Teacher split</h3><p>Recognised revenue in GBP (partner remittances included), less this month&apos;s refunds and expenses, shared at each teacher&apos;s agreed percent. Advances are recovered from the shares month by month. The teacher&apos;s Earnings page shows only their own share and advance.</p></div><span className={styles.sectionBadge}>GBP, approximate</span></div>
     {splits.length ? <div className={f.split}>{splits.map(split => <div className={f.splitCard} key={split.email}>
       <h4>{split.email}</h4>
       <p>Agreed share {split.percent}%</p>
       <dl className={f.kv}>
         <dt>Recognised revenue</dt><dd>{formatGbp(split.recognisedGbp)}</dd>
+        <dt className={f.indent}>of which partner remittances</dt><dd className={f.indent}>{formatGbp(split.partnerGbp)}</dd>
+        <dt>Refunds</dt><dd>{split.refundsGbp ? `−${formatGbp(split.refundsGbp)}` : formatGbp(0)}</dd>
         <dt>Expenses</dt><dd>{split.expensesGbp ? `−${formatGbp(split.expensesGbp)}` : formatGbp(0)}</dd>
-        <dt>Net after expenses</dt><dd className={split.netGbp < 0 ? f.negative : ""}>{formatGbp(split.netGbp)}</dd>
+        <dt>Base for the split</dt><dd className={split.netGbp < 0 ? f.negative : ""}>{formatGbp(split.netGbp)}</dd>
         <dt>Teacher share ({split.percent}%)</dt><dd className={f.strong}>{formatGbp(split.shareGbp)}</dd>
-        <dt>Other share ({split.otherPercent}%)</dt><dd>{formatGbp(Math.max(0, split.netGbp) - split.shareGbp)}</dd>
+        <dt>Other share ({split.otherPercent}%)</dt><dd>{formatGbp(split.otherShareGbp)}</dd>
         <dt>Advance recovered</dt><dd>{split.advanceAppliedGbp ? `−${formatGbp(split.advanceAppliedGbp)}` : formatGbp(0)}</dd>
         <dt>Payable to teacher</dt><dd className={f.strong}>{formatGbp(split.payableGbp)}</dd>
         {split.advanceRemainingGbp ? <><dt>Advance still outstanding</dt><dd>{formatGbp(split.advanceRemainingGbp)}</dd></> : null}

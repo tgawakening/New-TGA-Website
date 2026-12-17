@@ -128,6 +128,24 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
                   {own.advanceRemainingGbp ? <div className={t.line}><dt>Advance still outstanding</dt><dd className={t.negative}>{formatGbp(own.advanceRemainingGbp)}</dd></div> : null}
                 </dl>
               </article>
+              <article className={t.card} aria-labelledby="to-date">
+                <div className={t.cardHead}>
+                  <h3 id="to-date" className={t.currency}>To date</h3>
+                </div>
+                <dl className={t.lines}>
+                  <div className={`${t.line} ${t.total}`}><dt>Total earned to date</dt><dd>{formatGbp(own.toDate.earnedGbp)}</dd></div>
+                  {own.toDate.advanceGivenGbp ? <>
+                    <div className={t.line}><dt>Advance given</dt><dd>{formatGbp(own.toDate.advanceGivenGbp)}</dd></div>
+                    <div className={t.line}><dt>Recovered so far</dt><dd>{formatGbp(own.toDate.advanceRecoveredGbp)}</dd></div>
+                    <div className={t.line}><dt>Still to recover</dt><dd className={own.toDate.advanceRemainingGbp ? t.negative : ""}>{formatGbp(own.toDate.advanceRemainingGbp)}</dd></div>
+                  </> : <div className={t.line}><dt>Advance</dt><dd>None</dd></div>}
+                </dl>
+                {own.toDate.advanceGivenGbp ? (
+                  <progress className={t.progress} max={own.toDate.advanceGivenGbp} value={Math.min(own.toDate.advanceRecoveredGbp, own.toDate.advanceGivenGbp)} aria-label="Advance recovered">
+                    {Math.round((Math.min(own.toDate.advanceRecoveredGbp, own.toDate.advanceGivenGbp) / own.toDate.advanceGivenGbp) * 100)}%
+                  </progress>
+                ) : null}
+              </article>
             </div>
           </section>
         )}
@@ -164,7 +182,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
           <h2 id="notes" className={c.srOnly}>Notes</h2>
           <div className={t.grid}>
             <p className={t.note}>
-              Figures are in GBP at the course&apos;s agreed exchange rates, so they are approximate. Each month&apos;s outstanding advance is recovered from that month&apos;s share; the course team records each recovery, and it then appears above.
+              Figures are in GBP at the course&apos;s agreed exchange rates, so they are approximate. An advance is recovered from your share month by month, starting with the month it was given, until it is fully recovered. To date runs to the current month.
             </p>
             {access.viewer === "SUPER_ADMIN" ? (
               <p className={t.small}>

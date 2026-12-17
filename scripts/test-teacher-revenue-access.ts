@@ -31,7 +31,7 @@ let scopes: (string[] | undefined)[] = [];
 let feeScopes: (string[] | undefined)[] = [];
 // Hosts and months the page asked the finance service for (teacherOwnShare).
 let ownReads: { host: string; month: string | undefined }[] = [];
-let ownShare = { percent: 70, shareGbp: 0, advanceAppliedGbp: 0, advanceRemainingGbp: 0, payableGbp: 0 };
+let ownShare = { percent: 70, shareGbp: 0, advanceAppliedGbp: 0, advanceRemainingGbp: 0, payableGbp: 0, toDate: { earnedGbp: 0, advanceGivenGbp: 0, advanceRecoveredGbp: 0, advanceRemainingGbp: 0 } };
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: {
   notFound: () => { throw new Error("NOT_FOUND"); },
@@ -91,7 +91,7 @@ mock.module(file("../services/finance.service.ts"), { namedExports: {
   },
 } });
 
-beforeEach(() => { ownReads = []; ownShare = { percent: 70, shareGbp: 0, advanceAppliedGbp: 0, advanceRemainingGbp: 0, payableGbp: 0 }; role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; revenueCohorts = []; cohortColumn = true; scopes = []; feeScopes = []; });
+beforeEach(() => { ownReads = []; ownShare = { percent: 70, shareGbp: 0, advanceAppliedGbp: 0, advanceRemainingGbp: 0, payableGbp: 0, toDate: { earnedGbp: 0, advanceGivenGbp: 0, advanceRecoveredGbp: 0, advanceRemainingGbp: 0 } }; role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; revenueCohorts = []; cohortColumn = true; scopes = []; feeScopes = []; });
 const page = async (query: { period?: string; host?: string } = {}) => (await import("../app/seerah/classroom/teaching/revenue/page")).default({ searchParams: Promise.resolve(query) });
 
 test("signed-out visitors are sent to sign in and nothing is read", async () => {
@@ -190,11 +190,17 @@ test("an assigned cohort with nothing earned in the month shows the normal layou
 test("the teacher sees only their own share and advance: no revenue totals, refunds, expenses, partner money or the other share", async () => {
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
   revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }];
-  ownShare = { percent: 70, shareGbp: 56000, advanceAppliedGbp: 30000, advanceRemainingGbp: 0, payableGbp: 26000 };
+  ownShare = { percent: 70, shareGbp: 56000, advanceAppliedGbp: 20000, advanceRemainingGbp: 0, payableGbp: 36000, toDate: { earnedGbp: 91000, advanceGivenGbp: 30000, advanceRecoveredGbp: 30000, advanceRemainingGbp: 0 } };
   const text = walk(await page({ period: "2026-11" })).text.join(" ");
   assert.ok(text.includes("£560.00"));
+  assert.ok(text.includes("£200.00"));
+  assert.ok(text.includes("£360.00"));
+  // The to-date summary: total earned and the advance recovery, GBP only.
+  assert.ok(text.includes("Total earned to date"));
+  assert.ok(text.includes("£910.00"));
+  assert.ok(text.includes("Recovered so far"));
+  assert.ok(text.includes("Still to recover"));
   assert.ok(text.includes("£300.00"));
-  assert.ok(text.includes("£260.00"));
   for (const hidden of ["Recognised", "recognised", "Expense", "expense", "30%", "Refund", "refund", "Partner", "partner", "Stripe", "Areej"])
     assert.ok(!text.includes(hidden), hidden);
 });

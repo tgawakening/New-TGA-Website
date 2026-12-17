@@ -5,19 +5,19 @@ import { SIRAH_BATCH, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { karachiMonth, reportPeriod } from "@/lib/sirah/course-revenue-period";
 import { registerFeeStatus } from "@/lib/sirah/register-sheet-rows";
 import {
-  ANNUAL_RECOGNITION_MONTHS,
   DEFAULT_FX_RATES,
   financeAccount,
   financeMonthTotals,
+  monthNumber,
   pendingExpected,
   shiftMonth,
-  teacherSplit,
+  teacherSplitSeries,
   toGbpPence,
   type FinancePayment,
   type FinanceRefund,
   type FxRates,
 } from "@/lib/sirah/finance";
-import { outstandingAdvances, resolveSharePercent } from "@/lib/lms/teacher-earnings";
+import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
 import { teacherAdvanceHistory } from "./teacher-advances.service";
 
@@ -50,32 +50,27 @@ export function financePeriod(value: string | undefined, now = new Date()) {
 }
 
 /**
- * One month's cash received, recognised revenue, refunds and advance held,
- * per account and currency and in GBP. Payments from the 11 months before
- * are read too, because an annual payment is still being earned for 12 months.
- * A refund is dated by its verification (REFUND_VERIFIED audit), else by the
- * refund event itself; a manual refund counts once SENT, in the month of its
- * date. A referral partner's PAID remittance counts in the month it is for.
+ * Every money movement the finance rules count, up to `end`, read once: FIRST
+ * and RENEWAL payment events with their Asia/Karachi month (annual ones are
+ * spread by the rules), PAID partner remittances in the month they are for,
+ * system refunds dated by their verification (REFUND_VERIFIED audit, else the
+ * refund event) and manual refunds once SENT, in the month of their date.
+ * Shared by the month report and the teacher split so they cannot diverge.
  */
-export async function financeMonthReport(month: string | undefined, now = new Date()) {
-  const period = financePeriod(month, now);
-  const first = reportPeriod(shiftMonth(period.key, -(ANNUAL_RECOGNITION_MONTHS - 1)), now);
-  const end = period.end!;
-  const dayStart = new Date(`${period.key}-01T00:00:00.000Z`), dayEnd = new Date(`${shiftMonth(period.key, 1)}-01T00:00:00.000Z`);
-  const [rates, events, refunds, manualRefunds, remittances, upcoming] = await Promise.all([
+async function financeLedger(end: Date) {
+  const endMonth = karachiMonth(new Date(end.getTime() - 1));
+  const [rates, events, refunds, manualRefunds, remittances] = await Promise.all([
     financeRates(),
     prisma.sirahPaymentEvent.findMany({
-      where: { kind: { in: ["FIRST", "RENEWAL"] }, createdAt: { gte: first.start ?? undefined, lt: end }, order: FINANCE_ORDER_WHERE },
+      where: { kind: { in: ["FIRST", "RENEWAL"] }, createdAt: { lt: end }, order: FINANCE_ORDER_WHERE },
       select: { provider: true, amountMinor: true, currency: true, createdAt: true, order: { select: { plan: true, method: true } } },
     }),
     prisma.sirahPaymentEvent.findMany({
       where: { kind: "REFUND", createdAt: { lt: end }, order: FINANCE_ORDER_WHERE },
       select: { id: true, provider: true, amountMinor: true, currency: true, createdAt: true, order: { select: { method: true, audits: { where: { action: "REFUND_VERIFIED" }, select: { detail: true, createdAt: true } } } } },
     }),
-    // Manual refunds dated in this month: SENT ones are deducted, PENDING ones are listed only.
-    prisma.manualRefund.findMany({ where: { occurredOn: { gte: dayStart, lt: dayEnd } }, orderBy: [{ occurredOn: "asc" }, { createdAt: "asc" }] }),
-    prisma.partnerRemittance.findMany({ where: { periodMonth: period.key }, orderBy: { createdAt: "asc" } }),
-    prisma.partnerRemittance.findMany({ where: { status: "UPCOMING", NOT: { periodMonth: period.key } }, orderBy: [{ periodMonth: "asc" }, { createdAt: "asc" }] }),
+    prisma.manualRefund.findMany({ where: { status: "SENT" }, select: { account: true, currency: true, amountMinor: true, occurredOn: true } }),
+    prisma.partnerRemittance.findMany({ where: { status: "PAID" }, select: { currency: true, amountMinor: true, periodMonth: true } }),
   ]);
   const payments: FinancePayment[] = events.map(event => ({
     account: financeAccount(event.provider || event.order.method),
@@ -84,18 +79,37 @@ export async function financeMonthReport(month: string | undefined, now = new Da
     month: karachiMonth(event.createdAt),
     annual: event.order.plan === "ANNUAL",
   }));
+  for (const remittance of remittances)
+    payments.push({ account: "PARTNER", currency: remittance.currency, amountMinor: remittance.amountMinor, month: remittance.periodMonth, annual: false });
   const refundRows: FinanceRefund[] = refunds.map(event => {
     const audit = event.order.audits.find(item => item.detail && typeof item.detail === "object" && !Array.isArray(item.detail) && (item.detail as { refundId?: unknown }).refundId === event.id);
     return { account: financeAccount(event.provider || event.order.method), currency: event.currency, amountMinor: event.amountMinor, month: karachiMonth(audit?.createdAt ?? event.createdAt) };
   });
   for (const refund of manualRefunds)
-    if (refund.status === "SENT") refundRows.push({ account: refund.account, currency: refund.currency, amountMinor: refund.amountMinor, month: period.key });
-  for (const remittance of remittances)
-    if (remittance.status === "PAID") payments.push({ account: "PARTNER", currency: remittance.currency, amountMinor: remittance.amountMinor, month: period.key, annual: false });
+    refundRows.push({ account: refund.account, currency: refund.currency, amountMinor: refund.amountMinor, month: refund.occurredOn.toISOString().slice(0, 7) });
+  const inRange = (month: string) => monthNumber(month) <= monthNumber(endMonth);
+  return { rates, payments: payments.filter(item => inRange(item.month)), refunds: refundRows.filter(item => inRange(item.month)) };
+}
+
+/**
+ * One month's cash received, recognised revenue, refunds and advance held,
+ * per account and currency and in GBP (rules: lib/sirah/finance.ts), plus
+ * that month's manual refunds and partner remittances for the record lists.
+ */
+export async function financeMonthReport(month: string | undefined, now = new Date()) {
+  const period = financePeriod(month, now);
+  const dayStart = new Date(`${period.key}-01T00:00:00.000Z`), dayEnd = new Date(`${shiftMonth(period.key, 1)}-01T00:00:00.000Z`);
+  const [ledger, manualRefunds, remittances, upcoming] = await Promise.all([
+    financeLedger(period.end!),
+    // Manual refunds dated in this month: SENT ones are deducted, PENDING ones are listed only.
+    prisma.manualRefund.findMany({ where: { occurredOn: { gte: dayStart, lt: dayEnd } }, orderBy: [{ occurredOn: "asc" }, { createdAt: "asc" }] }),
+    prisma.partnerRemittance.findMany({ where: { periodMonth: period.key }, orderBy: { createdAt: "asc" } }),
+    prisma.partnerRemittance.findMany({ where: { status: "UPCOMING", NOT: { periodMonth: period.key } }, orderBy: [{ periodMonth: "asc" }, { createdAt: "asc" }] }),
+  ]);
   return {
     period,
-    rates,
-    ...financeMonthTotals(period.key, payments, refundRows, rates),
+    rates: ledger.rates,
+    ...financeMonthTotals(period.key, ledger.payments, ledger.refunds, ledger.rates),
     records: { manualRefunds, remittances, upcomingRemittances: upcoming },
   };
 }
@@ -143,35 +157,59 @@ export async function financeExpenses(month: string) {
   return prisma.expense.findMany({ where: { periodMonth: month }, orderBy: { createdAt: "asc" } });
 }
 
-/** Minor amounts per currency to one pence total; currencies without a rate are named. */
-function sumGbp(items: { currency: string; amountMinor: number }[], rates: FxRates, unconverted: Set<string>) {
-  let total = 0;
-  for (const item of items) {
-    const pence = toGbpPence(item.amountMinor, item.currency, rates);
-    if (pence === null) unconverted.add(item.currency); else total += pence;
-  }
-  return total;
-}
-
 /**
- * One teacher's split of a month (lib/sirah/finance.ts teacherSplit), from
- * the SAME recognised revenue in GBP as the admin Finance page
- * (financeMonthReport), less the month's expenses, at the host's agreed
- * share, with their outstanding advance (TeacherAdvance, every currency
- * converted to GBP) recovered from it. For the admin page: it carries
- * expenses and the other share. Teachers get teacherOwnShare instead.
+ * One teacher's split, month by month from the first month with any money,
+ * advance or expense up to the current month (lib/sirah/finance.ts
+ * teacherSplitSeries). Each month's base is the SAME figure as the Finance
+ * page: recognised revenue in GBP (partner remittances included) less that
+ * month's refunds (system + manual) less its expenses, at the host's agreed
+ * share. Advances (TeacherAdvance, every currency in GBP) are recovered from
+ * the shares in order, so each pound is recovered once. `month` picks the
+ * month returned in full; `toDate` runs to the current month. For the admin
+ * page: it carries expenses, refunds and the other share. Teachers get
+ * teacherOwnShare instead.
  */
 export async function financeTeacherSplit(month: string | undefined, host: { id: string; percent: number }, now = new Date()) {
-  const report = await financeMonthReport(month, now);
-  const [expenses, history] = await Promise.all([financeExpenses(report.period.key), teacherAdvanceHistory([host.id])]);
-  const unconverted = new Set(report.unconverted);
-  const expensesGbp = sumGbp(expenses, report.rates, unconverted);
-  const outstandingAdvanceGbp = sumGbp(outstandingAdvances(history), report.rates, unconverted);
+  const period = financePeriod(month, now);
+  const current = financePeriod(undefined, now);
+  const [ledger, expenses, history] = await Promise.all([
+    financeLedger(current.end!),
+    prisma.expense.findMany({ where: { periodMonth: { lte: current.key } }, orderBy: { createdAt: "asc" } }),
+    teacherAdvanceHistory([host.id]),
+  ]);
+  const unconverted = new Set<string>();
+  const gbp = (minor: number, currency: string) => {
+    const pence = toGbpPence(minor, currency, ledger.rates);
+    if (pence === null) { unconverted.add(currency); return 0; }
+    return pence;
+  };
+  const advances = history.map(entry => ({ month: entry.occurredOn.toISOString().slice(0, 7), gbp: gbp(entry.amountMinor, entry.currency) }));
+  const starts = [...ledger.payments.map(item => item.month), ...ledger.refunds.map(item => item.month), ...expenses.map(item => item.periodMonth), period.key];
+  const first = starts.reduce((min, key) => (monthNumber(key) < monthNumber(min) ? key : min), current.key);
+  const months: string[] = [];
+  for (let key = first; monthNumber(key) <= monthNumber(current.key); key = shiftMonth(key, 1)) months.push(key);
+  const totals = new Map(months.map(key => [key, financeMonthTotals(key, ledger.payments, ledger.refunds, ledger.rates)]));
+  for (const value of totals.values()) value.unconverted.forEach(code => unconverted.add(code));
+  const series = teacherSplitSeries({
+    months,
+    percent: host.percent,
+    advances,
+    month: key => ({
+      recognisedGbp: totals.get(key)!.gbp.recognised,
+      refundsGbp: totals.get(key)!.gbp.refunds,
+      expensesGbp: expenses.filter(item => item.periodMonth === key).reduce((sum, item) => sum + gbp(item.amountMinor, item.currency), 0),
+    }),
+  });
+  const selected = series.months.find(item => item.month === period.key)!;
+  const partner = totals.get(period.key)!.accounts.find(item => item.account === "PARTNER");
   return {
-    period: report.period,
-    expenses,
+    period,
+    ...selected,
+    /** Partner remittances inside recognisedGbp, shown on the admin page so the total is transparent. */
+    partnerGbp: partner?.gbp.recognised ?? 0,
+    expenses: expenses.filter(item => item.periodMonth === period.key),
+    toDate: series.toDate,
     unconverted: [...unconverted].sort(),
-    ...teacherSplit({ recognisedGbp: report.gbp.recognised, expensesGbp, percent: host.percent, outstandingAdvanceGbp }),
   };
 }
 
@@ -179,9 +217,10 @@ export type FinanceTeacherSplit = Awaited<ReturnType<typeof financeTeacherSplit>
 
 /**
  * What the teacher's own Earnings page may show: their percent, their share,
- * the advance recovered from it, the advance still outstanding and what is
- * payable. Never recognised revenue, accounts, partner money, refunds,
- * expenses or the other share.
+ * the advance recovered from it, the advance still outstanding, what is
+ * payable, and the GBP "to date" summary (share earned, advance given,
+ * recovered, remaining). Never recognised revenue, accounts, partner money,
+ * refunds, expenses or the other share.
  */
 export async function teacherOwnShare(month: string | undefined, host: { id: string; percent: number }, now = new Date()) {
   const split = await financeTeacherSplit(month, host, now);
@@ -192,6 +231,12 @@ export async function teacherOwnShare(month: string | undefined, host: { id: str
     advanceAppliedGbp: split.advanceAppliedGbp,
     advanceRemainingGbp: split.advanceRemainingGbp,
     payableGbp: split.payableGbp,
+    toDate: {
+      earnedGbp: split.toDate.earnedGbp,
+      advanceGivenGbp: split.toDate.advanceGivenGbp,
+      advanceRecoveredGbp: split.toDate.advanceRecoveredGbp,
+      advanceRemainingGbp: split.toDate.advanceRemainingGbp,
+    },
   };
 }
 

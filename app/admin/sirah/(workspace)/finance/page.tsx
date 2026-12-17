@@ -52,6 +52,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     financeRevenuePartners(),
   ]);
   const { period, gbp } = report;
+  const partnerGbp = report.accounts.find(account => account.account === "PARTNER")?.gbp ?? null;
   // The split for planning reads the same recognised revenue as this page (financeTeacherSplit).
   const [expenses, splits] = await Promise.all([
     financeExpenses(period.key),
@@ -86,8 +87,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     <section className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-gbp-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{period.label} · all accounts</p><h3 id="finance-gbp-heading">GBP grand total</h3><p>Every currency converted with the rates below.</p></div><span className={styles.sectionBadge}>GBP, approximate</span></div>
       <div className={styles.summary}>
-        <div className={styles.card}><h4>Cash received</h4><p>Payments that landed</p><p className={f.big}>{formatGbp(gbp.cash)}</p></div>
-        <div className={styles.card}><h4>Recognised</h4><p>Earned this month</p><p className={f.big}>{formatGbp(gbp.recognised)}</p></div>
+        <div className={styles.card}><h4>Cash received</h4><p>Payments that landed</p><p className={f.big}>{formatGbp(gbp.cash)}</p><p className={f.cardNote}>Includes partner remittances: {formatGbp(partnerGbp?.cash ?? 0)}</p></div>
+        <div className={styles.card}><h4>Recognised</h4><p>Earned this month</p><p className={f.big}>{formatGbp(gbp.recognised)}</p><p className={f.cardNote}>Includes partner remittances: {formatGbp(partnerGbp?.recognised ?? 0)}</p></div>
         <div className={styles.card}><h4>Refunds</h4><p>Deducted this month</p><p className={`${f.big} ${gbp.refunds ? f.negative : ""}`}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</p></div>
         <div className={`${styles.card} ${styles.netCard}`}><h4>Recognised after refunds</h4><p>Recognised less refunds</p><p className={f.big}>{formatGbp(gbp.netRecognised)}</p></div>
         <div className={styles.card}><h4>Advance held</h4><p>Full-plan cash earned later</p><p className={f.big}>{formatGbp(gbp.advanceHeld)}</p></div>
