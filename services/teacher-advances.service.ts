@@ -44,6 +44,51 @@ export async function setHostSharePercent(hostId: string, input: string, actor: 
   });
 }
 
+/**
+ * Every Sīrah cohort with the host it is assigned to for revenue
+ * (SirahCohort.revenueHostId), newest batch first. Null before the
+ * cohort-revenue migration is applied, so the admin page hides the control.
+ */
+export async function cohortRevenueAssignments() {
+  try {
+    return await prisma.sirahCohort.findMany({ select: { batchCode: true, revenueHostId: true }, orderBy: { batchCode: "desc" } });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2021" || error.code === "P2022")) return null;
+    throw error;
+  }
+}
+
+/**
+ * Assign a cohort's revenue to a teacher (an active Zoom host), or clear it
+ * with an empty hostId. The teacher's earnings then include that cohort,
+ * whether or not it has live sessions. Audited with the before and after host.
+ */
+export async function setCohortRevenueHost(batchCode: string, hostId: string, actor: string) {
+  const code = batchCode.trim();
+  const next = hostId.trim() || null;
+  if (!code) throw new TeacherRevenueError("Choose a cohort.");
+  return prisma.$transaction(async tx => {
+    const cohort = await tx.sirahCohort.findUnique({ where: { batchCode: code }, select: { batchCode: true, revenueHostId: true } });
+    if (!cohort) throw new TeacherRevenueError("That cohort no longer exists.");
+    const current = typeof cohort.revenueHostId === "string" && cohort.revenueHostId ? cohort.revenueHostId : null;
+    if (current === next) return { changed: false as const, batchCode: code, from: null, to: null };
+    const ids = [current, next].filter((id): id is string => Boolean(id));
+    const hosts = ids.length ? await tx.zoomHost.findMany({ where: { id: { in: ids } }, select: { id: true, email: true, active: true } }) : [];
+    const to = next ? hosts.find(host => host.id === next) ?? null : null;
+    if (next && (!to || !to.active)) throw new TeacherRevenueError("That active host no longer exists.");
+    const from = current ? hosts.find(host => host.id === current) ?? { id: current, email: "", active: false } : null;
+    await tx.sirahCohort.update({ where: { batchCode: code }, data: { revenueHostId: next } });
+    const audited = to ?? from;
+    if (audited?.email) {
+      await tx.sirahAccessAudit.create({ data: {
+        actor, action: to ? "REVENUE_COHORT_ASSIGNED" : "REVENUE_COHORT_UNASSIGNED", targetEmail: audited.email,
+        fromStatus: from ? "ASSIGNED" : "NONE", toStatus: code.slice(0, 32),
+      } });
+    }
+    return { changed: true as const, batchCode: code, from: from ? { id: from.id, email: from.email } : null, to: to ? { id: to.id, email: to.email } : null };
+  });
+}
+
 export type AdvanceInput = { kind: "ADVANCE" | "REDUCTION"; amount: string; currency: string; reason: string; date: string };
 
 /**

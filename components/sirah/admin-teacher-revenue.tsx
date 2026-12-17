@@ -22,8 +22,12 @@ const stamp = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short",
  * action re-checks it): revenue-partner access, each teacher's agreed share
  * and their advances ledger with its history.
  */
-export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, setShare, recordAdvance }: { hosts: RevenueHost[]; schemaReady: boolean; today: string; setPartner: Action; setShare: Action; recordAdvance: Action }) {
+export type RevenueCohort = { batchCode: string; revenueHostId: string | null };
+
+export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, setShare, recordAdvance, cohorts, assignCohort }: { hosts: RevenueHost[]; schemaReady: boolean; today: string; setPartner: Action; setShare: Action; recordAdvance: Action; cohorts: RevenueCohort[] | null; assignCohort: Action }) {
+  const hostEmail = new Map(hosts.map(host => [host.id, host.email]));
   return (
+    <>
     <section id="revenue-partners" className={styles.card}>
       <div className={styles.cardHead}>
         <h3 className={styles.cardTitle}>Revenue partners, shares and advances</h3>
@@ -60,6 +64,11 @@ export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, set
                   <span className={styles.help}>{share ? `Currently ${share}%.` : `Using the default ${SIRAH_TEACHER_SHARE_PERCENT}%.`}</span>
                 </form>
 
+                {cohorts ? (
+                  <p className={styles.help}>
+                    Cohorts assigned for revenue: {cohorts.filter(cohort => cohort.revenueHostId === host.id).map(cohort => cohort.batchCode).join(", ") || "none"} (plus the cohorts of any live classes they host)
+                  </p>
+                ) : null}
                 <p className={styles.help}>
                   Outstanding advances: {outstanding.length ? outstanding.map(item => money(item.amountMinor, item.currency)).join(", ") : "none"}
                 </p>
@@ -123,5 +132,45 @@ export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, set
         <p className={styles.emptyLine}>No active Zoom host is registered.</p>
       )}
     </section>
+
+    {cohorts ? (
+      <section id="revenue-cohorts" className={styles.card}>
+        <div className={styles.cardHead}>
+          <h3 className={styles.cardTitle}>Cohort revenue</h3>
+          <p className={styles.cardLede}>
+            Choose the teacher whose earnings include each cohort&apos;s revenue. A teacher also earns from the cohorts of the live classes they host, so this is needed only for a cohort run without live classes, or to make the assignment explicit. Each change is recorded in the activity log.
+          </p>
+        </div>
+        {cohorts.length ? (
+          <ul className={styles.rows}>
+            {cohorts.map(cohort => {
+              const assigned = cohort.revenueHostId;
+              const unknown = assigned && !hostEmail.has(assigned);
+              return (
+                <li key={cohort.batchCode} className={styles.row}>
+                  <form action={assignCohort} className={styles.inlineForm} aria-label={`Revenue teacher for ${cohort.batchCode}`}>
+                    <input type="hidden" name="batchCode" value={cohort.batchCode} />
+                    <strong>{cohort.batchCode}</strong>
+                    <label className={styles.field}>
+                      <span className={styles.label}>Teacher</span>
+                      <select className={styles.input} name="hostId" defaultValue={assigned ?? ""}>
+                        <option value="">Not assigned</option>
+                        {unknown ? <option value={assigned}>Inactive host ({assigned})</option> : null}
+                        {hosts.map(host => <option key={host.id} value={host.id}>{host.email}{host.revenuePartner ? "" : " (no revenue access)"}</option>)}
+                      </select>
+                    </label>
+                    <button type="submit" className={styles.secondarySmall}>Save</button>
+                    <span className={`${styles.status} ${assigned ? styles.statusLive : ""}`}>{assigned ? `Assigned to ${hostEmail.get(assigned) ?? "an inactive host"}` : "Not assigned"}</span>
+                  </form>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className={styles.emptyLine}>No Sīrah cohort exists yet.</p>
+        )}
+      </section>
+    ) : null}
+    </>
   );
 }

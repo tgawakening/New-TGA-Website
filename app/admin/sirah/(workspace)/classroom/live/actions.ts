@@ -11,7 +11,7 @@ import { cancelSession, createSession, LmsSessionError, updateSession } from "@/
 import { notifySessionScheduled, notifySessionTimeChanged } from "@/lib/lms/notifications";
 import { notifyLater } from "@/lib/lms/notify-later";
 import { prisma } from "@/lib/prisma";
-import { recordTeacherAdvance, setHostSharePercent, TeacherRevenueError } from "@/services/teacher-advances.service";
+import { recordTeacherAdvance, setCohortRevenueHost, setHostSharePercent, TeacherRevenueError } from "@/services/teacher-advances.service";
 import { RecordingActionError, retryRecordingAsset, setRecordingVisibility } from "@/lib/lms/recordings";
 import { zonedLocalToUtc } from "@/lib/sirah/classroom";
 import { ZoomApiError } from "@/lib/zoom/client";
@@ -315,6 +315,21 @@ export async function setRevenueSharePercent(form: FormData) {
   if (result.changed) await recordAdminAction(access.actor, { action: "REVENUE_SHARE_SET", targetType: "zoom_host", targetId: hostId, details: { value: result.value } });
   revalidatePath("/seerah/classroom/teaching/revenue");
   done(!result.changed ? "Share unchanged." : result.value === null ? "Share cleared; the course default applies." : `Share set to ${Number(result.value)}%.`, "", "revenue-partners");
+}
+
+/** Assign a cohort's revenue to a teacher, or clear it. Super admin only; audited. */
+export async function setCohortRevenueHostAction(form: FormData) {
+  const access = await getSirahWorkspaceAccess();
+  if (!access || access.role !== "SUPER_ADMIN") redirect("/admin/sirah");
+  const batchCode = text(form, "batchCode");
+  let result: Awaited<ReturnType<typeof setCohortRevenueHost>>;
+  try { result = await setCohortRevenueHost(batchCode, text(form, "hostId"), access.actor.email || "Super Admin"); }
+  catch (failure) { back({ error: failure instanceof TeacherRevenueError ? failure.message : describe(failure), anchor: "revenue-cohorts" }); }
+  if (result.changed) {
+    await recordAdminAction(access.actor, { action: result.to ? "REVENUE_COHORT_ASSIGNED" : "REVENUE_COHORT_UNASSIGNED", targetType: "sirah_cohort", targetId: result.batchCode, details: { from: result.from, to: result.to } });
+  }
+  revalidatePath("/seerah/classroom/teaching/revenue");
+  done(!result.changed ? "Assignment unchanged." : result.to ? `${result.batchCode} revenue assigned to ${result.to.email}.` : `${result.batchCode} revenue unassigned.`, "", "revenue-cohorts");
 }
 
 /** Record an advance, or reduce one. Super admin only; each entry is kept with who and when. */

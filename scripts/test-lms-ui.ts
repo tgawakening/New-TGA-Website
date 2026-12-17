@@ -961,6 +961,45 @@ describe("teacher portal", () => {
     assert.deepEqual(table("teacherAdvance").map(row => row.amountMinor), [30000, -10000]);
   });
 
+  test("only super admins assign a cohort's revenue to a teacher; unknown or inactive hosts are refused and every change is audited", async () => {
+    const { cohortRevenueAssignments } = await import("../services/teacher-advances.service");
+    const cohort = () => table("sirahCohort").find(row => row.batchCode === SIRAH_BATCH)!;
+    const form = new FormData(); form.set("batchCode", SIRAH_BATCH); form.set("hostId", "host_1");
+    access = { role: "MANAGER" };
+    assert.equal((await outcome(() => actions.setCohortRevenueHostAction(form))).redirect, "/admin/sirah");
+    assert.equal(cohort().revenueHostId ?? null, null);
+    access = { role: "SUPER_ADMIN" };
+    assert.match((await outcome(() => actions.setCohortRevenueHostAction(form))).redirect || "", /revenue\+assigned\+to\+teacher%40example\.test.*#revenue-cohorts/);
+    assert.equal(cohort().revenueHostId, "host_1");
+    const assigned = table("sirahAccessAudit").find(row => row.action === "REVENUE_COHORT_ASSIGNED")!;
+    assert.deepEqual([assigned.actor, assigned.targetEmail, assigned.fromStatus, assigned.toStatus], ["admin@example.test", "teacher@example.test", "NONE", SIRAH_BATCH]);
+    // Saving the same teacher again changes nothing and writes no audit row.
+    const audits = table("sirahAccessAudit").length;
+    assert.match((await outcome(() => actions.setCohortRevenueHostAction(form))).redirect || "", /Assignment\+unchanged/);
+    assert.equal(table("sirahAccessAudit").length, audits);
+    // An unknown or inactive host, a malformed id and an unknown cohort are refused without changing the assignment.
+    table("zoomHost").push({ id: "host_off", zoomUserId: "zoom_off", email: "old@example.test", active: false, licensed: false });
+    for (const [batchCode, hostId, error] of [[SIRAH_BATCH, "host_off", /active\+host/], [SIRAH_BATCH, "nobody", /active\+host/], [SIRAH_BATCH, "bad id!", /active\+host/], ["no-such-cohort", "host_1", /cohort\+no\+longer/]] as const) {
+      const bad = new FormData(); bad.set("batchCode", batchCode); bad.set("hostId", hostId);
+      assert.match((await outcome(() => actions.setCohortRevenueHostAction(bad))).redirect || "", error);
+    }
+    assert.equal(cohort().revenueHostId, "host_1");
+    // Clearing it is audited against the teacher it was taken from.
+    form.set("hostId", "");
+    assert.match((await outcome(() => actions.setCohortRevenueHostAction(form))).redirect || "", /revenue\+unassigned/);
+    assert.equal(cohort().revenueHostId, null);
+    assert.ok(table("sirahAccessAudit").some(row => row.action === "REVENUE_COHORT_UNASSIGNED" && row.targetEmail === "teacher@example.test" && row.fromStatus === "ASSIGNED"));
+    assert.deepEqual((await cohortRevenueAssignments())?.map(row => row.batchCode).sort(), [SIRAH_BATCH, "other-cohort"].sort());
+    // The control is on the Live classes page for the Super Admin only.
+    cohort().revenueHostId = "host_1";
+    const admin = await render(AdminPage({ searchParams: Promise.resolve({}) }));
+    assert.match(admin, /id="revenue-cohorts"/);
+    assert.match(admin, new RegExp(`Assigned to teacher@example\\.test`));
+    assert.match(admin, new RegExp(`Cohorts assigned for revenue: ${SIRAH_BATCH}`));
+    access = { role: "MANAGER" };
+    assert.doesNotMatch(await render(AdminPage({ searchParams: Promise.resolve({}) })), /revenue-cohorts/);
+  });
+
   test("teachers can schedule only with their host and assigned cohort", async () => {
     const { scheduleTeacherSession } = await import("../app/seerah/classroom/teaching/actions");
     signIn(seedUser("teacher@example.test"));
