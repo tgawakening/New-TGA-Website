@@ -50,13 +50,15 @@ export function financePeriod(value: string | undefined, now = new Date()) {
  * per account and currency and in GBP. Payments from the 11 months before
  * are read too, because an annual payment is still being earned for 12 months.
  * A refund is dated by its verification (REFUND_VERIFIED audit), else by the
- * refund event itself.
+ * refund event itself; a manual refund counts once SENT, in the month of its
+ * date. A referral partner's PAID remittance counts in the month it is for.
  */
 export async function financeMonthReport(month: string | undefined, now = new Date()) {
   const period = financePeriod(month, now);
   const first = reportPeriod(shiftMonth(period.key, -(ANNUAL_RECOGNITION_MONTHS - 1)), now);
   const end = period.end!;
-  const [rates, events, refunds] = await Promise.all([
+  const dayStart = new Date(`${period.key}-01T00:00:00.000Z`), dayEnd = new Date(`${shiftMonth(period.key, 1)}-01T00:00:00.000Z`);
+  const [rates, events, refunds, manualRefunds, remittances, upcoming] = await Promise.all([
     financeRates(),
     prisma.sirahPaymentEvent.findMany({
       where: { kind: { in: ["FIRST", "RENEWAL"] }, createdAt: { gte: first.start ?? undefined, lt: end }, order: FINANCE_ORDER_WHERE },
@@ -66,6 +68,10 @@ export async function financeMonthReport(month: string | undefined, now = new Da
       where: { kind: "REFUND", createdAt: { lt: end }, order: FINANCE_ORDER_WHERE },
       select: { id: true, provider: true, amountMinor: true, currency: true, createdAt: true, order: { select: { method: true, audits: { where: { action: "REFUND_VERIFIED" }, select: { detail: true, createdAt: true } } } } },
     }),
+    // Manual refunds dated in this month: SENT ones are deducted, PENDING ones are listed only.
+    prisma.manualRefund.findMany({ where: { occurredOn: { gte: dayStart, lt: dayEnd } }, orderBy: [{ occurredOn: "asc" }, { createdAt: "asc" }] }),
+    prisma.partnerRemittance.findMany({ where: { periodMonth: period.key }, orderBy: { createdAt: "asc" } }),
+    prisma.partnerRemittance.findMany({ where: { status: "UPCOMING", NOT: { periodMonth: period.key } }, orderBy: [{ periodMonth: "asc" }, { createdAt: "asc" }] }),
   ]);
   const payments: FinancePayment[] = events.map(event => ({
     account: financeAccount(event.provider || event.order.method),
@@ -78,7 +84,16 @@ export async function financeMonthReport(month: string | undefined, now = new Da
     const audit = event.order.audits.find(item => item.detail && typeof item.detail === "object" && !Array.isArray(item.detail) && (item.detail as { refundId?: unknown }).refundId === event.id);
     return { account: financeAccount(event.provider || event.order.method), currency: event.currency, amountMinor: event.amountMinor, month: karachiMonth(audit?.createdAt ?? event.createdAt) };
   });
-  return { period, rates, ...financeMonthTotals(period.key, payments, refundRows, rates) };
+  for (const refund of manualRefunds)
+    if (refund.status === "SENT") refundRows.push({ account: refund.account, currency: refund.currency, amountMinor: refund.amountMinor, month: period.key });
+  for (const remittance of remittances)
+    if (remittance.status === "PAID") payments.push({ account: "PARTNER", currency: remittance.currency, amountMinor: remittance.amountMinor, month: period.key, annual: false });
+  return {
+    period,
+    rates,
+    ...financeMonthTotals(period.key, payments, refundRows, rates),
+    records: { manualRefunds, remittances, upcomingRemittances: upcoming },
+  };
 }
 
 export type FinanceMonthReport = Awaited<ReturnType<typeof financeMonthReport>>;

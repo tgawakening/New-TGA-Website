@@ -1,5 +1,7 @@
 import { Fragment } from "react";
 import { requireFinanceAccess } from "@/lib/sirah/finance-access";
+import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
+import { FxRates, ManualRefunds, PartnerRemittances } from "@/components/sirah/finance-records";
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
 import { formatGbp, type FinanceAccountMonth, type FinanceCurrencyLine } from "@/lib/sirah/finance";
@@ -36,9 +38,13 @@ function AccountCell({ account, column }: { account: FinanceAccountMonth; column
 /** Finance / Monthly revenue: the course's money for one month, by account,
  * live from the database (the finance methodology: lib/sirah/finance.ts).
  * Super Admin, Admin and Manager. Read-only. */
-export default async function FinancePage({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
-  const { roleLabel } = await requireFinanceAccess();
+export default async function FinancePage({ searchParams }: { searchParams: Promise<{ period?: string | string[]; notice?: string | string[]; error?: string | string[] }> }) {
+  const { role, roleLabel } = await requireFinanceAccess();
+  // Records are kept by the Super Admin and Admins; Managers view only (actions re-check).
+  const canEdit = role === "SUPER_ADMIN";
   const params = await searchParams;
+  const notice = typeof params.notice === "string" ? params.notice.slice(0, 200) : null;
+  const error = typeof params.error === "string" ? params.error.slice(0, 200) : null;
   const now = new Date();
   const [report, standing] = await Promise.all([
     financeMonthReport(typeof params.period === "string" ? params.period : undefined, now),
@@ -54,8 +60,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
   return <div className={styles.report}>
     <header className={styles.header}>
-      <div><p className={styles.eyebrow}>{roleLabel} · read-only</p><h2>Finance · Monthly revenue</h2><p>What the course received and earned each month, by account, with one GBP total.</p></div>
+      <div><p className={styles.eyebrow}>{roleLabel}{canEdit ? "" : " · read-only"}</p><h2>Finance · Monthly revenue</h2><p>What the course received and earned each month, by account, with one GBP total.</p></div>
     </header>
+
+    {notice ? <p className={f.flash} role="status">{notice}</p> : null}
+    {error ? <p className={f.flashError} role="alert">{error}</p> : null}
 
     <section className={`ga-admin-workspace-card ${styles.periodBar}`} aria-label="Report month">
       <div><p className={styles.eyebrow}>Month · Asia/Karachi</p><h3>{period.label}</h3><p>Cash and refunds use the date money moved. Pending and Expected show the position now.</p></div>
@@ -89,8 +98,11 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         </tr>)}</tbody>
         <tfoot><tr><th scope="row">Total in GBP</th>{COLUMNS.map(column => <td key={column.key} data-label={column.label}><span className={f.gbpTotal}>{formatGbp(gbp[column.gbp])}</span></td>)}</tr></tfoot>
       </table></div>
-      <p className={styles.tableFootnote}>Referral partner remittances are not payments in this system and are recorded separately.</p>
+      <p className={styles.tableFootnote}>Refunds include manual refunds marked sent. The partner line counts remittances marked paid for this month.</p>
     </section>
+
+    <ManualRefunds rows={report.records.manualRefunds} period={period.key} today={pakistanCalendarDate(now)} canEdit={canEdit} />
+    <PartnerRemittances rows={report.records.remittances} upcoming={report.records.upcomingRemittances} period={period.key} canEdit={canEdit} />
 
     <section className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-pending-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Now · {dated.format(now)}</p><h3 id="finance-pending-heading">Pending vs Expected</h3><p>From each student&apos;s fee status, as on the register sheet. Current batch, TGA&apos;s own students.</p></div></div>
@@ -116,6 +128,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       </table></div> : <p className={styles.muted}>No student has committed to a payment date.</p>}
     </section>
 
+    <FxRates rates={rates} period={period.key} canEdit={canEdit} />
+
     <details className={`ga-admin-workspace-card ${styles.details}`}>
       <summary>Rates and how these figures are worked out</summary>
       <ul className={f.notes}>
@@ -123,7 +137,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         {unconverted.length ? <li className={f.negative}>No rate for {unconverted.join(", ")}: those amounts are left out of the GBP figures.</li> : null}
         <li>Cash received is every verified first and renewal payment in the month. Failed payments and refunds are not received money.</li>
         <li>Monthly-plan payments are recognised in the month paid. A full-plan (annual) payment is recognised 1/12 a month from the month paid; the rest is advance held.</li>
-        <li>Refunds come off the month they happened, dated by when the refund was verified.</li>
+        <li>Refunds come off the month they happened: system refunds by when they were verified, manual refunds by their date once marked sent.</li>
+        <li>A referral partner&apos;s remittance marked paid counts as received and recognised in the month it is for.</li>
         <li>Test orders and records excluded as test or junk are left out of every figure.</li>
       </ul>
     </details>
