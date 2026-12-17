@@ -102,11 +102,11 @@ export async function resourceCohortId(resource: Pick<LmsResource, "cohortId" | 
 }
 
 /** A host may manage the resources of the sessions they are the assigned host of. */
-export async function hostMaySessionResources(identity: { email: string } | null, sessionId: string) {
+export async function hostMaySessionResources(identity: { id: string; email: string } | null, sessionId: string) {
   if (!identity) return false;
   const session = await prisma.lmsSession.findUnique({
     where: { id: sessionId },
-    select: { zoomHost: { select: { email: true, active: true } } },
+    select: { zoomHost: { select: { email: true, active: true, userId: true } } },
   });
   return Boolean(session && isAssignedHost(identity, session.zoomHost));
 }

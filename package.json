@@ -63,6 +63,7 @@
     "test:admin-receipt-upload": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-admin-receipt-upload.ts scripts/test-admin-receipt-upload-api.ts",
     "test:profile-email": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-profile-email.ts",
     "test:password-reset": "node --conditions=react-server --import tsx --test scripts/test-password-reset.ts",
+    "test:account-email-change": "node --conditions=react-server --import tsx --test scripts/test-account-email-change.ts",
     "test:messaging": "node --conditions=react-server --import tsx --test scripts/test-messaging-policy.ts scripts/test-messaging-upload.ts",
     "test:messaging-integration": "node --experimental-test-module-mocks --conditions=react-server --import tsx --test scripts/test-messaging-integration.ts",
     "test:external-origin": "node --import tsx --test scripts/test-external-origin.ts",

@@ -66,9 +66,29 @@ export async function studentMayJoinCohort(userId: string, cohortId: string, now
   return access.allowed && access.cohortId === cohortId;
 }
 
-/** The session's assigned host: a signed-in account whose email is the active ZoomHost's email. */
-export function isAssignedHost(identity: { email: string } | null, host: Pick<ZoomHost, "email" | "active">) {
-  return Boolean(identity && host.active && identity.email.trim().toLowerCase() === host.email.trim().toLowerCase());
+/** The session's assigned host: the signed-in account the active ZoomHost
+ * is pinned to (host.userId, set when that teacher changed their sign-in
+ * email), or, for a host not pinned to an account, the account whose email is
+ * the host's email. A pinned host is never matched by email, so an address a
+ * teacher has moved away from carries no host access. */
+export function isAssignedHost(identity: { id: string; email: string } | null, host: Pick<ZoomHost, "email" | "active" | "userId">) {
+  if (!identity || !host.active) return false;
+  const pinned = pinnedAccount(host);
+  if (pinned) return pinned === identity.id;
+  return identity.email.trim().toLowerCase() === host.email.trim().toLowerCase();
+}
+
+/** Whether an address would make its account a host by email alone: an
+ * unpinned ZoomHost (active or not) carries it. Such an address cannot be
+ * taken as a new sign-in email. */
+export function emailMatchesUnpinnedHost(email: string, hosts: Pick<ZoomHost, "email" | "userId">[]) {
+  const wanted = email.trim().toLowerCase();
+  return hosts.some((host) => !pinnedAccount(host) && host.email.trim().toLowerCase() === wanted);
+}
+
+/** The account a host is pinned to, or null: only a non-empty id counts. */
+function pinnedAccount(host: Pick<ZoomHost, "userId">) {
+  return typeof host.userId === "string" && host.userId ? host.userId : null;
 }
 
 /** Only redirect to Zoom's own HTTPS hosts, whatever the stored or fetched URL says. */

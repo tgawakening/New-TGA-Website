@@ -34,7 +34,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const session = await prisma.lmsSession.findUnique({
     where: { id },
-    select: { id: true, title: true, zoomMeetingId: true, startsAt: true, durationMin: true, status: true, joinUrlEncrypted: true, zoomHost: { select: { email: true, active: true } } },
+    select: { id: true, title: true, zoomMeetingId: true, startsAt: true, durationMin: true, status: true, joinUrlEncrypted: true, zoomHost: { select: { email: true, active: true, userId: true } } },
   });
   if (!session) return lmsNotice(404, "Class not found", "This class link is not valid.");
   if (!isAssignedHost(identity, session.zoomHost) && !(await maySupportLiveClass(request, identity)))

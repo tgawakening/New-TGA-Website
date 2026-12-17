@@ -70,7 +70,7 @@ function studentProgress(data: Progress | null, studentId: string) {
 
 /** Cohorts whose students this staff member may start a thread with. */
 async function staffCohorts(actor: MessagingActor) {
-  if (actor.role === "TEACHER") return teacherProgressCohorts({ email: actor.email });
+  if (actor.role === "TEACHER") return teacherProgressCohorts({ id: actor.userId ?? "", email: actor.email });
   return (await progressScope("admin"))?.cohorts ?? [];
 }
 

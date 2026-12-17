@@ -8,15 +8,16 @@ import { hostsForIdentity, lmsSessionsAvailable } from "@/lib/lms/schedule";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isProtectedSuperAdminEmail } from "@/lib/sirah/team-guard";
 import { profileUpdateSchema } from "@/lib/validations/profile";
+import { EMAIL_IN_USE, emailCarriesAccess } from "@/services/account-email.service";
 
-const EMAIL_IN_USE = "That email is already in use by another account.";
 class EmailInUseError extends Error {}
 
-/** Emails that carry access by themselves: an active Zoom host's email makes
- * the account holding it a teacher, and the Super Admin's is reserved. */
-async function emailCarriesAccess(email: string) {
-  if (isProtectedSuperAdminEmail(email)) return true;
-  return (await lmsSessionsAvailable()) && (await hostsForIdentity({ email })).length > 0;
+/** An account whose email is its access: the Super Admin, or a teacher (a
+ * Zoom host). Teachers change their email from My account, where the new
+ * address is confirmed and their classes stay with them. */
+async function accountCarriesAccess(user: { id: string; email: string }) {
+  if (isProtectedSuperAdminEmail(user.email)) return true;
+  return (await lmsSessionsAvailable()) && (await hostsForIdentity(user)).length > 0;
 }
 
 /** The email is the sign-in identity, so changing it needs the account's
@@ -59,9 +60,9 @@ export async function PATCH(request: Request) {
     if (emailChanged) {
       // Never let a student claim a teacher's access by taking the email, and
       // never let a teacher drop their own access by leaving it.
-      if (await emailCarriesAccess(user.email)) {
+      if (await accountCarriesAccess(user)) {
         return NextResponse.json(
-          { error: "This email is linked to your teaching or admin access. Please contact us to change it." },
+          { error: "This email is linked to your teaching or admin access. Change it from My account, or contact us." },
           { status: 403 },
         );
       }

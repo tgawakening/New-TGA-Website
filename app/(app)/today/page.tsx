@@ -55,7 +55,7 @@ async function TodayContent({ view, viewer }: { view: AppView; viewer: TodayView
       return <StudentTodayView date={date} data={await loadStudentToday(viewer.userId, viewer.firstName, clock, now)} />;
     case "teacher":
       // Launch gate (lib/app/launch-flags): no "To review" tile while Review is Coming soon for this viewer.
-      return <TeacherTodayView date={date} data={await loadTeacherToday({ email: viewer.email }, viewer.firstName, clock, now)} review={featureOpen("review", viewer.views)} />;
+      return <TeacherTodayView date={date} data={await loadTeacherToday({ id: viewer.userId ?? "", email: viewer.email }, viewer.firstName, clock, now)} review={featureOpen("review", viewer.views)} />;
     case "sponsor": {
       // The Sponsor view: the same read-only dashboard as /sponsor, after the sponsor check.
       // Launch gate: the sponsor area is Coming soon for non-staff (lib/app/launch-flags).

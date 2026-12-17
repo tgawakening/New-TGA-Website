@@ -327,7 +327,7 @@ function SessionLedger({
   recordings,
   externalRecordings,
   now,
-  viewerEmail,
+  viewer,
   canCohost,
   canDelete,
   canCancel,
@@ -346,7 +346,7 @@ function SessionLedger({
   externalRecordings?: Awaited<ReturnType<typeof externalRecordingsForSessions>>;
   now: Date;
   /** The signed-in account's email, to recognise the session's assigned host. */
-  viewerEmail: string | null;
+  viewer: { id: string; email: string } | null;
   /** Super Admin, Managers and teachers: "Start the class" (as the session's
    * configured host) before it starts, "Join as co-host" once it has. */
   canCohost: boolean;
@@ -363,7 +363,7 @@ function SessionLedger({
         const open = session.phase === "upcoming" || session.phase === "live";
         // The badge follows Zoom (meeting.started / meeting.ended), not the clock.
         const badge = liveBadge(session, now);
-        const isHost = !!viewerEmail && isAssignedHost({ email: viewerEmail }, session.host);
+        const isHost = isAssignedHost(viewer, session.host);
         // Started = Zoom reported meeting.started (LIVE), the same rule as the start route.
         const started = session.status === "LIVE";
         return (
@@ -632,7 +632,6 @@ export default async function LiveSessionsAdminPage({
   const canDelete = access.superAdmin;
   const canCancel = access.role === "SUPER_ADMIN";
   const viewer = await getSessionIdentity();
-  const viewerEmail = viewer?.email ?? null;
   const canCohost = access.role === "SUPER_ADMIN" || access.role === "MANAGER" || (await hostsForIdentity(viewer)).length > 0;
   const nextUp = data?.upcoming.find((s) => s.phase !== "cancelled");
 
@@ -726,7 +725,7 @@ export default async function LiveSessionsAdminPage({
                 externalRecordings={externalRecordings}
                 zone={zone}
                 now={now}
-                viewerEmail={viewerEmail}
+                viewer={viewer}
                 canCohost={canCohost}
                 canDelete={canDelete}
                 canCancel={canCancel}
@@ -756,7 +755,7 @@ export default async function LiveSessionsAdminPage({
                 bunny={{ ready: bunnyReady, uploadReady }}
                 zone={zone}
                 now={now}
-                viewerEmail={null}
+                viewer={null}
                 canCohost={false}
                 canDelete={canDelete}
                 canCancel={canCancel}

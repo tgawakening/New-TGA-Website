@@ -26,7 +26,7 @@ async function cohortsForHosts(hosts: { id: string }[]) {
 }
 
 /** The cohorts a teacher (an active host) may see; none for anyone else. */
-export async function teacherProgressCohorts(identity: { email: string } | null) {
+export async function teacherProgressCohorts(identity: { id: string; email: string } | null) {
   return cohortsForHosts(await hostsForIdentity(identity));
 }
 
@@ -47,7 +47,7 @@ export async function progressScope(kind: "admin" | "teacher"): Promise<Progress
 }
 
 /** A file's task and student must belong to a cohort assigned to the host. */
-export async function teacherMayReadSubmission(identity: { email: string } | null, studentId: string, taskId: string) {
+export async function teacherMayReadSubmission(identity: { id: string; email: string } | null, studentId: string, taskId: string) {
   if (!identity) return false;
   const [cohorts, student] = await Promise.all([teacherProgressCohorts(identity), sirahStudentCohortAccess(studentId)]);
   if (!student.allowed || !student.cohortId || !cohorts.includes(student.cohortId)) return false;

@@ -23,7 +23,7 @@ export const SESSION_VIEW_SELECT = {
   zoomMeetingId: true,
   zoomStartedAt: true,
   zoomEndedAt: true,
-  zoomHost: { select: { id: true, email: true, licensed: true, active: true } },
+  zoomHost: { select: { id: true, email: true, licensed: true, active: true, userId: true } },
 } satisfies Prisma.LmsSessionSelect;
 
 type SessionRow = Prisma.LmsSessionGetPayload<{ select: typeof SESSION_VIEW_SELECT }>;
@@ -44,7 +44,7 @@ export type SessionView = {
   /** When Zoom reported the meeting started / ended (webhooks), if it has. */
   zoomStartedAt: Date | null;
   zoomEndedAt: Date | null;
-  host: { id: string; email: string; licensed: boolean; active: boolean };
+  host: { id: string; email: string; licensed: boolean; active: boolean; userId: string | null };
   joinPath: string;
   startPath: string;
 };
@@ -188,9 +188,9 @@ export async function studentSchedule(userId: string, now = new Date()) {
 // ── Teacher ────────────────────────────────────────────────────────────────
 
 /** Active ZoomHosts whose email is this account's (the start route's rule). Empty -> not a teacher. */
-export async function hostsForIdentity(identity: { email: string } | null) {
+export async function hostsForIdentity(identity: { id: string; email: string } | null) {
   if (!identity) return [];
-  const hosts = await prisma.zoomHost.findMany({ where: { active: true }, select: { id: true, email: true, active: true } });
+  const hosts = await prisma.zoomHost.findMany({ where: { active: true }, select: { id: true, email: true, active: true, userId: true } });
   return hosts.filter((host) => isAssignedHost(identity, host));
 }
 

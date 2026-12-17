@@ -40,7 +40,7 @@ async function recentSubmissions(cohorts: string[], now: Date) {
   return total;
 }
 
-export async function loadTeacherToday(identity: { email: string }, firstName: string, clock: ClassroomClock, now = new Date()): Promise<TeacherToday> {
+export async function loadTeacherToday(identity: { id: string; email: string }, firstName: string, clock: ClassroomClock, now = new Date()): Promise<TeacherToday> {
   const base: TeacherToday = { firstName, zone: clock.zoneName, classesToday: [], nextClass: null, recentSubmissions: 0, cohorts: 0, unreadMessages: null };
   if (!(await lmsSessionsAvailable())) return base;
   const hosts = await hostsForIdentity(identity);
