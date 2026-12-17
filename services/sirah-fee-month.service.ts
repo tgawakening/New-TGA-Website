@@ -30,9 +30,11 @@ import { sirahCsvCell } from "./sirah-admin.service";
  *   each referral partner (lib/sirah/partners.ts). It never changes who is in
  *   the paid or pending set.
  */
-export async function sirahFeeMonthRows(now = new Date()) {
+export async function sirahFeeMonthRows(now = new Date(), scope?: { cohorts: string[] }) {
   const window = await currentSirahBillingMonth(now);
   const sets = sirahBillingMonthSets(window.start);
+  // Optional cohort filter (order.batchCode) for a teacher's own cohorts. Filtering only.
+  const cohortWhere = scope ? { batchCode: { in: scope.cohorts } } : {};
   const select = {
     id: true,
     reference: true,
@@ -52,8 +54,8 @@ export async function sirahFeeMonthRows(now = new Date()) {
     },
   } satisfies Prisma.SirahOrderSelect;
   const [paid, pending] = await Promise.all([
-    prisma.sirahOrder.findMany({ where: sets.paid, select, orderBy: { reference: "asc" } }),
-    prisma.sirahOrder.findMany({ where: sets.pending, select, orderBy: { reference: "asc" } }),
+    prisma.sirahOrder.findMany({ where: { ...sets.paid, ...cohortWhere }, select, orderBy: { reference: "asc" } }),
+    prisma.sirahOrder.findMany({ where: { ...sets.pending, ...cohortWhere }, select, orderBy: { reference: "asc" } }),
   ]);
   const rows = [
     ...paid.map((order) => ({ order, paid: true })),
@@ -77,9 +79,10 @@ export async function sirahFeeMonthRows(now = new Date()) {
 export const sirahBillingMonthKey = (start: Date) =>
   new Date(start.getTime() + 5 * 3600 * 1000).toISOString().slice(0, 7);
 
-/** `partnerFilter`: a value from parsePartnerFilter ("all" by default). */
-export async function sirahFeeMonthTotals(now = new Date(), partnerFilter = "all") {
-  const { window, rows } = await sirahFeeMonthRows(now);
+/** `partnerFilter`: a value from parsePartnerFilter ("all" by default).
+ * `scope.cohorts`: only orders in these cohorts (a teacher's own). */
+export async function sirahFeeMonthTotals(now = new Date(), partnerFilter = "all", scope?: { cohorts: string[] }) {
+  const { window, rows } = await sirahFeeMonthRows(now, scope);
   return {
     monthName: window.monthName,
     start: window.start,

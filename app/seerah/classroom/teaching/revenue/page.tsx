@@ -4,8 +4,11 @@ import { notFound, redirect } from "next/navigation";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { SIRAH_TITLE, formatSirahMoney } from "@/lib/sirah/catalog";
 import { karachiMonth, previousMonth, reportPeriod } from "@/lib/sirah/course-revenue-period";
+import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
+import { GBP_TO_PKR_APPROX } from "@/lib/pricing";
 import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page";
 import { ComingSoon } from "@/components/app/coming-soon";
+import { TeacherEarningsView } from "@/components/indigo/classroom/teacher-earnings-view";
 import { sirahTeacherEarnings, teacherEarningsAccess, teacherEarningsOpen } from "@/services/teacher-earnings.service";
 import c from "@/components/indigo/classroom/classroom.module.css";
 import t from "@/components/indigo/classroom/teaching.module.css";
@@ -16,11 +19,27 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/* Teacher earnings: the agreed share of the course's money received after
- * refunds, per currency (never converted) and per month or all time. Visible
- * to the Super Admin and to a host designated as a revenue partner; anyone
- * else gets a 404. Until Earnings is opened to teachers (lib/app/launch-flags)
- * a revenue partner sees Coming soon and no figures are loaded. Figures come from the admin course report. */
+/* Teacher earnings: the money received in the teacher's OWN cohorts (the
+ * cohorts of the live sessions assigned to them), after refunds, per currency
+ * and per month (the current month by default), their share of it and any
+ * outstanding advance. Server-side gate, checked on every request before
+ * anything is read: the Super Admin, or a signed-in teacher whose active Zoom
+ * host is marked as a revenue partner. Everyone else gets sign-in or a 404.
+ * A teacher can only ever load their own host (the ?host= parameter is
+ * matched against their own hosts), never another teacher's cohorts or
+ * org-wide totals. Only totals and student counts reach the page: no student
+ * names, emails or references. Figures come from the admin course report and
+ * the Overview billing-month card, filtered to the teacher's cohorts. */
+
+/** Editable starting rates, 1 unit in GBP. PKR follows the site's own pricing rate. */
+const DEFAULT_GBP_RATES: Record<string, string> = {
+  PKR: (1 / GBP_TO_PKR_APPROX).toFixed(5),
+  USD: "0.75",
+  EUR: "0.86",
+  INR: "0.0089",
+  BDT: "0.0062",
+  AFN: "0.011",
+};
 
 const money = (minor: number, currency: string) => {
   try { return formatSirahMoney(minor, currency); } catch { return `${currency} ${minor}`; }
@@ -52,13 +71,18 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
   }
   const now = new Date();
   const query = (await searchParams) ?? {};
-  const period = reportPeriod(query.period ?? "all", now);
-  // A teacher sees only their own partner host; the Super Admin can choose any partner.
+  // The current month unless another month (or All time) is chosen.
+  const period = reportPeriod(query.period ?? karachiMonth(now), now);
+  // A teacher's access.hosts holds only their own partner host(s); the Super Admin's holds every partner.
   const host = access.hosts.find(item => item.id === query.host) ?? access.hosts[0] ?? null;
-  const earnings = await sirahTeacherEarnings(period, host);
+  const earnings = await sirahTeacherEarnings(period, host, now);
   const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const stamp = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
+  const pktDay = (at: Date) => at.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Asia/Karachi" });
   const months = monthOptions(now);
+  const received = earnings.rows.map(row => ({ currency: row.currency, amountMinor: row.receivedMinor })).filter(item => item.amountMinor);
+  const refunds = earnings.rows.map(row => ({ currency: row.currency, amountMinor: row.refundedMinor })).filter(item => item.amountMinor);
+  const noCohort = Boolean(host) && !earnings.cohorts.length;
 
   return (
     <ShellPage activeId="earnings" shell={await loadShell(TEACHER_FIRST)}>
@@ -68,7 +92,8 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
             <p className={t.eyebrow}>Teaching · Earnings</p>
             <h1 id="earnings-title" className={t.title}>My earnings</h1>
             <p className={t.lede}>
-              {host && access.viewer === "SUPER_ADMIN" ? `${host.email}'s` : "Your"} agreed share ({earnings.percent}%{host?.customShare ? "" : ", the course default"}) of what {earnings.title ?? "the course"} received after refunds, less any outstanding advance. Each currency is shown on its own, never converted.
+              {host && access.viewer === "SUPER_ADMIN" ? `${host.email}'s` : "Your"} share of what {earnings.title ?? "the course"} received
+              {earnings.cohorts.length ? <> in {earnings.cohorts.length === 1 ? "the cohort" : "the cohorts"} {host && access.viewer === "SUPER_ADMIN" ? "they teach" : "you teach"} ({earnings.cohorts.join(", ")})</> : null}, after refunds, less any outstanding advance.
             </p>
           </div>
           <form method="get" className={t.periodForm}>
@@ -81,44 +106,38 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
               </label>
             ) : host ? <input type="hidden" name="host" value={host.id} /> : null}
             <label className={t.field}>
-              Period
+              Month
               <select name="period" defaultValue={period.key}>
+                {months.map(month => <option key={month.key} value={month.key}>{month.label}{month.key === period.current ? " (this month)" : ""}</option>)}
                 <option value="all">All time</option>
-                {months.map(month => <option key={month.key} value={month.key}>{month.label}</option>)}
               </select>
             </label>
             <button type="submit" className={t.btnGhost}>Show</button>
           </form>
         </section>
 
-        <section className={t.section} aria-labelledby="by-currency">
-          <div className={t.sectionHead}>
-            <h2 id="by-currency" className={t.sectionTitle}>{period.label}</h2>
-            <span className={t.sectionMeta}>Month boundaries in Pakistan time</span>
-          </div>
-          {earnings.rows.length ? (
-            <div className={t.figures}>
-              {earnings.rows.map(row => (
-                <article key={row.currency} className={t.card} aria-labelledby={`cur-${row.currency}`}>
-                  <div className={t.cardHead}>
-                    <h3 id={`cur-${row.currency}`} className={t.currency}>{row.currency}</h3>
-                    <span className={t.chip}>{earnings.percent}% share</span>
-                  </div>
-                  <dl className={t.lines}>
-                    <div className={t.line}><dt>Received</dt><dd>{money(row.receivedMinor, row.currency)}</dd></div>
-                    <div className={t.line}><dt>Refunds</dt><dd className={row.refundedMinor ? t.negative : ""}>{row.refundedMinor ? `− ${money(row.refundedMinor, row.currency)}` : money(0, row.currency)}</dd></div>
-                    <div className={t.line}><dt>Received after refunds</dt><dd>{money(row.netMinor, row.currency)}</dd></div>
-                    <div className={t.line}><dt>Your share ({earnings.percent}%)</dt><dd className={row.shareMinor < 0 ? t.negative : ""}>{money(row.shareMinor, row.currency)}</dd></div>
-                    <div className={t.line}><dt>Outstanding advances</dt><dd className={row.advanceMinor > 0 ? t.negative : ""}>{row.advanceMinor > 0 ? `− ${money(row.advanceMinor, row.currency)}` : money(0, row.currency)}</dd></div>
-                    <div className={`${t.line} ${t.total}`}><dt>Net payable to you</dt><dd className={row.payableMinor < 0 ? t.negative : ""}>{row.payableMinor < 0 ? `− ${money(-row.payableMinor, row.currency)}` : money(row.payableMinor, row.currency)}</dd></div>
-                  </dl>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className={t.empty}>No money received in this period yet.</p>
-          )}
-        </section>
+        {!host ? (
+          <p className={t.empty}>No teacher is marked as a revenue partner yet, so there are no earnings to show.</p>
+        ) : noCohort ? (
+          <p className={t.empty}>No live classes are assigned to you yet, so there is no cohort revenue to show. Earnings appear once the course team assigns your classes.</p>
+        ) : (
+          <TeacherEarningsView
+            agreedPercent={earnings.percent}
+            customShare={host.customShare}
+            periodLabel={period.label}
+            received={received}
+            refunds={refunds}
+            advances={earnings.advances}
+            methods={earnings.methods.map(item => ({ ...item, label: sirahMethodLabel(item.method) }))}
+            feeMonth={earnings.feeMonth ? {
+              monthName: earnings.feeMonth.monthName,
+              rangeLabel: `${pktDay(earnings.feeMonth.start)} to ${pktDay(new Date(earnings.feeMonth.end.getTime() - 1))}`,
+              currencies: earnings.feeMonth.currencies.map(item => ({ ...item, methods: item.methods.map(row => ({ ...row, label: sirahMethodLabel(row.method) })) })),
+            } : null}
+            defaultRates={DEFAULT_GBP_RATES}
+            ratesNote="Starting rates are editable approximations (PKR follows the site's pricing rate); replace them with today's rates for a closer figure."
+          />
+        )}
 
         <section className={t.section} aria-labelledby="advances">
           <div className={t.sectionHead}>
@@ -152,7 +171,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
           <h2 id="notes" className={c.srOnly}>Notes</h2>
           <div className={t.grid}>
             <p className={t.note}>
-              Net payable is your share for the period shown, less every advance still outstanding. When an advance is recovered, the course team records a reduction and it appears above.
+              Net after advance is your share for the period shown, less every advance still outstanding. When an advance is recovered, the course team records a reduction and it appears above.
             </p>
             {earnings.inReview.some(item => item.amountMinor) ? (
               <p className={t.note}>
@@ -166,7 +185,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
             ) : null}
             {access.viewer === "SUPER_ADMIN" ? (
               <p className={t.small}>
-                You are viewing as {access.viewerLabel}. Earnings is not open to teachers yet: a revenue partner sees Coming soon here. Mark revenue partners on <Link href="/admin/sirah/classroom/live#revenue-partners">Live classes</Link>, where you also set each teacher&apos;s share and record advances.{access.hosts.length ? "" : " No teacher is marked as a revenue partner yet, so the course default share is shown with no advances."}
+                You are viewing as {access.viewerLabel}. A teacher sees only their own cohorts here. Mark revenue partners on <Link href="/admin/sirah/classroom/live#revenue-partners">Live classes</Link>, where you also set each teacher&apos;s share and record advances.
               </p>
             ) : null}
           </div>

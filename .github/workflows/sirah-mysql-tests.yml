@@ -109,6 +109,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:sirah-current-cycle
 
+      - name: test:teacher-earnings
+        # Mocks only: who may read earnings, each teacher only for their own
+        # cohorts (no fallback to every cohort), and the share calculation.
+        if: ${{ !cancelled() }}
+        run: npm run test:teacher-earnings
+
+      - name: test:launch-flags
+        # Pure: which features each viewer sees before launch.
+        if: ${{ !cancelled() }}
+        run: npm run test:launch-flags
+
       - name: test:sirah-access-paused
         # Pure: why a closed classroom is closed, and what the student is told.
         if: ${{ !cancelled() }}

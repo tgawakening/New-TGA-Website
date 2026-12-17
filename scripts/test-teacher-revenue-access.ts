@@ -21,6 +21,10 @@ let share: string | null = null;
 let schema = true;
 let advances: { id: string; zoomHostId: string; amountMinor: number; currency: string; reason: string; occurredOn: Date; createdBy: string; createdAt: Date }[] = [];
 let reads = 0;
+// Live sessions per host: the teacher-to-cohort assignment.
+let sessions: { zoomHostId: string; cohortId: string }[] = [];
+let scopes: (string[] | undefined)[] = [];
+let feeScopes: (string[] | undefined)[] = [];
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: {
   notFound: () => { throw new Error("NOT_FOUND"); },
@@ -36,7 +40,10 @@ mock.module(file("../components/app/shell-page.tsx"), { namedExports: {
   STUDENT_FIRST: [],
   TEACHER_FIRST: [],
 } });
-mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: { zoomHost: {
+mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: { lmsSession: {
+  findMany: async ({ where }: { where: { zoomHostId: { in: string[] } } }) =>
+    [...new Set(sessions.filter(row => where.zoomHostId.in.includes(row.zoomHostId)).map(row => row.cohortId))].map(cohortId => ({ cohortId })),
+}, zoomHost: {
   findMany: async ({ where, select }: { where: { revenuePartner?: boolean; id?: { in: string[] } }; select: Record<string, boolean> }) => {
     const rows = partner ? (where.id ? hosts.filter(host => where.id!.in.includes(host.id)) : [{ id: "host_1" }]) : [];
     return rows.map(host => ({ id: host.id, email: "teacher@example.test", ...(select.revenueSharePercent ? { revenueSharePercent: share } : {}) }));
@@ -46,16 +53,25 @@ mock.module(file("../services/teacher-advances.service.ts"), { namedExports: {
   teacherRevenueSchemaAvailable: async () => schema,
   teacherAdvanceHistory: async (ids: string[]) => schema ? advances.filter(entry => ids.includes(entry.zoomHostId)) : [],
 } });
-mock.module(file("../services/course-revenue.service.ts"), { namedExports: { courseRevenueReport: async () => {
+mock.module(file("../services/sirah-fee-month.service.ts"), { namedExports: { sirahFeeMonthTotals: async (_now: Date, _partner: string, scope?: { cohorts: string[] }) => {
+  feeScopes.push(scope?.cohorts);
+  return { monthName: "December", start: new Date("2026-12-06T19:00:00Z"), end: new Date("2027-01-06T19:00:00Z"), currencies: [
+    { currency: "PKR", paidStudents: 3, collectedMinor: 1500000, refundedMinor: 0, pendingStudents: 1, outstandingMinor: 500000, tgaNetMinor: 1500000, sources: [{ partnerCode: null }],
+      methods: [{ method: "JAZZCASH", paidStudents: 3, collectedMinor: 1500000, refundedMinor: 0, pendingStudents: 1, outstandingMinor: 500000 }] },
+  ] };
+} } });
+mock.module(file("../services/course-revenue.service.ts"), { namedExports: { courseRevenueReport: async (_period: unknown, scope?: { cohorts: string[] }) => {
   reads++;
+  scopes.push(scope?.cohorts);
   return { programs: [
     { id: "course:legacy", title: "Legacy", received: [{ currency: "GBP", amountMinor: 999900 }], refunds: [], ambiguous: [], undatedRefunds: 0 },
-    { id: "course:sirah", title: "Sīrah", received: [{ currency: "GBP", amountMinor: 100000 }, { currency: "PKR", amountMinor: 5000000 }], refunds: [{ currency: "GBP", amountMinor: 20000 }], ambiguous: [], undatedRefunds: 0 },
+    { id: "course:sirah", title: "Sīrah", received: [{ currency: "GBP", amountMinor: 100000 }, { currency: "PKR", amountMinor: 5000000 }], refunds: [{ currency: "GBP", amountMinor: 20000 }], ambiguous: [], undatedRefunds: 0,
+      methods: [{ currency: "GBP", method: "STRIPE", amountMinor: 100000 }, { currency: "PKR", method: "JAZZCASH", amountMinor: 3000000 }, { currency: "PKR", method: "BANK_TRANSFER", amountMinor: 2000000 }] },
   ] };
 } } });
 
-beforeEach(() => { role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; });
-const page = async () => (await import("../app/seerah/classroom/teaching/revenue/page")).default({ searchParams: Promise.resolve({}) });
+beforeEach(() => { role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; scopes = []; feeScopes = []; });
+const page = async (query: { period?: string; host?: string } = {}) => (await import("../app/seerah/classroom/teaching/revenue/page")).default({ searchParams: Promise.resolve(query) });
 
 test("signed-out visitors are sent to sign in and nothing is read", async () => {
   await assert.rejects(page(), /REDIRECT:\/login/);
@@ -73,22 +89,63 @@ test("managers, community leads, students and non-partner hosts cannot read earn
   assert.equal(reads, 0);
 });
 
-test("the Super Admin reads earnings; a revenue-partner host sees Coming soon and nothing is read", async () => {
+test("the Super Admin and a revenue-partner host get the real page; reads are scoped to the host's own cohorts", async () => {
   const { ComingSoon } = await import("../components/app/coming-soon");
-  const shows = async () => ((await page()) as { props: { children: { type: unknown } } }).props.children.type === ComingSoon;
-  role = "SUPER_ADMIN";
+  const shows = async (query = {}) => ((await page(query)) as { props: { children: { type: unknown } } }).props.children.type === ComingSoon;
+  sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }, { zoomHostId: "host_2", cohortId: "OTHER-COHORT" }];
+  role = "SUPER_ADMIN"; partner = true;
   assert.equal(await shows(), false); assert.equal(reads, 1);
-  role = null; identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
-  assert.equal(await shows(), true); assert.equal(reads, 1);
+  assert.deepEqual(scopes, [["SIRAH-2026"]]);
+  role = null; identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }];
+  assert.equal(await shows(), false); assert.equal(reads, 2);
+  // The current month is the default, so the billing-month figures are read, for the same cohorts only.
+  assert.deepEqual(scopes[1], ["SIRAH-2026"]);
+  assert.deepEqual(feeScopes.at(-1), ["SIRAH-2026"]);
+  // A teacher cannot ask for another teacher's host: the parameter is ignored and their own cohort is read.
+  await page({ host: "host_2" });
+  assert.deepEqual(scopes.at(-1), ["SIRAH-2026"]);
+  assert.ok(!scopes.flat().includes("OTHER-COHORT"));
+  // A past month reads that month and no billing-month card.
+  const feeReads = feeScopes.length;
+  await page({ period: "2026-11" });
+  assert.equal(feeScopes.length, feeReads);
   // A Super Admin who also teaches keeps the real page.
   role = "SUPER_ADMIN";
-  assert.equal(await shows(), false); assert.equal(reads, 2);
+  assert.equal(await shows(), false);
+});
+
+test("a revenue-partner host with no assigned classes reads no revenue at all (no fallback to every cohort)", async () => {
+  identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
+  sessions = [{ zoomHostId: "someone_else", cohortId: "SIRAH-2026" }];
+  await page();
+  assert.equal(reads, 0);
+  assert.equal(feeScopes.length, 0);
+  const { sirahTeacherEarnings } = await import("../services/teacher-earnings.service");
+  const { reportPeriod } = await import("../lib/sirah/course-revenue-period");
+  const result = await sirahTeacherEarnings(reportPeriod("all"), null);
+  assert.deepEqual(result.rows, []);
+  assert.equal(result.feeMonth, null);
+  assert.equal(reads, 0);
+});
+
+test("only totals and counts leave the service: methods per currency, no partner split", async () => {
+  const { sirahTeacherEarnings } = await import("../services/teacher-earnings.service");
+  const { reportPeriod } = await import("../lib/sirah/course-revenue-period");
+  sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }];
+  const result = await sirahTeacherEarnings(reportPeriod(undefined), { id: "host_1", email: "teacher@example.test", percent: 70, customShare: false });
+  assert.deepEqual(result.cohorts, ["SIRAH-2026"]);
+  assert.deepEqual(result.methods.map(item => [item.currency, item.method]), [["GBP", "STRIPE"], ["PKR", "JAZZCASH"], ["PKR", "BANK_TRANSFER"]]);
+  const fee = result.feeMonth!.currencies[0] as Record<string, unknown>;
+  assert.equal("sources" in fee, false);
+  assert.equal("tgaNetMinor" in fee, false);
+  assert.deepEqual(Object.keys(result.feeMonth!.currencies[0].methods[0]).sort(), ["collectedMinor", "method", "outstandingMinor", "paidStudents", "pendingStudents", "refundedMinor"]);
 });
 
 test("earnings use only the current Sīrah programme, after refunds, per currency, with the 70% default", async () => {
   const { sirahTeacherEarnings } = await import("../services/teacher-earnings.service");
   const { reportPeriod } = await import("../lib/sirah/course-revenue-period");
-  const result = await sirahTeacherEarnings(reportPeriod("all"), null);
+  sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }];
+  const result = await sirahTeacherEarnings(reportPeriod("all"), { id: "host_1", email: "teacher@example.test", percent: 70, customShare: false });
   assert.equal(result.percent, 70);
   assert.deepEqual(result.rows, [
     { currency: "GBP", receivedMinor: 100000, refundedMinor: 20000, netMinor: 80000, shareMinor: 56000, advanceMinor: 0, payableMinor: 56000 },
@@ -100,6 +157,7 @@ test("a host's stored share and outstanding advances give the net payable per cu
   const { sirahTeacherEarnings, teacherEarningsAccess } = await import("../services/teacher-earnings.service");
   const { reportPeriod } = await import("../lib/sirah/course-revenue-period");
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true; share = "60.00";
+  sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }];
   const at = new Date("2026-11-01T00:00:00Z");
   advances = [
     { id: "a1", zoomHostId: "host_1", amountMinor: 30000, currency: "GBP", reason: "Advance", occurredOn: at, createdBy: "admin@example.test", createdAt: at },
