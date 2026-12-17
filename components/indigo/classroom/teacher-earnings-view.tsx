@@ -95,6 +95,7 @@ export function TeacherEarningsView({
   const combinedAdvance = estimateMoney(advances, TARGET, rates);
   const missing = [...new Set([...combinedNet.missing, ...combinedShare.missing, ...combinedAdvance.missing])];
   const hasAdvance = advances.some((item) => item.amountMinor !== 0);
+  const noMoney = !rows.some((row) => row.receivedMinor || row.refundedMinor);
 
   function choosePreset(value: number) {
     setPercent(value);
@@ -173,21 +174,19 @@ export function TeacherEarningsView({
             <div className={t.cardHead}>
               <h3 id="combined-total" className={t.currency}>All currencies, approximately in GBP</h3>
             </div>
-            {rows.length ? (
-              <dl className={t.lines}>
-                <div className={t.line}><dt>Revenue after refunds</dt><dd>{combinedNet.included ? gbp(combinedNet.total) : "—"}</dd></div>
-                <div className={t.line}><dt>{label}</dt><dd>{combinedShare.included ? gbp(combinedShare.total) : "—"}</dd></div>
-                <div className={t.line}><dt>Outstanding advance</dt><dd className={hasAdvance ? t.negative : ""}>{hasAdvance ? (combinedAdvance.included ? `− ${gbp(combinedAdvance.total)}` : "—") : "£0.00"}</dd></div>
-                <div className={`${t.line} ${t.total}`}>
-                  <dt>Net after advance</dt>
-                  <dd className={combinedShare.total - combinedAdvance.total < 0 ? t.negative : ""}>
-                    {combinedShare.included || combinedAdvance.included ? gbp(combinedShare.total - combinedAdvance.total) : "—"}
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <p className={t.empty}>No money received in this period yet.</p>
-            )}
+            {/* A month with no receipts still shows the card, at £0.00. */}
+            <dl className={t.lines}>
+              <div className={t.line}><dt>Revenue after refunds</dt><dd>{noMoney || combinedNet.included ? gbp(combinedNet.total) : "—"}</dd></div>
+              <div className={t.line}><dt>{label}</dt><dd>{noMoney || combinedShare.included ? gbp(combinedShare.total) : "—"}</dd></div>
+              <div className={t.line}><dt>Outstanding advance</dt><dd className={hasAdvance ? t.negative : ""}>{hasAdvance ? (combinedAdvance.included ? `− ${gbp(combinedAdvance.total)}` : "—") : "£0.00"}</dd></div>
+              <div className={`${t.line} ${t.total}`}>
+                <dt>Net after advance</dt>
+                <dd className={combinedShare.total - combinedAdvance.total < 0 ? t.negative : ""}>
+                  {noMoney || combinedShare.included || combinedAdvance.included ? gbp(combinedShare.total - combinedAdvance.total) : "—"}
+                </dd>
+              </div>
+            </dl>
+            {noMoney ? <p className={t.empty}>No money received in this period yet.</p> : null}
             {missing.length ? <p className={t.negative}>Enter a rate for {missing.join(", ")} to include it; those amounts are left out above.</p> : null}
           </article>
 
