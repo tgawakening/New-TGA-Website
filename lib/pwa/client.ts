@@ -26,6 +26,8 @@ export type PwaState = {
 const WORKER_URL = "/sw.js";
 const UPDATE_CHECK_MIN_MS = 60 * 1000;
 const UPDATE_CHECK_EVERY_MS = 30 * 60 * 1000;
+const RENEW_URL = "/api/session/renew";
+const RENEW_MIN_MS = 60 * 60 * 1000;
 
 let state: PwaState = { updateReady: false, canPrompt: false, installed: false };
 const listeners = new Set<() => void>();
@@ -34,6 +36,7 @@ let registration: ServiceWorkerRegistration | null = null;
 let started = false;
 let reloading = false;
 let lastUpdateCheck = 0;
+let lastRenewal = 0;
 
 function set(next: Partial<PwaState>) {
   state = { ...state, ...next };
@@ -102,6 +105,17 @@ export async function promptInstall(): Promise<boolean> {
   }
 }
 
+/** Keep the student signed in: ask the server to extend the session (it does
+ * so at most once a day, and only for a student's own valid session). At most
+ * once an hour per document. Only the signed-in shell calls startPwa, so this
+ * never runs for a signed-out visitor. */
+function renewSession() {
+  const now = Date.now();
+  if (now - lastRenewal < RENEW_MIN_MS) return;
+  lastRenewal = now;
+  void fetch(RENEW_URL, { method: "POST", credentials: "same-origin", cache: "no-store" }).catch(() => undefined);
+}
+
 /** Set up once per document. Safe to call from every render of the shell. */
 export function startPwa() {
   if (started || typeof window === "undefined") return;
@@ -115,6 +129,12 @@ export function startPwa() {
   window.addEventListener("appinstalled", () => {
     installPrompt = null;
     set({ installed: true, canPrompt: false });
+  });
+
+  // Opening or returning to the app renews the session, with or without a worker.
+  renewSession();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") renewSession();
   });
 
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
