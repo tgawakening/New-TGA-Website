@@ -37,9 +37,9 @@ import { lmsContentAvailable } from "@/lib/lms/content";
 import { externalRecordingsForSessions, standaloneRecordings } from "@/lib/lms/external-recordings";
 import { RECORDING_MAX_AUTO_ATTEMPTS } from "@/lib/lms/recording-policy";
 import { AdminTeacherRevenue } from "@/components/sirah/admin-teacher-revenue";
-import { teacherAdvanceHistory, teacherRevenueSchemaAvailable } from "@/services/teacher-advances.service";
+import { cohortRevenueAssignments, teacherAdvanceHistory, teacherRevenueSchemaAvailable } from "@/services/teacher-advances.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
-import { setRevenuePartner, setRevenueSharePercent, recordTeacherAdvanceAction, adminBunnyPreview, cancelLiveSession, changeExternalRecordingVisibility, createLiveSession, deleteLiveSession, deleteStandaloneRecordingAction, retryRecordingFile, saveExternalRecording, saveStandaloneRecordingAction, setRecordingPublished, startBunnyUpload, updateExternalRecordingAction, updateLiveSession } from "./actions";
+import { setRevenuePartner, setRevenueSharePercent, recordTeacherAdvanceAction, setCohortRevenueHostAction, adminBunnyPreview, cancelLiveSession, changeExternalRecordingVisibility, createLiveSession, deleteLiveSession, deleteStandaloneRecordingAction, retryRecordingFile, saveExternalRecording, saveStandaloneRecordingAction, setRecordingPublished, startBunnyUpload, updateExternalRecordingAction, updateLiveSession } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -613,6 +613,8 @@ export default async function LiveSessionsAdminPage({
     : (await prisma.zoomHost.findMany({ where: { active: true }, select: { id: true, email: true, revenuePartner: true }, orderBy: { email: "asc" } })).map(host => ({ ...host, revenueSharePercent: null }));
   const advanceRows = await teacherAdvanceHistory(revenueHostRows.map(host => host.id));
   const revenueHosts = revenueHostRows.map(host => ({ ...host, advances: advanceRows.filter(entry => entry.zoomHostId === host.id) }));
+  // Which teacher each cohort's revenue belongs to; null until the cohort-revenue migration is applied.
+  const revenueCohorts = access.role === "SUPER_ADMIN" ? await cohortRevenueAssignments() : null;
   const now = new Date();
   const data = cohortId ? await adminSessionsForCohort(cohortId, now) : null;
   const attendance = data ? await attendanceForSessions([...data.upcoming, ...data.past], now) : new Map<string, SessionAttendance>();
@@ -638,7 +640,7 @@ export default async function LiveSessionsAdminPage({
   return (
     <section data-theme="sirah-classroom" className={themed}>
       {access.role === "SUPER_ADMIN" && <p><Link href="/seerah/classroom/teaching/revenue" className={styles.secondary}>View teacher earnings</Link></p>}
-      {access.role === "SUPER_ADMIN" && <AdminTeacherRevenue hosts={revenueHosts} schemaReady={revenueSchema} today={pakistanCalendarDate(new Date())} setPartner={setRevenuePartner} setShare={setRevenueSharePercent} recordAdvance={recordTeacherAdvanceAction} />}
+      {access.role === "SUPER_ADMIN" && <AdminTeacherRevenue hosts={revenueHosts} schemaReady={revenueSchema} today={pakistanCalendarDate(new Date())} setPartner={setRevenuePartner} setShare={setRevenueSharePercent} recordAdvance={recordTeacherAdvanceAction} cohorts={revenueCohorts} assignCohort={setCohortRevenueHostAction} />}
       <header className={styles.intro}>
         <div>
           <h2 className={styles.title}>Live sessions</h2>
