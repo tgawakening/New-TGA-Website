@@ -41,7 +41,7 @@ async function currentUserOrUnavailable() {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string | string[]; reset?: string }>;
+  searchParams: Promise<{ next?: string | string[]; reset?: string; "email-changed"?: string }>;
 }) {
   const { user, unavailable } = await currentUserOrUnavailable();
   const params = await searchParams;
@@ -49,6 +49,7 @@ export default async function LoginPage({
   if (user) redirect(teacherEntry ? "/seerah/classroom/teaching" : "/dashboard");
   const finishing = isUnfinishedRegistration(params.next);
   const passwordReset = params.reset === "1";
+  const emailChanged = params["email-changed"] === "1";
   const registrationOpen = !isRegistrationClosed();
 
   return (
@@ -86,6 +87,10 @@ export default async function LoginPage({
             ) : passwordReset ? (
               <p role="status" className={s.status}>
                 Your password has been changed. Sign in with the new one.
+              </p>
+            ) : emailChanged ? (
+              <p role="status" className={s.status}>
+                Your sign-in email has been changed. Sign in with the new email and your existing password.
               </p>
             ) : null}
             <IndigoLoginForm teacherEntry={teacherEntry} registrationOpen={registrationOpen} />

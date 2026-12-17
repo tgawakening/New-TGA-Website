@@ -120,6 +120,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:launch-flags
 
+      - name: test:account-email-change
+        # In-memory database: a teacher's sign-in email change is verified by
+        # password and by the new address, and keeps their classes.
+        if: ${{ !cancelled() }}
+        run: npm run test:account-email-change
+
       - name: test:sirah-access-paused
         # Pure: why a closed classroom is closed, and what the student is told.
         if: ${{ !cancelled() }}

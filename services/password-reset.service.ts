@@ -87,7 +87,8 @@ class ResetRefused extends Error {}
 
 /** Set the new password and spend the token in one transaction. Claiming the
  * token is the first write, so two submissions cannot both succeed. Every
- * other open link and every signed-in session for the account end too. */
+ * other open link, any pending sign-in email change and every signed-in
+ * session for the account end too. */
 export async function resetPassword(token: unknown, password: string, now = new Date()) {
   const row = await findUsableResetToken(token, now);
   if (!row) return { ok: false as const, reason: "invalid" as const };
@@ -103,6 +104,8 @@ export async function resetPassword(token: unknown, password: string, now = new 
       if (!claimed.count) throw new ResetRefused();
       await tx.user.update({ where: { id: user.id }, data: { passwordHash } });
       await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
+      // A pending change of sign-in email (services/account-email.service.ts) is cancelled.
+      await tx.accountEmailChange.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
       await tx.session.deleteMany({ where: { userId: user.id } });
     });
   } catch (error) {

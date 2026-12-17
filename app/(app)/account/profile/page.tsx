@@ -14,7 +14,9 @@ import { majlisActor } from "@/lib/majlis/access";
 import { myProfile } from "@/lib/majlis/profiles";
 import { appShellFor, MEMBER_VIEWS } from "@/lib/majlis/shell";
 import { saveProfileAction } from "../../members/actions";
-import { saveAccountNameAction } from "../actions";
+import { cancelEmailChangeAction, requestEmailChangeAction, saveAccountNameAction, sendPasswordResetAction } from "../actions";
+import { AccountSignInForm } from "@/components/app/account-sign-in-form";
+import { pendingEmailChange } from "@/services/account-email.service";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "My account | The Global Awakening" };
@@ -23,12 +25,25 @@ export const metadata: Metadata = { title: "My account | The Global Awakening" }
  * role, then their Majlis profile once the Majlis is open to them. For a
  * student: their Majlis profile (Coming soon until it launches); a student's
  * account and payments stay on /dashboard. */
-export default async function ProfilePage() {
+export default async function ProfilePage({ searchParams }: { searchParams?: Promise<{ email?: string }> } = {}) {
   const shell = await appShellFor(MEMBER_VIEWS);
   if (!shell) redirect("/login?next=/account/profile");
   const team = !isLearnerOnly(shell.viewer.views);
+  // Teachers change their own sign-in email and reset their password here.
+  const teacher = shell.viewer.views.includes("teacher") && Boolean(shell.userId);
+  const pending = teacher && shell.userId ? await pendingEmailChange(shell.userId) : null;
+  const emailChanged = (await searchParams)?.email === "changed";
   const majlisOpen = featureOpen("majlis", shell.viewer.views);
-  const account = team ? <TeamAccount name={shell.viewer.name} email={shell.viewer.email} views={shell.viewer.views} editable={Boolean(shell.userId)} labels={shell.viewer.viewLabels} /> : null;
+  const signIn = teacher ? (
+    <AccountSignInForm
+      email={shell.viewer.email}
+      pending={pending ? { newEmail: pending.newEmail, expiresLabel: pending.expiresAt.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" }) + " Pakistan time" } : null}
+      requestChange={requestEmailChangeAction}
+      cancelChange={cancelEmailChangeAction}
+      sendReset={sendPasswordResetAction}
+    />
+  ) : null;
+  const account = team ? <TeamAccount name={shell.viewer.name} email={shell.viewer.email} views={shell.viewer.views} editable={Boolean(shell.userId)} labels={shell.viewer.viewLabels} signIn={signIn} emailChanged={emailChanged} /> : null;
   // Launch gate (lib/app/launch-flags): Coming soon for students; teachers and the team still get their account.
   if (!majlisOpen) {
     return (
@@ -64,7 +79,7 @@ export default async function ProfilePage() {
 /** Roles shown on the account page: the views the server granted, minus the learner ones. */
 const roleLabels = (views: AppView[], labels?: ViewLabels) => views.filter((view) => view !== "student" && view !== "sponsor").map((view) => viewLabel(view, labels));
 
-function TeamAccount({ name, email, views, editable, labels }: { name: string; email: string; views: AppView[]; editable: boolean; labels?: ViewLabels }) {
+function TeamAccount({ name, email, views, editable, labels, signIn, emailChanged }: { name: string; email: string; views: AppView[]; editable: boolean; labels?: ViewLabels; signIn?: React.ReactNode; emailChanged?: boolean }) {
   const roles = roleLabels(views, labels);
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
@@ -72,6 +87,11 @@ function TeamAccount({ name, email, views, editable, labels }: { name: string; e
         <h1 className="text-[2.25rem] leading-[1.05] font-semibold tracking-[-0.02em] text-balance sm:text-[3.25rem]">My account</h1>
         <p className="text-base text-muted-foreground">Your name, sign-in email and role.</p>
       </div>
+      {emailChanged && (
+        <p role="status" className="rounded-md bg-success-soft px-3 py-2 text-base text-success">
+          Your sign-in email is now {email}. You were signed out on your other devices.
+        </p>
+      )}
       <Card className="flex flex-col gap-6">
         {editable ? (
           <AccountNameForm initial={name} max={ACCOUNT_NAME_MAX} save={saveAccountNameAction} />
@@ -85,6 +105,7 @@ function TeamAccount({ name, email, views, editable, labels }: { name: string; e
           <Detail label={roles.length > 1 ? "Roles" : "Role"} value={roles.join(", ") || "Member"} />
         </dl>
       </Card>
+      {signIn && <Card className="flex flex-col gap-6">{signIn}</Card>}
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { hostsForIdentity } from "./schedule";
  * the host is in the meeting is made co-host automatically; anyone else joins
  * as a participant for the host to promote.
  */
-export async function maySupportLiveClass(request: Request, identity: { email: string } | null) {
+export async function maySupportLiveClass(request: Request, identity: { id: string; email: string } | null) {
   if (requireAdminAccess(request) === null) return true;
   const access = await getSirahWorkspaceAccess(request);
   if (access?.role === "SUPER_ADMIN" || access?.role === "MANAGER") return true;

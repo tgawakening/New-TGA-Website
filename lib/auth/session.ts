@@ -77,6 +77,15 @@ export async function attachSessionCookie(response: NextResponse, userId: string
   response.cookies.set(SESSION_COOKIE_NAME, token, getCookieOptions(getExpiryDate(hours)));
 }
 
+/** Sign a user in from a server action, where there is no NextResponse: the
+ * same session lifetime and cookie as attachSessionCookie. Used after a
+ * confirmed change of sign-in email, which ends every session first. */
+export async function attachSessionCookieInAction(userId: string) {
+  const hours = (await isStudentAccount(userId)) ? STUDENT_SESSION_DAYS * 24 : SESSION_DAYS * 24;
+  const token = await createSession(userId, hours);
+  (await cookies()).set(SESSION_COOKIE_NAME, token, getCookieOptions(getExpiryDate(hours)));
+}
+
 /** Lightweight, database-backed identity for scoped staff access. */
 export async function getSessionIdentity(request?: Request) {
   const token = request

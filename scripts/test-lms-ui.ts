@@ -976,8 +976,8 @@ describe("teacher portal", () => {
   });
 
   test("hostsForIdentity uses the start route's rule", async () => {
-    assert.equal((await schedule.hostsForIdentity({ email: " TEACHER@example.test " })).length, 1);
-    assert.equal((await schedule.hostsForIdentity({ email: "student@example.test" })).length, 0);
+    assert.equal((await schedule.hostsForIdentity({ id: "u_teacher", email: " TEACHER@example.test " })).length, 1);
+    assert.equal((await schedule.hostsForIdentity({ id: "u_student", email: "student@example.test" })).length, 0);
     assert.equal((await schedule.hostsForIdentity(null)).length, 0);
   });
 });

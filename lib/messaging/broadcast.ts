@@ -10,7 +10,7 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 type Input = { requestKey: string; kind: "REMINDER" | "APPRECIATION"; cohort: string; taskId: string; studentIds: string[]; body: string };
 export async function broadcastToStudents(actor: MessagingActor, input: Input) {
   if (!["SUPER_ADMIN", "MANAGER", "TEACHER"].includes(actor.role)) throw new MessagingError("Not authorized.", 403);
-  if (actor.role === "TEACHER" && !(await teacherProgressCohorts({ email: actor.email })).includes(input.cohort)) throw new MessagingError("Cohort not found.", 404);
+  if (actor.role === "TEACHER" && !(await teacherProgressCohorts({ id: actor.userId ?? "", email: actor.email })).includes(input.cohort)) throw new MessagingError("Cohort not found.", 404);
   const ids = [...new Set(input.studentIds)].sort();
   if (!ids.length || ids.length !== input.studentIds.length || ids.length > 100 || !input.body.trim() || input.body.trim().length > 20000) throw new MessagingError("Invalid broadcast.", 400);
   const data = await cohortProgress(input.cohort);

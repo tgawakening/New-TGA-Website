@@ -115,7 +115,7 @@ export default async function DashboardPage() {
   const showTeachingLink =
     refreshedUser.status === "ACTIVE" &&
     (await lmsSessionsAvailable()) &&
-    (await hostsForIdentity({ email: refreshedUser.email })).length > 0;
+    (await hostsForIdentity({ id: refreshedUser.id, email: refreshedUser.email })).length > 0;
   // Read-only, for the Overview's "Your next live class" card and the top
   // bar's bell: the same paid + active rule the classroom pages use (not
   // allowed -> no sessions and no inbox are read).

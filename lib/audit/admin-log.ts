@@ -92,6 +92,26 @@ export async function recordOwnEmailChange(
   });
 }
 
+/** A user asked to change their own sign-in email (confirmed later from the
+ * new address, recorded then by recordOwnEmailChange). Same log as above. */
+export async function recordOwnEmailChangeRequest(
+  tx: Prisma.TransactionClient,
+  user: { id: string; role: string; email: string },
+  newEmail: string,
+) {
+  await tx.moderationAuditLog.createMany({
+    data: [{
+      actorPrincipalId: user.id,
+      actorLabel: clip(`${user.role} ${user.email}`, 191),
+      action: "ACCOUNT_EMAIL_CHANGE_REQUESTED",
+      subjectType: "user",
+      subjectId: user.id,
+      detail: JSON.stringify({ from: user.email, to: newEmail }),
+      ...((await auditColumnsReady()) ? { actorEmail: clip(user.email, 320), actorRole: user.role } : {}),
+    }],
+  });
+}
+
 /* ---------- Reading the log (Activity page) ---------- */
 
 export const ACTIVITY_ROLES = ["SUPER_ADMIN", "ADMIN", "MANAGER", "COMMUNITY_LEAD", "LEGACY"] as const;

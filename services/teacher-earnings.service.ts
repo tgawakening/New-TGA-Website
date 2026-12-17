@@ -19,7 +19,7 @@ export type EarningsHost = { id: string; email: string; percent: number; customS
  * refused. `hosts` are the partner hosts this viewer may see: every partner
  * for the Super Admin, only their own for a teacher.
  */
-export async function teacherEarningsAccess(identity: { email: string } | null) {
+export async function teacherEarningsAccess(identity: { id: string; email: string } | null) {
   const toHost = (host: { id: string; email: string; revenueSharePercent?: { toString(): string } | null }): EarningsHost => ({
     id: host.id, email: host.email, percent: resolveSharePercent(host.revenueSharePercent ?? null), customShare: host.revenueSharePercent != null,
   });

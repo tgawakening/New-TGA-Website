@@ -58,15 +58,15 @@ export async function reviewerMayReadSession(reviewer: Reviewer | null, sessionI
   if (!reviewer || !isId(sessionId)) return false;
   if (reviewer.kind === "staff") return true;
   if (reviewer.kind !== "teacher") return false;
-  const session = await prisma.lmsSession.findUnique({ where: { id: sessionId }, select: { cohortId: true, zoomHost: { select: { email: true, active: true } } } });
-  return Boolean(session && isAssignedHost({ email: reviewer.email }, session.zoomHost) && reviewer.cohorts.includes(session.cohortId));
+  const session = await prisma.lmsSession.findUnique({ where: { id: sessionId }, select: { cohortId: true, zoomHost: { select: { email: true, active: true, userId: true } } } });
+  return Boolean(session && isAssignedHost({ id: reviewer.actorId, email: reviewer.email }, session.zoomHost) && reviewer.cohorts.includes(session.cohortId));
 }
 
 /** The classes whose notes this reviewer may read: null = every class (staff). */
 export async function reviewerSessionIds(reviewer: Reviewer): Promise<string[] | null> {
   if (reviewer.kind === "staff") return null;
-  const email = reviewer.email.trim().toLowerCase();
-  const hosts = (await prisma.zoomHost.findMany({ where: { active: true }, select: { id: true, email: true, active: true } })).filter((h) => isAssignedHost({ email }, h));
+  const identity = { id: reviewer.actorId, email: reviewer.email };
+  const hosts = (await prisma.zoomHost.findMany({ where: { active: true }, select: { id: true, email: true, active: true, userId: true } })).filter((h) => isAssignedHost(identity, h));
   if (!hosts.length || !reviewer.cohorts.length) return [];
   const sessions = await prisma.lmsSession.findMany({ where: { zoomHostId: { in: hosts.map((h) => h.id) }, cohortId: { in: reviewer.cohorts } }, select: { id: true } });
   return sessions.map((s) => s.id);

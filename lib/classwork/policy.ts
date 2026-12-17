@@ -60,8 +60,8 @@ export async function taskSessionId(taskId: string) {
 export async function teacherOwnsTask(reviewer: Extract<Reviewer, { kind: "teacher" }>, taskId: string) {
   const sessionId = await taskSessionId(taskId);
   if (sessionId) {
-    const session = await prisma.lmsSession.findUnique({ where: { id: sessionId }, select: { cohortId: true, zoomHost: { select: { email: true, active: true } } } });
-    return Boolean(session && isAssignedHost({ email: reviewer.email }, session.zoomHost) && reviewer.cohorts.includes(session.cohortId));
+    const session = await prisma.lmsSession.findUnique({ where: { id: sessionId }, select: { cohortId: true, zoomHost: { select: { email: true, active: true, userId: true } } } });
+    return Boolean(session && isAssignedHost({ id: reviewer.actorId, email: reviewer.email }, session.zoomHost) && reviewer.cohorts.includes(session.cohortId));
   }
   // A standalone recording task has no single class: any teacher of the student's cohort (checked per submission).
   return true;
@@ -73,7 +73,7 @@ export async function canReviewSubmission(reviewer: Reviewer | Viewer | null, su
   // Only staff and teachers ever review; a student viewer is refused outright.
   if (reviewer.kind !== "teacher") return false;
   if (!(await teacherOwnsTask(reviewer, submission.taskId))) return false;
-  return teacherMayReadSubmission({ email: reviewer.email }, submission.studentId, submission.taskId);
+  return teacherMayReadSubmission({ id: reviewer.actorId, email: reviewer.email }, submission.studentId, submission.taskId);
 }
 
 export async function canViewSubmission(viewer: Viewer | null, submission: SubmissionRef | null): Promise<boolean> {
