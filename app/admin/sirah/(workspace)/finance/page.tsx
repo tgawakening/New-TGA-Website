@@ -1,0 +1,131 @@
+import { Fragment } from "react";
+import { requireFinanceAccess } from "@/lib/sirah/finance-access";
+import { formatSirahMoney } from "@/lib/sirah/catalog";
+import { previousMonth } from "@/lib/sirah/course-revenue-period";
+import { formatGbp, type FinanceAccountMonth, type FinanceCurrencyLine } from "@/lib/sirah/finance";
+import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
+import { financeMonthReport, financePendingExpected } from "@/services/finance.service";
+import { MoneyRows } from "@/components/sirah/course-revenue-money";
+import styles from "@/components/sirah/course-revenue.module.css";
+import f from "@/components/sirah/finance.module.css";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const money = (minor: number, currency: string) => {
+  try { return formatSirahMoney(minor, currency); } catch { return `${currency} ${minor}`; }
+};
+
+type Column = { key: keyof Omit<FinanceCurrencyLine, "currency">; gbp: "cash" | "recognised" | "refunds" | "advanceHeld"; label: string; note: string };
+const COLUMNS: Column[] = [
+  { key: "cashMinor", gbp: "cash", label: "Cash received", note: "Payments that landed this month" },
+  { key: "recognisedMinor", gbp: "recognised", label: "Recognised", note: "Earned this month" },
+  { key: "refundMinor", gbp: "refunds", label: "Refunds", note: "Deducted in the month they happened" },
+  { key: "advanceHeldMinor", gbp: "advanceHeld", label: "Advance held", note: "Full-plan cash still to be earned" },
+];
+
+function AccountCell({ account, column }: { account: FinanceAccountMonth; column: Column }) {
+  const values = account.currencies.map(line => ({ currency: line.currency, amountMinor: line[column.key] }));
+  const nonGbp = values.some(value => value.amountMinor && value.currency !== "GBP");
+  return <td data-label={column.label}>
+    <MoneyRows values={values} />
+    {nonGbp ? <span className={f.gbp}>≈ {formatGbp(account.gbp[column.gbp])}</span> : null}
+  </td>;
+}
+
+/** Finance / Monthly revenue: the course's money for one month, by account,
+ * live from the database (the finance methodology: lib/sirah/finance.ts).
+ * Super Admin, Admin and Manager. Read-only. */
+export default async function FinancePage({ searchParams }: { searchParams: Promise<{ period?: string | string[] }> }) {
+  const { roleLabel } = await requireFinanceAccess();
+  const params = await searchParams;
+  const now = new Date();
+  const [report, standing] = await Promise.all([
+    financeMonthReport(typeof params.period === "string" ? params.period : undefined, now),
+    financePendingExpected(now),
+  ]);
+  const { period, gbp } = report;
+  const months: { key: string; label: string }[] = [];
+  for (let key = period.current, i = 0; i < 12; i++, key = previousMonth(key))
+    months.push({ key, label: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`)) });
+  const rates = Object.entries(report.rates).filter(([currency]) => currency !== "GBP").sort(([a], [b]) => a.localeCompare(b));
+  const unconverted = [...new Set([...report.unconverted, ...standing.unconverted])];
+  const dated = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
+
+  return <div className={styles.report}>
+    <header className={styles.header}>
+      <div><p className={styles.eyebrow}>{roleLabel} · read-only</p><h2>Finance · Monthly revenue</h2><p>What the course received and earned each month, by account, with one GBP total.</p></div>
+    </header>
+
+    <section className={`ga-admin-workspace-card ${styles.periodBar}`} aria-label="Report month">
+      <div><p className={styles.eyebrow}>Month · Asia/Karachi</p><h3>{period.label}</h3><p>Cash and refunds use the date money moved. Pending and Expected show the position now.</p></div>
+      <div className={styles.periodForms}>
+        <form method="get" className={styles.periodForm}><label className={styles.field}>Month<select name="period" defaultValue={period.key}>
+          {months.map(month => <option key={month.key} value={month.key}>{month.label}{month.key === period.current ? " (this month)" : ""}</option>)}
+          {!months.some(month => month.key === period.key) && <option value={period.key}>{period.label}</option>}
+        </select></label><button type="submit" className={styles.periodButton}>View</button></form>
+        <form method="get" className={styles.periodForm}><label className={styles.field}>Another month<input type="month" name="period" max={period.current} defaultValue={period.key} required /></label><button type="submit" className={styles.periodButton}>View month</button></form>
+      </div>
+    </section>
+
+    <section className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-gbp-heading">
+      <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{period.label} · all accounts</p><h3 id="finance-gbp-heading">GBP grand total</h3><p>Every currency converted with the rates below.</p></div><span className={styles.sectionBadge}>GBP, approximate</span></div>
+      <div className={styles.summary}>
+        <div className={styles.card}><h4>Cash received</h4><p>Payments that landed</p><p className={f.big}>{formatGbp(gbp.cash)}</p></div>
+        <div className={styles.card}><h4>Recognised</h4><p>Earned this month</p><p className={f.big}>{formatGbp(gbp.recognised)}</p></div>
+        <div className={styles.card}><h4>Refunds</h4><p>Deducted this month</p><p className={`${f.big} ${gbp.refunds ? f.negative : ""}`}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</p></div>
+        <div className={`${styles.card} ${styles.netCard}`}><h4>Recognised after refunds</h4><p>Recognised less refunds</p><p className={f.big}>{formatGbp(gbp.netRecognised)}</p></div>
+        <div className={styles.card}><h4>Advance held</h4><p>Full-plan cash earned later</p><p className={f.big}>{formatGbp(gbp.advanceHeld)}</p></div>
+      </div>
+    </section>
+
+    <section className={`ga-admin-workspace-card ${styles.mainCard}`} aria-labelledby="finance-accounts-heading">
+      <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{period.label} · by account</p><h3 id="finance-accounts-heading">Where the money landed</h3><p>Original currencies, with the GBP equivalent under any non-GBP amount.</p></div></div>
+      <div className={styles.tableWrap}><table className={`${styles.table} ${f.accounts}`}>
+        <thead><tr><th scope="col">Account</th>{COLUMNS.map(column => <th scope="col" key={column.key}>{column.label}<small>{column.note}</small></th>)}</tr></thead>
+        <tbody>{report.accounts.map(account => <tr key={account.account}>
+          <th scope="row">{account.label}</th>
+          {COLUMNS.map(column => <AccountCell key={column.key} account={account} column={column} />)}
+        </tr>)}</tbody>
+        <tfoot><tr><th scope="row">Total in GBP</th>{COLUMNS.map(column => <td key={column.key} data-label={column.label}><span className={f.gbpTotal}>{formatGbp(gbp[column.gbp])}</span></td>)}</tr></tfoot>
+      </table></div>
+      <p className={styles.tableFootnote}>Referral partner remittances are not payments in this system and are recorded separately.</p>
+    </section>
+
+    <section className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-pending-heading">
+      <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Now · {dated.format(now)}</p><h3 id="finance-pending-heading">Pending vs Expected</h3><p>From each student&apos;s fee status, as on the register sheet. Current batch, TGA&apos;s own students.</p></div></div>
+      <div className={f.split}>
+        {([["Pending", "Current cycle unpaid, no reply from the student (includes card declined).", standing.pending], ["Expected", "Access granted until a date the student committed to.", standing.expected]] as const).map(([title, note, value]) => (
+          <div className={f.splitCard} key={title}>
+            <h4>{title} · {value.students} {value.students === 1 ? "student" : "students"}</h4>
+            <p>{note}</p>
+            <dl className={f.kv}>
+              <dt>Stripe (card), in GBP</dt><dd className={f.strong}>{formatGbp(value.stripeGbpPence)}</dd>
+              {value.manual.length ? value.manual.map(item => <Fragment key={item.currency}><dt>Manual · {item.currency}</dt><dd>{money(item.amountMinor, item.currency)}</dd></Fragment>) : <><dt>Manual</dt><dd>—</dd></>}
+            </dl>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section className={`ga-admin-workspace-card ${styles.mainCard}`} aria-labelledby="finance-committed-heading">
+      <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Expected</p><h3 id="finance-committed-heading">Committed students</h3><p>Soonest committed date first.</p></div><span className={styles.sectionBadge}>{standing.committed.length}</span></div>
+      {standing.committed.length ? <div className={styles.tableWrap}><table className={styles.table}>
+        <thead><tr><th scope="col">Student</th><th scope="col">Method</th><th scope="col">Fee</th><th scope="col">Committed date</th></tr></thead>
+        <tbody>{standing.committed.map((row, index) => <tr key={`${row.name}-${index}`}><td>{row.name}</td><td>{row.method ? sirahMethodLabel(row.method) : "Not chosen"}</td><td>{money(row.feeMinor, row.currency)}</td><td>{row.committedOn ?? "Not stated"}</td></tr>)}</tbody>
+      </table></div> : <p className={styles.muted}>No student has committed to a payment date.</p>}
+    </section>
+
+    <details className={`ga-admin-workspace-card ${styles.details}`}>
+      <summary>Rates and how these figures are worked out</summary>
+      <ul className={f.notes}>
+        <li>Rates, units per £1: {rates.map(([currency, rate]) => `${currency} ${rate}`).join(" · ")}. Approximate: Stripe&apos;s own exchange rate on each charge decides the GBP that settles.</li>
+        {unconverted.length ? <li className={f.negative}>No rate for {unconverted.join(", ")}: those amounts are left out of the GBP figures.</li> : null}
+        <li>Cash received is every verified first and renewal payment in the month. Failed payments and refunds are not received money.</li>
+        <li>Monthly-plan payments are recognised in the month paid. A full-plan (annual) payment is recognised 1/12 a month from the month paid; the rest is advance held.</li>
+        <li>Refunds come off the month they happened, dated by when the refund was verified.</li>
+        <li>Test orders and records excluded as test or junk are left out of every figure.</li>
+      </ul>
+    </details>
+  </div>;
+}

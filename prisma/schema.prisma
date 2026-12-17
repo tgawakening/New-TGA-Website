@@ -546,6 +546,9 @@ model SirahOrder {
   graceAccessReason      String?             @db.VarChar(500)
   graceAccessGrantedBy   String?             @db.VarChar(320)
   graceAccessGrantedAt   DateTime?           @db.DateTime(3)
+  /// A test order (e.g. the "TGA Test Student" account): left out of every
+  /// finance figure (services/finance.service.ts). Reporting only.
+  isTest                 Boolean             @default(false)
   createdAt              DateTime            @default(now())
   updatedAt              DateTime            @updatedAt
   user                   User                @relation(fields: [userId], references: [id], onDelete: Restrict)
@@ -1895,4 +1898,13 @@ model LmsSubmissionStaffReview {
   reviewedAt   DateTime @default(now()) @db.DateTime(3)
 
   @@index([submissionId, reviewedAt])
+}
+
+/// Units of a currency per GBP 1, for the finance page's GBP totals
+/// (services/finance.service.ts). Approximate: Stripe's own FX on each charge
+/// decides the real GBP that settles.
+model FxRate {
+  currency  String   @id @db.VarChar(3)
+  perGbp    Decimal  @db.Decimal(14, 6)
+  updatedAt DateTime @default(now()) @updatedAt @db.DateTime(3)
 }

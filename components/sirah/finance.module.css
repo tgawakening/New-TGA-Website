@@ -1,0 +1,27 @@
+.accounts { min-width: 860px; table-layout: fixed; }
+.accounts tbody th { width: 24%; color: var(--adm-ink, #1a2233); font-size: .9rem; font-weight: 700; line-height: 1.5; }
+.accounts tfoot th, .accounts tfoot td { background: var(--adm-teal-soft, #dcf1ed); color: var(--adm-teal-ink, #0a5f54); font-weight: 750; border-bottom: 0; }
+.gbp { display: block; margin-top: .45rem; color: var(--adm-teal-ink, #0a5f54); font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gbpTotal { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.big { margin: 0; color: var(--adm-ink, #1a2233); font-size: 1.35rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.negative { color: #a02e33; }
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .85rem; }
+.splitCard { min-width: 0; padding: 1.15rem; border: 1px solid var(--adm-rule, #e3e7ee); border-radius: var(--r-md, 12px); background: var(--adm-panel, #f8f7f4); }
+.splitCard h4 { margin: 0 0 .2rem; font-size: .95rem; }
+.splitCard > p { margin: 0 0 1rem; color: var(--adm-muted, #5b6472); font-size: .75rem; }
+.kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem 1rem; margin: 0; font-size: .875rem; }
+.kv dt { color: var(--adm-muted, #5b6472); }
+.kv dd { margin: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+.kv .strong { color: var(--adm-teal-ink, #0a5f54); font-weight: 750; }
+.notes { display: grid; gap: .5rem; margin: 0; padding-left: 1.1rem; color: var(--adm-muted, #5b6472); font-size: .8rem; line-height: 1.55; }
+.headerLinks { display: flex; flex-wrap: wrap; gap: .6rem; }
+.link { color: var(--adm-teal-ink, #0a5f54); font-size: .85rem; font-weight: 700; }
+@media (max-width: 700px) {
+  .accounts { min-width: 0; }
+  .accounts thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .accounts, .accounts tbody, .accounts tfoot, .accounts tr, .accounts th, .accounts td { display: block; width: 100%; }
+  .accounts tr { padding: .85rem 0; border-bottom: 1px solid var(--adm-rule, #e3e7ee); }
+  .accounts tbody th, .accounts tfoot th { width: 100%; padding: 0 0 .6rem; border: 0; }
+  .accounts td { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 1fr); gap: 1rem; padding: .55rem 0; border: 0; }
+  .accounts td::before { content: attr(data-label); color: var(--adm-muted, #5b6472); font-size: .75rem; }
+}

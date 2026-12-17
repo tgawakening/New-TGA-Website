@@ -1,0 +1,204 @@
+/* Finance reporting rules, defined once (the finance methodology spec).
+ * Pure and client-safe: no database. services/finance.service.ts reads the
+ * rows and hands them here; the admin Finance page only displays the result.
+ *
+ *   Accounts       STRIPE = TGA Stripe (UK bank, GBP). BANK_TRANSFER, JAZZCASH,
+ *                  EASYPAISA, MANUAL = Sis Areej (PKR). Any other method (PayPal,
+ *                  cash) is shown as "Other" so no money disappears.
+ *   Cash received  FIRST + RENEWAL payment events in the month.
+ *   Recognised     Monthly-plan payments in the month they are paid. ANNUAL
+ *                  (full-plan) payments 1/12 a month from the month paid; the
+ *                  rest is "advance held".
+ *   Refunds        Deducted in the month they happened.
+ *   GBP            Each currency converted with editable "units per GBP 1" rates.
+ */
+
+import { currencyScale } from "./catalog";
+
+export type FinanceAccount = "STRIPE" | "AREEJ" | "OTHER";
+export const FINANCE_ACCOUNTS: readonly FinanceAccount[] = ["STRIPE", "AREEJ", "OTHER"];
+export const FINANCE_ACCOUNT_LABELS: Record<FinanceAccount, string> = {
+  STRIPE: "TGA Stripe (UK bank, GBP)",
+  AREEJ: "Sis Areej (PKR)",
+  OTHER: "Other methods",
+};
+const AREEJ_METHODS = ["BANK_TRANSFER", "BANK", "JAZZCASH", "EASYPAISA", "MANUAL"];
+
+/** Which account a payment landed in, from the event's provider (or the order's method). */
+export function financeAccount(method: string | null | undefined): FinanceAccount {
+  const value = (method ?? "").trim().toUpperCase();
+  if (value === "STRIPE") return "STRIPE";
+  if (AREEJ_METHODS.includes(value)) return "AREEJ";
+  return "OTHER";
+}
+
+/** A full-plan (ANNUAL) payment is earned over this many months. */
+export const ANNUAL_RECOGNITION_MONTHS = 12;
+
+/** "2026-11" to a running month number, so months can be subtracted. */
+export function monthNumber(month: string) {
+  const [year, number] = month.split("-").map(Number);
+  return year * 12 + (number - 1);
+}
+
+/** "2026-11" shifted by `by` months, e.g. shiftMonth("2026-01", -1) = "2025-12". */
+export function shiftMonth(month: string, by: number) {
+  const value = monthNumber(month) + by;
+  return `${Math.floor(value / 12)}-${String((value % 12) + 1).padStart(2, "0")}`;
+}
+
+/**
+ * One payment's position at the end of `month`: what it recognises in that
+ * month and what is still held as an advance. Monthly payments are earned in
+ * full in the month paid. An annual payment earns round(A × k / 12) by its
+ * k-th month, so the twelve monthly parts always add up to exactly A.
+ */
+export function recognition(amountMinor: number, paidMonth: string, month: string, annual: boolean) {
+  const elapsed = monthNumber(month) - monthNumber(paidMonth) + 1; // 1 = the month it was paid
+  if (elapsed < 1) return { recognisedMinor: 0, advanceHeldMinor: 0 };
+  if (!annual) return { recognisedMinor: elapsed === 1 ? amountMinor : 0, advanceHeldMinor: 0 };
+  const months = ANNUAL_RECOGNITION_MONTHS;
+  const earned = (k: number) => Math.round((amountMinor * Math.min(Math.max(k, 0), months)) / months);
+  return { recognisedMinor: earned(elapsed) - earned(elapsed - 1), advanceHeldMinor: amountMinor - earned(elapsed) };
+}
+
+/* ---------- FX ---------- */
+
+/** Units of each currency per GBP 1. */
+export type FxRates = Record<string, number>;
+
+/** The seeded starting rates (the FxRate migration inserts the same values). */
+export const DEFAULT_FX_RATES: FxRates = { GBP: 1, PKR: 370, INR: 106, USD: 1.27, EUR: 1.17, SEK: 13.3, CAD: 1.73, SAR: 4.76 };
+
+/** Minor units of `currency` to pence, or null when there is no usable rate. */
+export function toGbpPence(minor: number, currency: string, rates: FxRates) {
+  if (currency === "GBP") return minor;
+  const rate = rates[currency];
+  if (!(typeof rate === "number" && Number.isFinite(rate) && rate > 0)) return null;
+  return Math.round(((minor / 10 ** currencyScale(currency)) / rate) * 100);
+}
+
+/** Pence as "£1,066.19", negative as "−£323.89". */
+export function formatGbp(pence: number) {
+  const text = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(Math.abs(pence) / 100);
+  return pence < 0 ? `−${text}` : text;
+}
+
+/* ---------- One month ---------- */
+
+/** A FIRST or RENEWAL payment event, with the Asia/Karachi month it was received in. */
+export type FinancePayment = { account: FinanceAccount; currency: string; amountMinor: number; month: string; annual: boolean };
+/** A refund, with the month it happened in. */
+export type FinanceRefund = { account: FinanceAccount; currency: string; amountMinor: number; month: string };
+
+export type FinanceCurrencyLine = { currency: string; cashMinor: number; recognisedMinor: number; refundMinor: number; advanceHeldMinor: number };
+export type FinanceGbp = { cash: number; recognised: number; refunds: number; netCash: number; netRecognised: number; advanceHeld: number };
+export type FinanceAccountMonth = { account: FinanceAccount; label: string; currencies: FinanceCurrencyLine[]; gbp: FinanceGbp };
+
+const emptyGbp = (): FinanceGbp => ({ cash: 0, recognised: 0, refunds: 0, netCash: 0, netRecognised: 0, advanceHeld: 0 });
+
+function addGbp(target: FinanceGbp, line: FinanceCurrencyLine, rates: FxRates, unconverted: Set<string>) {
+  const convert = (minor: number) => {
+    if (!minor) return 0;
+    const pence = toGbpPence(minor, line.currency, rates);
+    if (pence === null) { unconverted.add(line.currency); return 0; }
+    return pence;
+  };
+  const cash = convert(line.cashMinor), recognised = convert(line.recognisedMinor), refunds = convert(line.refundMinor), advance = convert(line.advanceHeldMinor);
+  target.cash += cash; target.recognised += recognised; target.refunds += refunds; target.advanceHeld += advance;
+  target.netCash = target.cash - target.refunds;
+  target.netRecognised = target.recognised - target.refunds;
+}
+
+/**
+ * The month's figures per account and per currency, and in GBP. `payments`
+ * should hold every received event from 11 months before `month` up to its
+ * end, so the advance on annual payments is complete; later payments are
+ * ignored. Refunds count only in their own month. A currency without a rate
+ * is left out of the GBP figures and named in `unconverted`.
+ */
+export function financeMonthTotals(month: string, payments: FinancePayment[], refunds: FinanceRefund[], rates: FxRates) {
+  const lines = new Map<string, FinanceCurrencyLine>();
+  const line = (account: FinanceAccount, currency: string) => {
+    const key = `${account}\0${currency}`;
+    let value = lines.get(key);
+    if (!value) { value = { currency, cashMinor: 0, recognisedMinor: 0, refundMinor: 0, advanceHeldMinor: 0 }; lines.set(key, value); }
+    return value;
+  };
+  for (const payment of payments) {
+    if (monthNumber(payment.month) > monthNumber(month)) continue;
+    const { recognisedMinor, advanceHeldMinor } = recognition(payment.amountMinor, payment.month, month, payment.annual);
+    const cashMinor = payment.month === month ? payment.amountMinor : 0;
+    if (!cashMinor && !recognisedMinor && !advanceHeldMinor) continue;
+    const target = line(payment.account, payment.currency);
+    target.cashMinor += cashMinor; target.recognisedMinor += recognisedMinor; target.advanceHeldMinor += advanceHeldMinor;
+  }
+  for (const refund of refunds) {
+    if (refund.month !== month) continue;
+    line(refund.account, refund.currency).refundMinor += refund.amountMinor;
+  }
+  const unconverted = new Set<string>();
+  const total = emptyGbp();
+  const accounts: FinanceAccountMonth[] = FINANCE_ACCOUNTS.map(account => {
+    const currencies = [...lines].filter(([key]) => key.startsWith(`${account}\0`)).map(([, value]) => value).sort((a, b) => a.currency.localeCompare(b.currency));
+    const gbp = emptyGbp();
+    for (const value of currencies) { addGbp(gbp, value, rates, unconverted); addGbp(total, value, rates, unconverted); }
+    return { account, label: FINANCE_ACCOUNT_LABELS[account], currencies, gbp };
+  }).filter(account => account.account !== "OTHER" || account.currencies.length > 0);
+  return { month, accounts, gbp: total, unconverted: [...unconverted].sort() };
+}
+
+export type FinanceMonthTotals = ReturnType<typeof financeMonthTotals>;
+
+/* ---------- Pending vs Expected (fee status, as on the register sheet) ---------- */
+
+/**
+ * Expected: staff gave access until a committed date and the student replied
+ * (fee status contains "access granted to"). Pending: the current cycle is
+ * unpaid with no reply (fee status contains "pending", or "Card declined").
+ * A pending refund ("(refund pending)") is not an unpaid fee. Null otherwise.
+ */
+export function feeStatusBucket(status: string): "EXPECTED" | "PENDING" | null {
+  const text = status.toLowerCase();
+  if (text.includes("access granted to")) return "EXPECTED";
+  const fee = text.replace("(refund pending)", "");
+  if (fee.includes("pending") || fee.includes("card declined")) return "PENDING";
+  return null;
+}
+
+/** "… - access granted to 31 Dec 2026 (reason: …)" to "31 Dec 2026"; null when absent. */
+export function committedDate(status: string) {
+  return /access granted to (\d{1,2} [A-Za-z]{3,9} \d{4})/i.exec(status)?.[1] ?? null;
+}
+
+export type FeeStatusRow = { name: string; method: string | null; currency: string; feeMinor: number; status: string };
+export type FeeStatusTotals = { students: number; stripeGbpPence: number; stripe: Map<string, number>; manual: Map<string, number> };
+
+/**
+ * Pending and Expected totals: Stripe (card) fees converted to one GBP figure,
+ * every other method kept per currency. Expected also lists each committed
+ * student with the date they committed to, soonest first.
+ */
+export function pendingExpected(rows: FeeStatusRow[], rates: FxRates) {
+  const blank = (): FeeStatusTotals => ({ students: 0, stripeGbpPence: 0, stripe: new Map(), manual: new Map() });
+  const pending = blank(), expected = blank();
+  const unconverted = new Set<string>();
+  const committed: (FeeStatusRow & { committedOn: string | null })[] = [];
+  for (const row of rows) {
+    const bucket = feeStatusBucket(row.status);
+    if (!bucket) continue;
+    const target = bucket === "PENDING" ? pending : expected;
+    target.students++;
+    if (financeAccount(row.method) === "STRIPE") {
+      target.stripe.set(row.currency, (target.stripe.get(row.currency) ?? 0) + row.feeMinor);
+      const pence = toGbpPence(row.feeMinor, row.currency, rates);
+      if (pence === null) unconverted.add(row.currency); else target.stripeGbpPence += pence;
+    } else target.manual.set(row.currency, (target.manual.get(row.currency) ?? 0) + row.feeMinor);
+    if (bucket === "EXPECTED") committed.push({ ...row, committedOn: committedDate(row.status) });
+  }
+  const when = (value: string | null) => (value ? Date.parse(`${value} UTC`) : Number.POSITIVE_INFINITY);
+  committed.sort((a, b) => when(a.committedOn) - when(b.committedOn) || a.name.localeCompare(b.name));
+  const groups = (map: Map<string, number>) => [...map].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amountMinor]) => ({ currency, amountMinor }));
+  const shape = (value: FeeStatusTotals) => ({ students: value.students, stripeGbpPence: value.stripeGbpPence, stripe: groups(value.stripe), manual: groups(value.manual) });
+  return { pending: shape(pending), expected: shape(expected), committed, unconverted: [...unconverted].sort() };
+}
