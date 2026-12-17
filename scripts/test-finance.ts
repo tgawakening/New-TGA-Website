@@ -113,3 +113,13 @@ test("Pending vs Expected: Stripe in GBP, manual per currency, committed list so
   assert.equal(result.expected.stripeGbpPence, 2999);
   assert.deepEqual(result.committed.map(row => [row.name, row.committedOn]), [["D", "2 Jan 2027"], ["C", "9 Jan 2027"]]);
 });
+
+test("the partner line: a paid remittance counts as received and recognised; it is always shown", () => {
+  const empty = financeMonthTotals("2026-12", [], [], DEFAULT_FX_RATES);
+  assert.deepEqual(empty.accounts.map(item => item.account), ["STRIPE", "AREEJ", "PARTNER"]);
+  const result = financeMonthTotals("2026-11", [{ account: "PARTNER", currency: "PKR", amountMinor: 4270000, month: "2026-11", annual: false }], [], DEFAULT_FX_RATES);
+  const partner = result.accounts.find(item => item.account === "PARTNER")!;
+  assert.equal(partner.currencies[0].cashMinor, 4270000);
+  assert.equal(partner.currencies[0].recognisedMinor, 4270000);
+  assert.equal(result.gbp.recognised, toGbpPence(4270000, "PKR", DEFAULT_FX_RATES));
+});

@@ -1908,3 +1908,56 @@ model FxRate {
   perGbp    Decimal  @db.Decimal(14, 6)
   updatedAt DateTime @default(now()) @updatedAt @db.DateTime(3)
 }
+
+enum FinanceRefundAccount {
+  STRIPE
+  AREEJ
+}
+
+enum ManualRefundStatus {
+  SENT
+  PENDING
+}
+
+enum PartnerRemittanceStatus {
+  PAID
+  UPCOMING
+}
+
+/// A refund done by hand that the payment system does not record. SENT ones
+/// come off the finance figures in the month they were sent (occurredOn).
+/// orderId is a plain column (no foreign key): optional link to the order.
+model ManualRefund {
+  id          String               @id @default(cuid())
+  orderId     String?              @db.VarChar(191)
+  studentName String               @db.VarChar(191)
+  currency    String               @db.VarChar(3)
+  amountMinor Int
+  account     FinanceRefundAccount
+  occurredOn  DateTime             @db.Date
+  status      ManualRefundStatus
+  note        String?              @db.VarChar(500)
+  createdBy   String               @db.VarChar(320)
+  createdAt   DateTime             @default(now()) @db.DateTime(3)
+  updatedAt   DateTime             @updatedAt @db.DateTime(3)
+
+  @@index([occurredOn])
+}
+
+/// A referral partner's lump-sum remittance to TGA for a month ("2026-11").
+/// The partner's students are not in the register; this is the partner line
+/// on the finance page.
+model PartnerRemittance {
+  id          String                  @id @default(cuid())
+  partnerName String                  @db.VarChar(191)
+  periodMonth String                  @db.VarChar(7)
+  amountMinor Int
+  currency    String                  @db.VarChar(3)
+  status      PartnerRemittanceStatus
+  note        String?                 @db.VarChar(500)
+  createdBy   String                  @db.VarChar(320)
+  createdAt   DateTime                @default(now()) @db.DateTime(3)
+  updatedAt   DateTime                @updatedAt @db.DateTime(3)
+
+  @@index([periodMonth])
+}

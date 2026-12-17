@@ -9,22 +9,26 @@
  *   Recognised     Monthly-plan payments in the month they are paid. ANNUAL
  *                  (full-plan) payments 1/12 a month from the month paid; the
  *                  rest is "advance held".
- *   Refunds        Deducted in the month they happened.
+ *   Refunds        Deducted in the month they happened: system refunds and
+ *                  manual refunds marked SENT.
+ *   Partner        A referral partner's PAID remittance counts as received and
+ *                  recognised in the month it is for (PartnerRemittance).
  *   GBP            Each currency converted with editable "units per GBP 1" rates.
  */
 
 import { currencyScale } from "./catalog";
 
-export type FinanceAccount = "STRIPE" | "AREEJ" | "OTHER";
-export const FINANCE_ACCOUNTS: readonly FinanceAccount[] = ["STRIPE", "AREEJ", "OTHER"];
+export type FinanceAccount = "STRIPE" | "AREEJ" | "PARTNER" | "OTHER";
+export const FINANCE_ACCOUNTS: readonly FinanceAccount[] = ["STRIPE", "AREEJ", "PARTNER", "OTHER"];
 export const FINANCE_ACCOUNT_LABELS: Record<FinanceAccount, string> = {
   STRIPE: "TGA Stripe (UK bank, GBP)",
   AREEJ: "Sis Areej (PKR)",
+  PARTNER: "Referral partner remittances",
   OTHER: "Other methods",
 };
 const AREEJ_METHODS = ["BANK_TRANSFER", "BANK", "JAZZCASH", "EASYPAISA", "MANUAL"];
 
-/** Which account a payment landed in, from the event's provider (or the order's method). */
+/** Which account a payment landed in, from the event's provider (or the order's method). Never PARTNER: remittances are their own records. */
 export function financeAccount(method: string | null | undefined): FinanceAccount {
   const value = (method ?? "").trim().toUpperCase();
   if (value === "STRIPE") return "STRIPE";
