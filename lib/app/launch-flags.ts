@@ -15,8 +15,10 @@ import { STAFF_VIEWS, type AppView, type NavItem } from "@/lib/app/nav";
  *     get the real thing. Teachers see Coming soon, like students.
  *   - "reviewers": Review stays live for Super Admin and Managers, who still
  *     review students' work; teachers see Coming soon.
- *   - "super_admin": Earnings stays live for the Super Admin; a teacher who is a
- *     revenue partner sees Coming soon.
+ *   - "teachers": Earnings is live for teachers and the Super Admin. The page
+ *     itself still decides server-side who may read figures (the Super Admin
+ *     and teachers marked as revenue partners, each teacher only for their
+ *     own cohorts: services/teacher-earnings.service.ts).
  *   - "team": the sponsor area is already in use by teachers and staff, so
  *     only students and sponsors see Coming soon.
  *
@@ -79,7 +81,7 @@ export function isReviewerViewer(views: readonly AppView[]) {
   return views.some((view) => view === "super_admin" || view === "manager");
 }
 
-type Audience = "nobody" | "staff" | "reviewers" | "super_admin" | "team";
+type Audience = "nobody" | "staff" | "reviewers" | "teachers" | "team";
 
 /** Who gets each feature before it is opened with NEXT_PUBLIC_TGA_OPEN_FEATURES. */
 export const PRELAUNCH_AUDIENCE: Record<GatedFeature, Audience> = {
@@ -87,7 +89,7 @@ export const PRELAUNCH_AUDIENCE: Record<GatedFeature, Audience> = {
   members: "staff",
   messages: "nobody",
   review: "reviewers",
-  earnings: "super_admin",
+  earnings: "teachers",
   sponsor: "team",
 };
 
@@ -95,7 +97,7 @@ const AUDIENCE_HAS: Record<Audience, (views: readonly AppView[]) => boolean> = {
   nobody: () => false,
   staff: isStaffViewer,
   reviewers: isReviewerViewer,
-  super_admin: (views) => views.includes("super_admin"),
+  teachers: (views) => views.includes("teacher") || views.includes("super_admin"),
   team: (views) => !isLearnerOnly(views),
 };
 

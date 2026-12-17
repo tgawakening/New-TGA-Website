@@ -88,10 +88,12 @@ test("a teacher's nav: The Majlis, Messages, Members and Review are Coming soon"
   assert.equal(nav.find((item) => item.id === "account")?.href, "/account/profile");
 });
 
-test("Earnings is Coming soon for a revenue-partner teacher and stays live for a Super Admin", () => {
-  const earnings = (views: Parameters<typeof applyLaunchGates>[1]) =>
-    applyLaunchGates(navFor("teacher", views[0], { earnings: true }), views).find((item) => item.id === "earnings");
-  assert.equal(earnings(["teacher"])?.soon, true);
-  assert.equal(earnings(["manager", "teacher"])?.soon, true);
+test("Earnings is live for a revenue-partner teacher and a Super Admin, and absent for other teachers", () => {
+  const earnings = (views: Parameters<typeof applyLaunchGates>[1], allowed = true) =>
+    applyLaunchGates(navFor("teacher", views[0], { earnings: allowed }), views).find((item) => item.id === "earnings");
+  assert.equal(earnings(["teacher"])?.soon, undefined);
+  assert.equal(earnings(["manager", "teacher"])?.soon, undefined);
   assert.equal(earnings(["super_admin", "teacher"])?.soon, undefined);
+  // A teacher who is not a revenue partner gets no Earnings door at all.
+  assert.equal(earnings(["teacher"], false), undefined);
 });

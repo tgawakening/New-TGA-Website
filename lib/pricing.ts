@@ -7,7 +7,7 @@ import {
 
 const SOUTH_ASIA_DISCOUNT_COUNTRIES = new Set(["PK", "IN", "AF", "BD"]);
 const MANUAL_PAYMENT_COUNTRIES = new Set(["PK"]);
-const GBP_TO_PKR_APPROX = 376;
+export const GBP_TO_PKR_APPROX = 376;
 export const SOUTH_ASIA_ONLINE_AMOUNT_PENCE = 575;
 const HAS_DATABASE_URL = Boolean(process.env.DATABASE_URL);
 

@@ -83,13 +83,21 @@ export function aggregateCourseRevenue(courses: CourseIdentity[], registrations:
   return { programs, totals: { received: moneyGroups(all.received), refunds: moneyGroups(all.refunds), undatedRefunds: programs.reduce((sum, p) => sum + p.undatedRefunds, 0), pending: moneyGroups(all.pending), due: moneyGroups(all.due), upcoming: moneyGroups(all.upcoming), pendingUpcoming: moneyGroups(pendingUpcoming), ambiguous: moneyGroups(all.ambiguous) } };
 }
 
-export async function courseRevenueReport(period?: RevenuePeriod) {
+/**
+ * `scope.cohorts`: only Sīrah orders in these cohorts (order.batchCode, the
+ * same field that places a student in a cohort), and no legacy
+ * registrations. Used for a teacher's own cohorts; the admin report passes
+ * no scope. An empty list reads no orders at all. Filtering only: the
+ * aggregation below is the same for every caller.
+ */
+export async function courseRevenueReport(period?: RevenuePeriod, scope?: { cohorts: string[] }) {
   // Do not call the main admin dashboard loader: it performs payment maintenance writes.
+  const cohortWhere = scope ? { batchCode: { in: scope.cohorts } } : {};
   const [cycle, courses, registrations, orders] = await Promise.all([
     sirahBillingCycle(),
     prisma.course.findMany({ select: { id: true, slug: true, title: true } }),
-    prisma.registration.findMany({ where: { sirahOrder: null }, select: { id: true, paymentReference: true, pricingSnapshot: true, course: { select: { id: true, slug: true, title: true } }, status: true, finalAmount: true, selectedCurrency: true, payment: { select: { id: true, amount: true, currency: true, provider: true, status: true, paidAt: true, createdAt: true, rawPayloadJson: true } } } }),
-    prisma.sirahOrder.findMany({ where: { excludedAt: null, archivedAt: null }, select: { reference: true, course: { select: { id: true, slug: true, title: true } }, currency: true, amountMinor: true, paymentState: true, enrolmentState: true, events: { where: { kind: { in: ["FIRST", "RENEWAL", "REFUND"] } }, select: { id: true, provider: true, amountMinor: true, currency: true, createdAt: true, kind: true } }, audits: { where: { action: "REFUND_VERIFIED" }, select: { detail: true, createdAt: true } }, ledgerPayments: { select: { id: true, method: true, amountMinor: true, currency: true, receivedAt: true } }, paymentPlan: { include: { periods: { include: { payments: { select: { amountMinor: true } } } } } } } }),
+    scope ? Promise.resolve([]) : prisma.registration.findMany({ where: { sirahOrder: null }, select: { id: true, paymentReference: true, pricingSnapshot: true, course: { select: { id: true, slug: true, title: true } }, status: true, finalAmount: true, selectedCurrency: true, payment: { select: { id: true, amount: true, currency: true, provider: true, status: true, paidAt: true, createdAt: true, rawPayloadJson: true } } } }),
+    prisma.sirahOrder.findMany({ where: { excludedAt: null, archivedAt: null, ...cohortWhere }, select: { reference: true, course: { select: { id: true, slug: true, title: true } }, currency: true, amountMinor: true, paymentState: true, enrolmentState: true, events: { where: { kind: { in: ["FIRST", "RENEWAL", "REFUND"] } }, select: { id: true, provider: true, amountMinor: true, currency: true, createdAt: true, kind: true } }, audits: { where: { action: "REFUND_VERIFIED" }, select: { detail: true, createdAt: true } }, ledgerPayments: { select: { id: true, method: true, amountMinor: true, currency: true, receivedAt: true } }, paymentPlan: { include: { periods: { include: { payments: { select: { amountMinor: true } } } } } } } }),
   ]);
   return aggregateCourseRevenue(courses, registrations, orders, new Date(), period, cycle);
 }
