@@ -23,6 +23,9 @@ let advances: { id: string; zoomHostId: string; amountMinor: number; currency: s
 let reads = 0;
 // Live sessions per host: the teacher-to-cohort assignment.
 let sessions: { zoomHostId: string; cohortId: string }[] = [];
+// Cohorts assigned to a host for revenue (SirahCohort.revenueHostId), with or without live sessions.
+let revenueCohorts: { batchCode: string; revenueHostId: string | null }[] = [];
+let cohortColumn = true;
 let scopes: (string[] | undefined)[] = [];
 let feeScopes: (string[] | undefined)[] = [];
 mock.module("server-only", { namedExports: {} });
@@ -40,7 +43,12 @@ mock.module(file("../components/app/shell-page.tsx"), { namedExports: {
   STUDENT_FIRST: [],
   TEACHER_FIRST: [],
 } });
-mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: { lmsSession: {
+mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: { sirahCohort: {
+  findMany: async ({ where }: { where: { revenueHostId: { in: string[] } } }) => {
+    if (!cohortColumn) throw Object.assign(new Error("The column `revenueHostId` does not exist"), { code: "P2022" });
+    return revenueCohorts.filter(row => row.revenueHostId && where.revenueHostId.in.includes(row.revenueHostId)).map(row => ({ batchCode: row.batchCode }));
+  },
+}, lmsSession: {
   findMany: async ({ where }: { where: { zoomHostId: { in: string[] } } }) =>
     [...new Set(sessions.filter(row => where.zoomHostId.in.includes(row.zoomHostId)).map(row => row.cohortId))].map(cohortId => ({ cohortId })),
 }, zoomHost: {
@@ -70,7 +78,7 @@ mock.module(file("../services/course-revenue.service.ts"), { namedExports: { cou
   ] };
 } } });
 
-beforeEach(() => { role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; scopes = []; feeScopes = []; });
+beforeEach(() => { role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; revenueCohorts = []; cohortColumn = true; scopes = []; feeScopes = []; });
 const page = async (query: { period?: string; host?: string } = {}) => (await import("../app/seerah/classroom/teaching/revenue/page")).default({ searchParams: Promise.resolve(query) });
 
 test("signed-out visitors are sent to sign in and nothing is read", async () => {
@@ -126,6 +134,67 @@ test("a revenue-partner host with no assigned classes reads no revenue at all (n
   assert.deepEqual(result.rows, []);
   assert.equal(result.feeMonth, null);
   assert.equal(reads, 0);
+});
+
+/** Every string rendered in a server element tree, and every component type in it. */
+function walk(node: unknown, out: { text: string[]; types: unknown[] } = { text: [], types: [] }) {
+  if (typeof node === "string" || typeof node === "number") out.text.push(String(node));
+  else if (Array.isArray(node)) node.forEach(child => walk(child, out));
+  else if (node && typeof node === "object" && "props" in node) {
+    out.types.push((node as unknown as { type: unknown }).type);
+    walk((node as { props: { children?: unknown } }).props.children, out);
+  }
+  return out;
+}
+
+test("a cohort assigned for revenue counts without any live sessions, merged with session cohorts by batch code", async () => {
+  identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
+  revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }, { batchCode: "OTHER-COHORT", revenueHostId: "host_2" }, { batchCode: "UNASSIGNED", revenueHostId: null }];
+  await page();
+  assert.deepEqual(scopes, [["SIRAH-2026"]]);
+  assert.deepEqual(feeScopes, [["SIRAH-2026"]]);
+  // Session cohorts still count, and a cohort reached both ways is read once.
+  sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }, { zoomHostId: "host_1", cohortId: "SIRAH-2025" }, { zoomHostId: "host_2", cohortId: "OTHER-COHORT" }];
+  const { teacherEarningsCohorts } = await import("../services/teacher-earnings.service");
+  assert.deepEqual(await teacherEarningsCohorts(["host_1"]), ["SIRAH-2025", "SIRAH-2026"]);
+  assert.deepEqual(await teacherEarningsCohorts([]), []);
+  // Before the column's migration has run, the session cohorts alone are used.
+  cohortColumn = false;
+  assert.deepEqual(await teacherEarningsCohorts(["host_1"]), ["SIRAH-2025", "SIRAH-2026"]);
+});
+
+test("an assigned cohort with no receipts in the month shows the normal layout at £0.00, not the no-classes message", async () => {
+  const { TeacherEarningsView } = await import("../components/indigo/classroom/teacher-earnings-view");
+  identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
+  revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }];
+  const assigned = walk(await page({ period: "2026-11" }));
+  assert.ok(assigned.types.includes(TeacherEarningsView));
+  assert.ok(!assigned.text.join(" ").includes("No course cohort is assigned"));
+  // Only a host with no cohort at all gets the message.
+  revenueCohorts = [];
+  const none = walk(await page({ period: "2026-11" }));
+  assert.ok(!none.types.includes(TeacherEarningsView));
+  assert.ok(none.text.join(" ").includes("No course cohort is assigned"));
+  // The view itself, with nothing received, shows the GBP figures at zero.
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const html = renderToStaticMarkup(createElement(TeacherEarningsView, {
+    agreedPercent: 70, customShare: false, periodLabel: "November 2026", received: [], refunds: [], advances: [], methods: [], feeMonth: null,
+    defaultRates: { PKR: "0.0028" }, ratesNote: "",
+  }));
+  assert.match(html, /Revenue after refunds<\/dt><dd>~ £0\.00/);
+  assert.match(html, /70% of revenue<\/dt><dd>~ £0\.00/);
+  assert.match(html, /Net after advance<\/dt><dd[^>]*>~ £0\.00/);
+});
+
+test("a null share falls back to the single 70% default and never throws", async () => {
+  const { resolveSharePercent, DEFAULT_REVENUE_SHARE_PERCENT, SIRAH_TEACHER_SHARE_PERCENT, teacherEarnings } = await import("../lib/lms/teacher-earnings");
+  assert.equal(DEFAULT_REVENUE_SHARE_PERCENT, 70);
+  assert.equal(SIRAH_TEACHER_SHARE_PERCENT, DEFAULT_REVENUE_SHARE_PERCENT);
+  assert.equal(resolveSharePercent(null), 70);
+  assert.equal(resolveSharePercent(undefined), 70);
+  assert.equal(resolveSharePercent("70.00"), 70);
+  assert.deepEqual(teacherEarnings([], [], resolveSharePercent(null), []), []);
 });
 
 test("only totals and counts leave the service: methods per currency, no partner split", async () => {

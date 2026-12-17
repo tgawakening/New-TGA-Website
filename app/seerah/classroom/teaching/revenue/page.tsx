@@ -119,7 +119,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
         {!host ? (
           <p className={t.empty}>No teacher is marked as a revenue partner yet, so there are no earnings to show.</p>
         ) : noCohort ? (
-          <p className={t.empty}>No live classes are assigned to you yet, so there is no cohort revenue to show. Earnings appear once the course team assigns your classes.</p>
+          <p className={t.empty}>No course cohort is assigned to you yet, so there is no revenue to show. Earnings appear once the course team assigns your cohort.</p>
         ) : (
           <TeacherEarningsView
             agreedPercent={earnings.percent}

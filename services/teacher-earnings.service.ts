@@ -48,15 +48,31 @@ export function teacherEarningsOpen(access: Awaited<ReturnType<typeof teacherEar
 }
 
 /**
- * The cohorts a host teaches: the cohorts of the live sessions assigned to
- * them (LmsSession.zoomHostId), the same assignment behind the teacher's
- * class list and student progress. Unlike the progress page there is no
- * fallback to every cohort: a host with no sessions has no earnings scope.
+ * The cohorts a host earns from: the union, by batch code, of the cohorts
+ * assigned to them for revenue (SirahCohort.revenueHostId) and the cohorts of
+ * the live sessions they host (LmsSession.zoomHostId). A course run without
+ * live sessions is covered by the first; the second keeps every earlier
+ * assignment working. There is no fallback to every cohort: a host with
+ * neither has no earnings scope.
  */
 export async function teacherEarningsCohorts(hostIds: string[]) {
   if (!hostIds.length) return [];
-  const rows = await prisma.lmsSession.findMany({ where: { zoomHostId: { in: hostIds } }, select: { cohortId: true }, distinct: ["cohortId"] });
-  return rows.map(row => row.cohortId).sort();
+  const [assigned, sessions] = await Promise.all([
+    revenueCohorts(hostIds),
+    prisma.lmsSession.findMany({ where: { zoomHostId: { in: hostIds } }, select: { cohortId: true }, distinct: ["cohortId"] }),
+  ]);
+  return [...new Set([...assigned, ...sessions.map(row => row.cohortId)])].sort();
+}
+
+/** Cohorts assigned to these hosts for revenue. Before the column's migration has run, none. */
+async function revenueCohorts(hostIds: string[]) {
+  try {
+    const rows = await prisma.sirahCohort.findMany({ where: { revenueHostId: { in: hostIds } }, select: { batchCode: true } });
+    return rows.map(row => row.batchCode);
+  } catch (error) {
+    if ((error as { code?: string } | null)?.code === "P2022") return [];
+    throw error;
+  }
 }
 
 /** One currency of the current billing month, as on the admin Overview card: totals and student counts only, no student details. */

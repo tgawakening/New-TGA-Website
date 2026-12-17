@@ -651,11 +651,17 @@ model SirahCohort {
   /// An unpaid renewal keeps access open through the end of this day of the
   /// same month; after it, access pauses until payment. Must be after billingDay.
   graceDay       Int      @default(15)
+  /// The teacher (ZoomHost.id) whose earnings include this cohort's revenue,
+  /// whether or not the cohort has live sessions. Plain column, no foreign
+  /// key; the earnings page also counts cohorts of the host's live sessions.
+  revenueHostId  String?  @db.VarChar(191)
   updatedAt      DateTime @updatedAt
   /// Prisma-side back-relations only: no column on SirahCohort.
   lmsSessions    LmsSession[]
   lmsResources     LmsResource[]
   lmsAnnouncements LmsAnnouncement[]
+
+  @@index([revenueHostId])
 }
 
 /// Append-only record of Sīrah workspace access changes (add, promote, demote,

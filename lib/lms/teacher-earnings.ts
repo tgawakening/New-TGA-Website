@@ -1,7 +1,9 @@
 import { addMoney, moneyGroups, type MoneyGroup } from "@/lib/sirah/course-revenue";
 
-/** The course default share when a host has no agreed share stored (ZoomHost.revenueSharePercent is null). */
-export const SIRAH_TEACHER_SHARE_PERCENT = 70;
+/** The default share, in percent (70 = 70%), when a host has no agreed share stored (ZoomHost.revenueSharePercent is null). */
+export const DEFAULT_REVENUE_SHARE_PERCENT = 70;
+/** The Sīrah course's default share: the same constant. */
+export const SIRAH_TEACHER_SHARE_PERCENT = DEFAULT_REVENUE_SHARE_PERCENT;
 
 /** The host's stored share (Prisma Decimal, number or string), or the course default. */
 export function resolveSharePercent(stored: { toString(): string } | number | string | null | undefined) {
