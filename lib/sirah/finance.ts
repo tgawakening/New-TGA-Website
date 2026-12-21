@@ -234,6 +234,24 @@ export function monthOwed(rows: MonthOwedRow[], rates: FxRates) {
   return { pending, comingLater, unconverted: [...unconverted].sort() };
 }
 
+/**
+ * A referral partner's money still due to TGA for a month: TGA's share of
+ * what the partner's students paid (the Partners page's "TGA share") less the
+ * partner remittances already marked PAID for that month (those are in
+ * "Received this month"), in GBP, never below zero. The partner's own share
+ * is never TGA's and is not passed in.
+ */
+export function partnerShareDue(shares: { currency: string; amountMinor: number }[], remitted: { currency: string; amountMinor: number }[], rates: FxRates) {
+  const unconverted = new Set<string>();
+  const gbp = (rows: { currency: string; amountMinor: number }[]) => rows.reduce((sum, row) => {
+    const pence = toGbpPence(row.amountMinor, row.currency, rates);
+    if (pence === null) { unconverted.add(row.currency); return sum; }
+    return sum + pence;
+  }, 0);
+  const shareGbpPence = gbp(shares), remittedGbpPence = gbp(remitted);
+  return { shareGbpPence, remittedGbpPence, dueGbpPence: Math.max(0, shareGbpPence - remittedGbpPence), unconverted: [...unconverted].sort() };
+}
+
 /* ---------- Teacher split (planning) ---------- */
 
 /**

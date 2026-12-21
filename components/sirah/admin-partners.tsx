@@ -1,5 +1,5 @@
 import { formatSirahMoney } from "@/lib/sirah/catalog";
-import type { SirahFeeMonthCurrency } from "@/lib/sirah/payment-totals";
+import { partnerCurrencySplit } from "@/lib/sirah/payment-totals";
 import type {
   SirahPartnerMonthStatus,
   SirahPartnerReport,
@@ -10,13 +10,7 @@ import styles from "./admin-partners.module.css";
 const count = (value: number) => value.toLocaleString("en-GB");
 const students = (value: number) => `${count(value)} ${value === 1 ? "student" : "students"}`;
 
-/** A currency's collected revenue split for one partner's students. The rows
- * were filtered to that partner, so its sources hold only that partner. */
-export function partnerCurrencySplit(currency: SirahFeeMonthCurrency) {
-  const sum = (key: "grossMinor" | "tgaShareMinor" | "partnerShareMinor") =>
-    currency.sources.reduce((acc, source) => acc + source[key], 0);
-  return { gross: sum("grossMinor"), tgaShare: sum("tgaShareMinor"), partnerShare: sum("partnerShareMinor") };
-}
+export { partnerCurrencySplit };
 
 export const partnerSplitLabel = (report: Pick<SirahPartnerReport, "tgaSharePercent">) =>
   report.tgaSharePercent === null
