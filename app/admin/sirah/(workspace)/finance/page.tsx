@@ -6,7 +6,7 @@ import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
 import { formatGbp, type FinanceAccountMonth, type FinanceCurrencyLine } from "@/lib/sirah/finance";
 import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
-import { financeExpenses, financeMonthReport, financePendingExpected, financeRevenuePartners, financeTeacherSplit } from "@/services/finance.service";
+import { financeExpenses, financeMonthOwed, financeMonthReport, financePendingExpected, financeRevenuePartners, financeTeacherSplit } from "@/services/finance.service";
 import { MoneyRows } from "@/components/sirah/course-revenue-money";
 import styles from "@/components/sirah/course-revenue.module.css";
 import f from "@/components/sirah/finance.module.css";
@@ -54,21 +54,44 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const { period, gbp } = report;
   const partnerGbp = report.accounts.find(account => account.account === "PARTNER")?.gbp ?? null;
   // The split for planning reads the same recognised revenue as this page (financeTeacherSplit).
-  const [expenses, splits] = await Promise.all([
+  const [expenses, splits, owed] = await Promise.all([
     financeExpenses(period.key),
     Promise.all(partners.map(async host => ({ email: host.email, ...(await financeTeacherSplit(period.key, host, now)) }))),
+    financeMonthOwed(period, now),
   ]);
   const months: { key: string; label: string }[] = [];
   for (let key = period.current, i = 0; i < 12; i++, key = previousMonth(key))
     months.push({ key, label: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`)) });
   const rates = Object.entries(report.rates).filter(([currency]) => currency !== "GBP").sort(([a], [b]) => a.localeCompare(b));
-  const unconverted = [...new Set([...report.unconverted, ...standing.unconverted, ...splits.flatMap(split => split.unconverted)])];
+  const unconverted = [...new Set([...report.unconverted, ...standing.unconverted, ...splits.flatMap(split => split.unconverted), ...owed.unconverted])];
   const dated = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
 
   return <div className={styles.report}>
     <header className={styles.header}>
       <div><p className={styles.eyebrow}>{roleLabel}{canEdit ? "" : " · read-only"}</p><h2>Finance · Monthly revenue</h2><p>What the course received and earned each month, by account, with one GBP total.</p></div>
     </header>
+
+    <section className={`ga-admin-workspace-card ${f.glance}`} aria-labelledby="finance-glance-heading">
+      <p className={styles.eyebrow}>At a glance</p>
+      <h3 id="finance-glance-heading">{period.label}</h3>
+      <div className={f.glanceHeadline}>
+        <h4>Received this month</h4>
+        <p className={f.glanceBig}>{formatGbp(gbp.cash - gbp.refunds)}</p>
+        <p className={f.glanceNote}>{formatGbp(gbp.cash)} came in, {formatGbp(gbp.refunds)} refunded.</p>
+      </div>
+      <div className={f.glancePair}>
+        <div className={f.glanceSmall}>
+          <h4>Pending</h4>
+          <p className={f.glanceMid}>{formatGbp(owed.pending.gbpPence)}</p>
+          <p className={f.glanceNote}>Owe for this month, not paid yet ({owed.pending.students} {owed.pending.students === 1 ? "student" : "students"}).</p>
+        </div>
+        <div className={f.glanceSmall}>
+          <h4>Coming later</h4>
+          <p className={f.glanceMid}>{formatGbp(owed.comingLater.gbpPence)}</p>
+          <p className={f.glanceNote}>Given access, promised to pay by a date ({owed.comingLater.students} {owed.comingLater.students === 1 ? "student" : "students"}). Not counted as pending.</p>
+        </div>
+      </div>
+    </section>
 
     {notice ? <p className={f.flash} role="status">{notice}</p> : null}
     {error ? <p className={f.flashError} role="alert">{error}</p> : null}

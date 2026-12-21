@@ -5,6 +5,7 @@ import {
   feeStatusBucket,
   financeAccount,
   financeMonthTotals,
+  monthOwed,
   pendingExpected,
   recognition,
   shiftMonth,
@@ -165,4 +166,18 @@ test("teacher split series: a £300 advance is recovered once across months, and
   });
   assert.deepEqual(repaid.months.map(item => item.advanceAppliedGbp), [7000, 7000]);
   assert.deepEqual(repaid.toDate, { earnedGbp: 14000, advanceGivenGbp: 30000, advanceRecoveredGbp: 24000, advanceRemainingGbp: 6000 });
+});
+
+test("at a glance: unpaid with a grace date is coming later, other unpaid is pending, paid is neither", () => {
+  const result = monthOwed([
+    { currency: "GBP", feeMinor: 2000, unpaid: true, deferred: false },
+    { currency: "USD", feeMinor: 1270, unpaid: true, deferred: false },
+    { currency: "PKR", feeMinor: 740000, unpaid: true, deferred: true },
+    { currency: "GBP", feeMinor: 5000, unpaid: false, deferred: true },
+    { currency: "GBP", feeMinor: 5000, unpaid: false, deferred: false },
+    { currency: "XYZ", feeMinor: 100, unpaid: true, deferred: false },
+  ], DEFAULT_FX_RATES);
+  assert.deepEqual(result.pending, { students: 3, gbpPence: 3000 });
+  assert.deepEqual(result.comingLater, { students: 1, gbpPence: 2000 });
+  assert.deepEqual(result.unconverted, ["XYZ"]);
 });

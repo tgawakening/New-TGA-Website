@@ -7,8 +7,10 @@ import { registerFeeStatus } from "@/lib/sirah/register-sheet-rows";
 import {
   DEFAULT_FX_RATES,
   financeAccount,
+  feeStatusBucket,
   financeMonthTotals,
   monthNumber,
+  monthOwed,
   pendingExpected,
   shiftMonth,
   teacherSplitSeries,
@@ -149,6 +151,40 @@ export async function financePendingExpected(now = new Date()) {
 }
 
 export type FinancePendingExpected = Awaited<ReturnType<typeof financePendingExpected>>;
+
+/**
+ * At a glance for one month: current-batch direct students (the same set as
+ * Pending vs Expected) who owe for the month and have not paid, split into
+ * "pending" and "coming later" (a grace/deferral date is set) by monthOwed.
+ * Unpaid is the register fee status as at the end of the month, or now for
+ * the current month, ignoring grace; orders placed after the month are left out.
+ */
+export async function financeMonthOwed(period: { end: Date | null }, now = new Date()) {
+  const at = period.end && period.end.getTime() <= now.getTime() ? new Date(period.end.getTime() - 1) : now;
+  const { where } = await sirahAdminOrderWhere(new URLSearchParams({ batch: SIRAH_BATCH, partner: "direct" }));
+  const [rates, orders] = await Promise.all([
+    financeRates(),
+    prisma.sirahOrder.findMany({
+      where: { AND: [where, { isTest: false }, { createdAt: { lte: at } }] },
+      select: {
+        createdAt: true, countryName: true, phoneE164: true, plan: true, method: true, currency: true, amountMinor: true,
+        paidMinor: true, refundedMinor: true, paidCount: true, pricingVersion: true, paymentState: true, enrolmentState: true,
+        nextBillingAt: true, graceAccessUntil: true,
+        user: { select: { fullName: true, email: true } },
+        events: { where: { kind: "REFUND_PENDING" }, select: { kind: true, amountMinor: true } },
+        paymentPlan: { select: { monthlyMinor: true } },
+      },
+    }),
+  ]);
+  const rows = orders.map(order => ({
+    currency: order.currency,
+    feeMinor: order.paymentPlan?.monthlyMinor ?? order.amountMinor,
+    // Grace is left out of the status here: it decides the split, not whether the month is paid.
+    unpaid: feeStatusBucket(registerFeeStatus({ ...order, graceAccessUntil: null, hasMonthlyPlan: Boolean(order.paymentPlan) }, at)) === "PENDING",
+    deferred: order.graceAccessUntil !== null,
+  }));
+  return monthOwed(rows, rates);
+}
 
 /* ---------- Expenses and the teacher split ---------- */
 
