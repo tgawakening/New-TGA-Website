@@ -4,6 +4,7 @@ import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { Expenses, FxRates, ManualRefunds, PartnerRemittances, TeacherSplits } from "@/components/sirah/finance-records";
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
+import { ordinal } from "@/lib/sirah/billing-cycle";
 import { formatGbp, type FinanceAccountMonth, type FinanceCurrencyLine } from "@/lib/sirah/finance";
 import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
 import { financeExpenses, financeMonthReport, financePendingExpected, financeRevenuePartners, financeTeacherSplit } from "@/services/finance.service";
@@ -64,6 +65,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const rates = Object.entries(report.rates).filter(([currency]) => currency !== "GBP").sort(([a], [b]) => a.localeCompare(b));
   const unconverted = [...new Set([...report.unconverted, ...standing.unconverted, ...splits.flatMap(split => split.unconverted)])];
   const dated = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
+  const windowDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Karachi" });
+  const windowLabel = `${windowDay.format(period.start)} to ${windowDay.format(new Date(period.end.getTime() - 1))}`;
 
   return <div className={styles.report}>
     <header className={styles.header}>
@@ -74,7 +77,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     {error ? <p className={f.flashError} role="alert">{error}</p> : null}
 
     <section className={`ga-admin-workspace-card ${styles.periodBar}`} aria-label="Report month">
-      <div><p className={styles.eyebrow}>Month · Asia/Karachi</p><h3>{period.label}</h3><p>Cash and refunds use the date money moved. Pending and Expected show the position now.</p></div>
+      <div><p className={styles.eyebrow}>Month · Asia/Karachi</p><h3>{period.label}</h3><p>Billing month: {windowLabel}. Cash and refunds use the date money moved. Pending and Expected show the position now.</p></div>
       <div className={styles.periodForms}>
         <form method="get" className={styles.periodForm}><label className={styles.field}>Month<select name="period" defaultValue={period.key}>
           {months.map(month => <option key={month.key} value={month.key}>{month.label}{month.key === period.current ? " (this month)" : ""}</option>)}
@@ -144,6 +147,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       <ul className={f.notes}>
         <li>Rates, units per £1: {rates.map(([currency, rate]) => `${currency} ${rate}`).join(" · ")}. Approximate: Stripe&apos;s own exchange rate on each charge decides the GBP that settles.</li>
         {unconverted.length ? <li className={f.negative}>No rate for {unconverted.join(", ")}: those amounts are left out of the GBP figures.</li> : null}
+        <li>A month is the billing month, as in billing and on the Overview page: from the {ordinal(period.cycle.billingDay)} to the day before the next {ordinal(period.cycle.billingDay)}, Pakistan time ({period.label}: {windowLabel}).</li>
         <li>Cash received is every verified first and renewal payment in the month. Failed payments and refunds are not received money.</li>
         <li>Monthly-plan payments are recognised in the month paid. A full-plan (annual) payment is recognised 1/12 a month from the month paid; the rest is advance held.</li>
         <li>Refunds come off the month they happened: system refunds by when they were verified, manual refunds by their date once marked sent.</li>

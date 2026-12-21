@@ -5,6 +5,9 @@
  *   Accounts       STRIPE = TGA Stripe (UK bank, GBP). BANK_TRANSFER, JAZZCASH,
  *                  EASYPAISA, MANUAL = Sis Areej (PKR). Any other method (PayPal,
  *                  cash) is shown as "Other" so no money disappears.
+ *   Month          The billing month (lib/sirah/billing-cycle.ts): "December"
+ *                  is 7 Dec to 6 Jan, Pakistan time, on the 7th. The service
+ *                  stamps every row with its billing month key.
  *   Cash received  FIRST + RENEWAL payment events in the month.
  *   Recognised     Monthly-plan payments in the month they are paid. ANNUAL
  *                  (full-plan) payments 1/12 a month from the month paid; the

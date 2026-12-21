@@ -8,7 +8,10 @@ import {
   DEFAULT_SIRAH_CYCLE as C,
   addCycles,
   afterCyclePayment,
+  billingMonthKey,
+  billingMonthKeyOfDay,
   billingMonthWindow,
+  billingMonthWindowOf,
   cycleAccessCeiling,
   cycleCopy,
   cycleFieldsForMove,
@@ -324,4 +327,21 @@ test("the billing month for the Overview revenue card rolls on the 7th, Pakistan
   const nov = billingMonthWindow(pk("2026-12-06T23:00:00"), C);
   assert.equal(nov.monthName, "November");
   assert.equal(nov.end.toISOString(), pk("2026-12-07T00:00:00").toISOString());
+});
+
+test("billing month keys: the 7th rolls the month (finance buckets)", () => {
+  // 5 Jan (before the 7th) is still December's billing month; 7 Jan starts January.
+  assert.equal(billingMonthKey(pk("2027-01-05T12:00:00"), C), "2026-12");
+  assert.equal(billingMonthKey(pk("2027-01-06T23:59:59"), C), "2026-12");
+  assert.equal(billingMonthKey(pk("2027-01-07T00:00:00"), C), "2027-01");
+  assert.equal(billingMonthKey(pk("2026-12-01T00:00:00"), C), "2026-11");
+  assert.equal(billingMonthKeyOfDay("2027-01-06", C), "2026-12");
+  assert.equal(billingMonthKeyOfDay("2027-01-07", C), "2027-01");
+  const dec = billingMonthWindowOf("2026-12", C);
+  assert.equal(dec.start.toISOString(), pk("2026-12-07T00:00:00").toISOString());
+  assert.equal(dec.end.toISOString(), pk("2027-01-07T00:00:00").toISOString());
+  assert.equal(dec.monthName, "December");
+  // The window of a key and the key of an instant agree.
+  assert.equal(billingMonthKey(dec.start, C), "2026-12");
+  assert.equal(billingMonthKey(new Date(dec.end.getTime() - 1), C), "2026-12");
 });

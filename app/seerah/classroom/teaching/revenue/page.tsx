@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { SIRAH_TITLE, formatSirahMoney } from "@/lib/sirah/catalog";
-import { karachiMonth, previousMonth, reportPeriod } from "@/lib/sirah/course-revenue-period";
+import { previousMonth, reportPeriod } from "@/lib/sirah/course-revenue-period";
 import { formatGbp } from "@/lib/sirah/finance";
 import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page";
 import { ComingSoon } from "@/components/app/coming-soon";
@@ -35,9 +35,10 @@ const money = (minor: number, currency: string) => {
   try { return formatSirahMoney(minor, currency); } catch { return `${currency} ${minor}`; }
 };
 
-function monthOptions(now: Date) {
+/** The last twelve finance months, from the current billing month (financePeriod). */
+function monthOptions(current: string, now: Date) {
   const months: { key: string; label: string }[] = [];
-  let month = karachiMonth(now);
+  let month = current;
   for (let i = 0; i < 12; i++) {
     months.push({ key: month, label: reportPeriod(month, now).label });
     month = previousMonth(month);
@@ -62,7 +63,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
   const now = new Date();
   const query = (await searchParams) ?? {};
   // The current month unless another month is chosen. Finance is monthly: there is no All time.
-  const period = financePeriod(query.period, now);
+  const period = await financePeriod(query.period, now);
   // A teacher's access.hosts holds only their own partner host(s); the Super Admin's holds every partner.
   const host = access.hosts.find(item => item.id === query.host) ?? access.hosts[0] ?? null;
   const cohorts = host ? await teacherEarningsCohorts([host.id]) : [];
@@ -72,7 +73,7 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
   ]);
   const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const stamp = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
-  const months = monthOptions(now);
+  const months = monthOptions(period.current, now);
   const asAdmin = Boolean(host) && access.viewer === "SUPER_ADMIN";
 
   return (
