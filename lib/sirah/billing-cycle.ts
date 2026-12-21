@@ -86,6 +86,27 @@ export function billingMonthWindow(now: Date, cycle: BillingCycle) {
   return { start, end, monthName };
 }
 
+/** Key ("2026-12") of the billing month (billingMonthWindow) that contains `at`:
+ * the Pakistan calendar month its window starts in. 5 Jan is "2026-12" on the 7th. */
+export function billingMonthKey(at: Date, cycle: BillingCycle) {
+  const { y, m } = pkt(billingMonthWindow(at, cycle).start);
+  return `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+/** Key of the billing month a Pakistan calendar day ("2027-01-05") falls in,
+ * taking the day as 00:00 Pakistan time. For dates stored without a time. */
+export function billingMonthKeyOfDay(day: string, cycle: BillingCycle) {
+  const [y, m, d] = day.split("-").map(Number);
+  return billingMonthKey(pktMidnight(y, m - 1, d), cycle);
+}
+
+/** The billing month named by a key: "2026-12" is 7 Dec 00:00 up to 7 Jan
+ * 00:00 Pakistan time on the 7th (billingMonthWindow of its first instant). */
+export function billingMonthWindowOf(key: string, cycle: BillingCycle) {
+  const [y, m] = key.split("-").map(Number);
+  return billingMonthWindow(pktMidnight(y, m - 1, cycle.billingDay), cycle);
+}
+
 /** Access in grace ends at the end of the grace day of the due date's month. */
 export function graceEndFor(due: Date, cycle: BillingCycle) {
   const { y, m } = pkt(due);

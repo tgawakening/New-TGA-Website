@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_BATCH, SIRAH_SLUG } from "@/lib/sirah/catalog";
-import { karachiMonth, reportPeriod } from "@/lib/sirah/course-revenue-period";
+import { reportPeriod } from "@/lib/sirah/course-revenue-period";
 import { registerFeeStatus } from "@/lib/sirah/register-sheet-rows";
 import {
   DEFAULT_FX_RATES,
@@ -22,6 +22,8 @@ import {
 import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
 import { teacherAdvanceHistory } from "./teacher-advances.service";
+import { publicSirahCohort } from "./sirah-cohort.service";
+import { billingMonthKey, billingMonthKeyOfDay, billingMonthWindowOf, type BillingCycle } from "@/lib/sirah/billing-cycle";
 
 /* Read-only finance reporting for the admin Finance page. Reads payment
  * events and orders; writes nothing. The rules are in lib/sirah/finance.ts. */
@@ -46,21 +48,42 @@ export async function financeRates(): Promise<FxRates> {
   }
 }
 
-/** A month key ("2026-11") within range, else the current Asia/Karachi month. "All time" is not a finance period. */
-export function financePeriod(value: string | undefined, now = new Date()) {
-  return reportPeriod(value === "all" ? undefined : value, now);
+/** The cohort's billing cycle (billing day 7 by default), as the Overview page reads it (currentSirahBillingMonth). */
+async function financeCycle(): Promise<BillingCycle> {
+  const { billingDay, graceDay } = await publicSirahCohort();
+  return { billingDay, graceDay };
 }
 
 /**
+ * A finance month is the billing month (lib/sirah/billing-cycle.ts
+ * billingMonthWindow), the same month as billing and the Overview page:
+ * "December 2026" runs from 00:00 on 7 Dec to 00:00 on 7 Jan, Pakistan time,
+ * on the 7th. A month key ("2026-11") up to the current billing month, else
+ * the current one. "All time" is not a finance period. The label is the
+ * month's name, as before.
+ */
+export async function financePeriod(value: string | undefined, now = new Date()) {
+  const cycle = await financeCycle();
+  const current = billingMonthKey(now, cycle);
+  const key = value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value) && value >= "1900-01" && value <= current ? value : current;
+  const { start, end } = billingMonthWindowOf(key, cycle);
+  return { key, label: reportPeriod(key, now).label, start, end, current, cycle };
+}
+
+/** The billing month of a date stored without a time (@db.Date, e.g. a manual refund's date). */
+const billingMonthOfDate = (day: Date, cycle: BillingCycle) => billingMonthKeyOfDay(day.toISOString().slice(0, 10), cycle);
+
+/**
  * Every money movement the finance rules count, up to `end`, read once: FIRST
- * and RENEWAL payment events with their Asia/Karachi month (annual ones are
- * spread by the rules), PAID partner remittances in the month they are for,
- * system refunds dated by their verification (REFUND_VERIFIED audit, else the
- * refund event) and manual refunds once SENT, in the month of their date.
+ * and RENEWAL payment events in the billing month (7th to 6th) they were
+ * made in (annual ones are spread by the rules), PAID partner remittances in
+ * the month they are for, system refunds in the billing month of their
+ * verification (REFUND_VERIFIED audit, else the refund event) and manual
+ * refunds once SENT, in the billing month of their date.
  * Shared by the month report and the teacher split so they cannot diverge.
  */
-async function financeLedger(end: Date) {
-  const endMonth = karachiMonth(new Date(end.getTime() - 1));
+async function financeLedger(end: Date, cycle: BillingCycle) {
+  const endMonth = billingMonthKey(new Date(end.getTime() - 1), cycle);
   const [rates, events, refunds, manualRefunds, remittances] = await Promise.all([
     financeRates(),
     prisma.sirahPaymentEvent.findMany({
@@ -78,17 +101,17 @@ async function financeLedger(end: Date) {
     account: financeAccount(event.provider || event.order.method),
     currency: event.currency,
     amountMinor: event.amountMinor,
-    month: karachiMonth(event.createdAt),
+    month: billingMonthKey(event.createdAt, cycle),
     annual: event.order.plan === "ANNUAL",
   }));
   for (const remittance of remittances)
     payments.push({ account: "PARTNER", currency: remittance.currency, amountMinor: remittance.amountMinor, month: remittance.periodMonth, annual: false });
   const refundRows: FinanceRefund[] = refunds.map(event => {
     const audit = event.order.audits.find(item => item.detail && typeof item.detail === "object" && !Array.isArray(item.detail) && (item.detail as { refundId?: unknown }).refundId === event.id);
-    return { account: financeAccount(event.provider || event.order.method), currency: event.currency, amountMinor: event.amountMinor, month: karachiMonth(audit?.createdAt ?? event.createdAt) };
+    return { account: financeAccount(event.provider || event.order.method), currency: event.currency, amountMinor: event.amountMinor, month: billingMonthKey(audit?.createdAt ?? event.createdAt, cycle) };
   });
   for (const refund of manualRefunds)
-    refundRows.push({ account: refund.account, currency: refund.currency, amountMinor: refund.amountMinor, month: refund.occurredOn.toISOString().slice(0, 7) });
+    refundRows.push({ account: refund.account, currency: refund.currency, amountMinor: refund.amountMinor, month: billingMonthOfDate(refund.occurredOn, cycle) });
   const inRange = (month: string) => monthNumber(month) <= monthNumber(endMonth);
   return { rates, payments: payments.filter(item => inRange(item.month)), refunds: refundRows.filter(item => inRange(item.month)) };
 }
@@ -99,11 +122,13 @@ async function financeLedger(end: Date) {
  * that month's manual refunds and partner remittances for the record lists.
  */
 export async function financeMonthReport(month: string | undefined, now = new Date()) {
-  const period = financePeriod(month, now);
-  const dayStart = new Date(`${period.key}-01T00:00:00.000Z`), dayEnd = new Date(`${shiftMonth(period.key, 1)}-01T00:00:00.000Z`);
+  const period = await financePeriod(month, now);
+  // Manual refund dates are calendar days: the billing month's days, the 7th up to (not including) the next 7th.
+  const day = String(period.cycle.billingDay).padStart(2, "0");
+  const dayStart = new Date(`${period.key}-${day}T00:00:00.000Z`), dayEnd = new Date(`${shiftMonth(period.key, 1)}-${day}T00:00:00.000Z`);
   const [ledger, manualRefunds, remittances, upcoming] = await Promise.all([
-    financeLedger(period.end!),
-    // Manual refunds dated in this month: SENT ones are deducted, PENDING ones are listed only.
+    financeLedger(period.end, period.cycle),
+    // Manual refunds dated in this billing month: SENT ones are deducted, PENDING ones are listed only.
     prisma.manualRefund.findMany({ where: { occurredOn: { gte: dayStart, lt: dayEnd } }, orderBy: [{ occurredOn: "asc" }, { createdAt: "asc" }] }),
     prisma.partnerRemittance.findMany({ where: { periodMonth: period.key }, orderBy: { createdAt: "asc" } }),
     prisma.partnerRemittance.findMany({ where: { status: "UPCOMING", NOT: { periodMonth: period.key } }, orderBy: [{ periodMonth: "asc" }, { createdAt: "asc" }] }),
@@ -206,10 +231,9 @@ export async function financeExpenses(month: string) {
  * teacherOwnShare instead.
  */
 export async function financeTeacherSplit(month: string | undefined, host: { id: string; percent: number }, now = new Date()) {
-  const period = financePeriod(month, now);
-  const current = financePeriod(undefined, now);
+  const [period, current] = await Promise.all([financePeriod(month, now), financePeriod(undefined, now)]);
   const [ledger, expenses, history] = await Promise.all([
-    financeLedger(current.end!),
+    financeLedger(current.end, current.cycle),
     prisma.expense.findMany({ where: { periodMonth: { lte: current.key } }, orderBy: { createdAt: "asc" } }),
     teacherAdvanceHistory([host.id]),
   ]);
@@ -219,7 +243,7 @@ export async function financeTeacherSplit(month: string | undefined, host: { id:
     if (pence === null) { unconverted.add(currency); return 0; }
     return pence;
   };
-  const advances = history.map(entry => ({ month: entry.occurredOn.toISOString().slice(0, 7), gbp: gbp(entry.amountMinor, entry.currency) }));
+  const advances = history.map(entry => ({ month: billingMonthOfDate(entry.occurredOn, current.cycle), gbp: gbp(entry.amountMinor, entry.currency) }));
   const starts = [...ledger.payments.map(item => item.month), ...ledger.refunds.map(item => item.month), ...expenses.map(item => item.periodMonth), period.key];
   const first = starts.reduce((min, key) => (monthNumber(key) < monthNumber(min) ? key : min), current.key);
   const months: string[] = [];
