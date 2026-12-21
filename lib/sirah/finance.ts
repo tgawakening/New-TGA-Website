@@ -207,6 +207,30 @@ export function pendingExpected(rows: FeeStatusRow[], rates: FxRates) {
   return { pending: shape(pending), expected: shape(expected), committed, unconverted: [...unconverted].sort() };
 }
 
+/* ---------- At a glance: what is still owed for one month ---------- */
+
+export type MonthOwedRow = { currency: string; feeMinor: number; unpaid: boolean; deferred: boolean };
+export type MonthOwedTotal = { students: number; gbpPence: number };
+
+/**
+ * The "at a glance" split of students who owe for a month and have not paid:
+ * an unpaid order with a staff grace/deferral date set (graceAccessUntil not
+ * null) is "coming later"; every other unpaid order is "pending". A paid order
+ * is in neither. Each owes their monthly agreed fee, converted to GBP.
+ */
+export function monthOwed(rows: MonthOwedRow[], rates: FxRates) {
+  const pending: MonthOwedTotal = { students: 0, gbpPence: 0 }, comingLater: MonthOwedTotal = { students: 0, gbpPence: 0 };
+  const unconverted = new Set<string>();
+  for (const row of rows) {
+    if (!row.unpaid) continue;
+    const target = row.deferred ? comingLater : pending;
+    target.students++;
+    const pence = toGbpPence(row.feeMinor, row.currency, rates);
+    if (pence === null) unconverted.add(row.currency); else target.gbpPence += pence;
+  }
+  return { pending, comingLater, unconverted: [...unconverted].sort() };
+}
+
 /* ---------- Teacher split (planning) ---------- */
 
 /**
