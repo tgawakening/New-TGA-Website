@@ -11,6 +11,7 @@ import {
   financeMonthTotals,
   monthNumber,
   monthOwed,
+  partnerShareDue,
   pendingExpected,
   shiftMonth,
   teacherSplitSeries,
@@ -23,6 +24,8 @@ import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
 import { teacherAdvanceHistory } from "./teacher-advances.service";
 import { publicSirahCohort } from "./sirah-cohort.service";
+import { sirahPartnerReports } from "./sirah-partners.service";
+import { partnerCurrencySplit } from "@/lib/sirah/payment-totals";
 import { billingMonthKey, billingMonthKeyOfDay, billingMonthWindowOf, type BillingCycle } from "@/lib/sirah/billing-cycle";
 
 /* Read-only finance reporting for the admin Finance page. Reads payment
@@ -209,6 +212,28 @@ export async function financeMonthOwed(period: { end: Date | null }, now = new D
     deferred: order.graceAccessUntil !== null,
   }));
   return monthOwed(rows, rates);
+}
+
+/**
+ * Referral partners' money due to TGA for the billing month, not yet
+ * received: TGA's share from the Partners page's own report
+ * (sirahPartnerReports, partnerCurrencySplit), less the month's remittances
+ * marked PAID (partnerShareDue). The report covers the billing month that
+ * contains the instant it is given, so a past month is read at its start.
+ */
+export async function financePartnerShareDue(
+  period: { key: string; current: string; start: Date },
+  remittances: { status: string; currency: string; amountMinor: number }[],
+  rates: FxRates,
+  now = new Date(),
+) {
+  const reports = await sirahPartnerReports(period.key === period.current ? now : period.start);
+  const shares = reports.flatMap(report => report.revenue.map(currency => ({ partner: report.name, currency: currency.currency, amountMinor: partnerCurrencySplit(currency).tgaShare })));
+  const paid = remittances.filter(item => item.status === "PAID");
+  return {
+    ...partnerShareDue(shares, paid, rates),
+    partners: [...new Set(shares.filter(share => share.amountMinor > 0).map(share => share.partner))],
+  };
 }
 
 /* ---------- Expenses and the teacher split ---------- */

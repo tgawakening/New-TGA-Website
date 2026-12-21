@@ -171,6 +171,15 @@ export type SirahFeeMonthCurrency = Omit<SirahFeeMonthMethod, "method"> & {
  * zero, never more than the fee); pending students contribute their fee as
  * outstanding. Currencies are never summed together.
  */
+/** A currency's collected revenue split for one partner's students: the
+ * Partners page's Gross collected, TGA share and Partner share. The rows were
+ * filtered to that partner, so its sources hold only that partner. */
+export function partnerCurrencySplit(currency: SirahFeeMonthCurrency) {
+  const sum = (key: "grossMinor" | "tgaShareMinor" | "partnerShareMinor") =>
+    currency.sources.reduce((acc, source) => acc + source[key], 0);
+  return { gross: sum("grossMinor"), tgaShare: sum("tgaShareMinor"), partnerShare: sum("partnerShareMinor") };
+}
+
 export function sumSirahFeeMonth(orders: SirahFeeMonthOrder[]): SirahFeeMonthCurrency[] {
   const byCurrency = new Map<string, Map<string, SirahFeeMonthMethod>>();
   const sourcesByCurrency = new Map<string, Map<string | null, { paidStudents: number; grossMinor: number }>>();

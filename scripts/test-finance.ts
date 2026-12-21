@@ -6,6 +6,7 @@ import {
   financeAccount,
   financeMonthTotals,
   monthOwed,
+  partnerShareDue,
   pendingExpected,
   recognition,
   shiftMonth,
@@ -180,4 +181,16 @@ test("at a glance: unpaid with a grace date is coming later, other unpaid is pen
   assert.deepEqual(result.pending, { students: 3, gbpPence: 3000 });
   assert.deepEqual(result.comingLater, { students: 1, gbpPence: 2000 });
   assert.deepEqual(result.unconverted, ["XYZ"]);
+});
+
+test("partner share due: TGA's share less PAID remittances for the month, in GBP, never below zero", () => {
+  // December: TGA share PKR 23,100 (70% of 33,000), nothing remitted: all of it is due, about £62.
+  const none = partnerShareDue([{ currency: "PKR", amountMinor: 2310000 }], [], DEFAULT_FX_RATES);
+  assert.equal(none.dueGbpPence, 6243);
+  // Remitted in full: nothing left to come, so no double counting with "Received this month".
+  assert.equal(partnerShareDue([{ currency: "PKR", amountMinor: 2310000 }], [{ currency: "PKR", amountMinor: 2310000 }], DEFAULT_FX_RATES).dueGbpPence, 0);
+  // Part remitted, and an over-remittance never goes negative.
+  assert.equal(partnerShareDue([{ currency: "PKR", amountMinor: 2310000 }], [{ currency: "PKR", amountMinor: 1110000 }], DEFAULT_FX_RATES).dueGbpPence, 3243);
+  assert.equal(partnerShareDue([{ currency: "PKR", amountMinor: 370000 }], [{ currency: "GBP", amountMinor: 5000 }], DEFAULT_FX_RATES).dueGbpPence, 0);
+  assert.deepEqual(partnerShareDue([{ currency: "XYZ", amountMinor: 1 }], [], DEFAULT_FX_RATES).unconverted, ["XYZ"]);
 });
