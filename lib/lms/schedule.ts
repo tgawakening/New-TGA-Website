@@ -194,6 +194,36 @@ export async function hostsForIdentity(identity: { id: string; email: string } |
   return hosts.filter((host) => isAssignedHost(identity, host));
 }
 
+/**
+ * The cohorts each of these hosts teaches, so may schedule classes for: the
+ * cohorts of the sessions they already host (LmsSession.zoomHostId), and the
+ * cohorts an admin has assigned to them (SirahCohort.revenueHostId, set on
+ * the admin Live classes page). The second lets a newly assigned teacher
+ * schedule their first class without an admin creating one for them. One
+ * entry per host and cohort, sorted. Before the revenueHostId migration has
+ * run, only the session cohorts.
+ */
+export async function teachingCohorts(hostIds: string[]): Promise<{ hostId: string; cohortId: string }[]> {
+  if (!hostIds.length) return [];
+  const [sessions, assigned] = await Promise.all([
+    prisma.lmsSession.findMany({ where: { zoomHostId: { in: hostIds } }, select: { zoomHostId: true, cohortId: true } }),
+    prisma.sirahCohort.findMany({ where: { revenueHostId: { in: hostIds } }, select: { batchCode: true, revenueHostId: true } }).catch((error: unknown) => {
+      if ((error as { code?: string } | null)?.code === "P2022") return [];
+      throw error;
+    }),
+  ]);
+  const pairs = new Map<string, { hostId: string; cohortId: string }>();
+  for (const row of sessions) pairs.set(`${row.zoomHostId}:${row.cohortId}`, { hostId: row.zoomHostId, cohortId: row.cohortId });
+  for (const row of assigned) if (row.revenueHostId) pairs.set(`${row.revenueHostId}:${row.batchCode}`, { hostId: row.revenueHostId, cohortId: row.batchCode });
+  return [...pairs.values()].sort((a, b) => a.cohortId.localeCompare(b.cohortId) || a.hostId.localeCompare(b.hostId));
+}
+
+/** Whether this host teaches this cohort (teachingCohorts). */
+export async function hostTeachesCohort(hostId: string, cohortId: string) {
+  if (!hostId || !cohortId) return false;
+  return (await teachingCohorts([hostId])).some(pair => pair.cohortId === cohortId);
+}
+
 export async function teacherSessions(hostIds: string[], now = new Date()) {
   if (!hostIds.length) return { upcoming: [], past: [] };
   const rows = await prisma.lmsSession.findMany({

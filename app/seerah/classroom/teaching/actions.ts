@@ -2,8 +2,7 @@
 import { deletePrivateAttachment } from "@/lib/sirah/direct-upload";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { hostsForIdentity } from "@/lib/lms/schedule";
+import { hostsForIdentity, hostTeachesCohort } from "@/lib/lms/schedule";
 import { createSession, LmsSessionError } from "@/lib/lms/sessions";
 import { notifySessionScheduled } from "@/lib/lms/notifications";
 import { zonedLocalToUtc } from "@/lib/sirah/classroom";
@@ -139,7 +138,8 @@ export async function scheduleTeacherSession(form: FormData) {
   const hosts = await hostsForIdentity(identity);
   const hostId = safe(text(form, "hostId"));
   const cohortId = safe(text(form, "cohortId"));
-  const assigned = hosts.some(host => host.id === hostId) && await prisma.lmsSession.findFirst({ where: { zoomHostId: hostId, cohortId }, select: { id: true } });
+  // Only the teacher's own host, and a cohort that host teaches (a session already, or assigned by an admin).
+  const assigned = hosts.some(host => host.id === hostId) && await hostTeachesCohort(hostId, cohortId);
   if (!assigned) redirect("/seerah/classroom/teaching?error=Not+authorised+for+that+cohort#schedule");
   const startsAt = zonedLocalToUtc(text(form, "startsLocal"), text(form, "timeZone"));
   const durationMin = Number(text(form, "durationMin"));
