@@ -207,7 +207,7 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
       select: {
         createdAt: true, countryName: true, phoneE164: true, plan: true, method: true, currency: true, amountMinor: true,
         paidMinor: true, refundedMinor: true, paidCount: true, pricingVersion: true, paymentState: true, enrolmentState: true,
-        nextBillingAt: true, graceAccessUntil: true, cancelledAt: true, cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
+        nextBillingAt: true, graceAccessUntil: true, cancelledAt: true, programmeStart: true, cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
         user: { select: { fullName: true, email: true } },
         events: { where: { kind: { in: ["REFUND_PENDING", "FIRST", "RENEWAL"] } }, select: { kind: true, amountMinor: true, createdAt: true }, orderBy: { createdAt: "asc" } },
         paymentPlan: { select: { monthlyMinor: true } },
@@ -257,7 +257,10 @@ export async function financePartnerShareDue(
 }
 
 /** A monthly (not full-plan) payment from TGA's own students: the "Collected" basis. */
-const COLLECTED_ORDER_WHERE = { ...FINANCE_ORDER_WHERE, partnerCode: null, NOT: { plan: "ANNUAL" } } satisfies Prisma.SirahOrderWhereInput;
+/** Collected: TGA's own monthly students, never a test or excluded (test / junk) record. Unlike the
+ * ledger, an archived record still counts: a payment made for a month stands whatever the record's
+ * state now (archiving any record, paid or not, is a "kept" archive; a deleted one never had a payment). */
+const COLLECTED_ORDER_WHERE = { isTest: false, excludedAt: null, course: { slug: SIRAH_SLUG }, partnerCode: null, NOT: { plan: "ANNUAL" } } satisfies Prisma.SirahOrderWhereInput;
 
 /**
  * "Collected for <month>": the monthly fee of every one of TGA's own (direct,
@@ -277,7 +280,7 @@ export async function financeMonthCollected(period: { key: string; cycle: Billin
   const orders = await prisma.sirahOrder.findMany({
     where: { ...COLLECTED_ORDER_WHERE, events: { some: { kind: { in: ["FIRST", "RENEWAL"] } } } },
     select: {
-      id: true, currency: true, amountMinor: true, method: true, cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
+      id: true, currency: true, amountMinor: true, method: true, programmeStart: true, cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
       paymentPlan: { select: { monthlyMinor: true } },
       events: { where: { kind: { in: ["FIRST", "RENEWAL"] } }, select: { provider: true, createdAt: true }, orderBy: { createdAt: "asc" } },
     },
