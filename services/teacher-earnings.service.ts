@@ -3,11 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { featureOpen } from "@/lib/app/launch-flags";
 import { hostsForIdentity } from "@/lib/lms/schedule";
-import { outstandingAdvances, resolveSharePercent, SIRAH_TEACHER_SHARE_PERCENT, teacherEarnings } from "@/lib/lms/teacher-earnings";
-import type { RevenuePeriod } from "@/lib/sirah/course-revenue-period";
-import { courseRevenueReport } from "./course-revenue.service";
-import { sirahFeeMonthTotals } from "./sirah-fee-month.service";
-import { teacherAdvanceHistory, teacherRevenueSchemaAvailable } from "./teacher-advances.service";
+import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
+import { teacherRevenueSchemaAvailable } from "./teacher-advances.service";
 import type { Prisma } from "@prisma/client";
 
 export type EarningsHost = { id: string; email: string; percent: number; customShare: boolean };
@@ -74,67 +71,3 @@ async function revenueCohorts(hostIds: string[]) {
     throw error;
   }
 }
-
-/** One currency of the current billing month, as on the admin Overview card: totals and student counts only, no student details. */
-export type EarningsFeeMonthCurrency = {
-  currency: string;
-  paidStudents: number;
-  collectedMinor: number;
-  refundedMinor: number;
-  pendingStudents: number;
-  outstandingMinor: number;
-  methods: { method: string; paidStudents: number; collectedMinor: number; refundedMinor: number; pendingStudents: number; outstandingMinor: number }[];
-};
-
-/**
- * The Sīrah money received after refunds in the host's own cohorts for a
- * period (the same figures and calculation as the admin "Payments by
- * course" report, filtered to those cohorts), the host's agreed share of it,
- * their outstanding advances and the net payable, per currency, with the
- * received money split by payment method. When the period is the current
- * month it also carries that billing month's paid, collected, pending and
- * outstanding figures (the admin Overview card), for the same cohorts.
- * Advances are a running balance, so the whole outstanding amount is
- * deducted whatever period is shown. Legacy (pre-Sīrah) registrations are a
- * separate programme and are never included. With no host, or a host who
- * teaches no cohort, nothing is read and no figures are returned.
- */
-export async function sirahTeacherEarnings(period: RevenuePeriod, host: EarningsHost | null, now = new Date()) {
-  const cohorts = host ? await teacherEarningsCohorts([host.id]) : [];
-  const percent = host?.percent ?? SIRAH_TEACHER_SHARE_PERCENT;
-  const currentMonth = period.key === period.current;
-  const [report, history, feeMonth] = await Promise.all([
-    cohorts.length ? courseRevenueReport(period, { cohorts }) : Promise.resolve(null),
-    host ? teacherAdvanceHistory([host.id]) : Promise.resolve([]),
-    cohorts.length && currentMonth ? sirahFeeMonthTotals(now, "all", { cohorts }) : Promise.resolve(null),
-  ]);
-  const program = report?.programs.find(item => item.id.endsWith(":sirah"));
-  const advances = outstandingAdvances(history);
-  return {
-    period,
-    percent,
-    cohorts,
-    title: program?.title ?? null,
-    rows: teacherEarnings(program?.received ?? [], program?.refunds ?? [], percent, advances),
-    /** Received money by currency and payment method (before refunds). */
-    methods: program?.methods ?? [],
-    advances,
-    history,
-    /** Money awaiting finance review is not counted until it is confirmed. */
-    inReview: program?.ambiguous ?? [],
-    undatedRefunds: program?.undatedRefunds ?? 0,
-    feeMonth: feeMonth ? {
-      monthName: feeMonth.monthName,
-      start: feeMonth.start,
-      end: feeMonth.end,
-      // Only totals and counts leave the service: no partner split, no student rows.
-      currencies: feeMonth.currencies.map((item): EarningsFeeMonthCurrency => ({
-        currency: item.currency, paidStudents: item.paidStudents, collectedMinor: item.collectedMinor, refundedMinor: item.refundedMinor,
-        pendingStudents: item.pendingStudents, outstandingMinor: item.outstandingMinor,
-        methods: item.methods.map(row => ({ method: row.method, paidStudents: row.paidStudents, collectedMinor: row.collectedMinor, refundedMinor: row.refundedMinor, pendingStudents: row.pendingStudents, outstandingMinor: row.outstandingMinor })),
-      })),
-    } : null,
-  };
-}
-
-export type SirahTeacherEarnings = Awaited<ReturnType<typeof sirahTeacherEarnings>>;

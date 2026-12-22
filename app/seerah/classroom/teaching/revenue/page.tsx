@@ -19,10 +19,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/* Teacher earnings: the teacher's own share of a month, from the SAME
- * finance calculation as the admin Finance page (services/finance.service.ts
- * teacherOwnShare: recognised revenue in GBP less the month's expenses, at
- * their agreed share), with their outstanding advance recovered from it.
+/* Teacher earnings: the teacher's own share of a month, read from the SAME
+ * engine as the admin Finance page and nothing else (services/finance.service.ts
+ * teacherOwnShare → financeTeacherSplit: the month's recognised revenue in GBP
+ * less its refunds and expenses, at their agreed share), with their
+ * outstanding advance recovered from it. There is no separate teacher
+ * calculation, so any Finance correction reaches this page as well.
  * Server-side gate, checked on every request before anything is read: the
  * Super Admin, or a signed-in teacher whose active Zoom host is marked as a
  * revenue partner and has a cohort assigned. Everyone else gets sign-in or a
@@ -120,12 +122,14 @@ export default async function TeacherEarningsPage({ searchParams }: { searchPara
             <div className={t.figures}>
               <article className={t.card} aria-labelledby="share-total">
                 <div className={t.cardHead}>
-                  <h3 id="share-total" className={t.currency}>{asAdmin ? "Their" : "Your"} share ({own.percent}%)</h3>
+                  <h3 id="share-total" className={t.currency}>Payable for {own.period.label}</h3>
                 </div>
+                <p className={t.payableBig}>{formatGbp(own.payableGbp)}</p>
+                <p className={t.payableNote}>{asAdmin ? "Their" : "Your"} share of the month, less any advance recovered from it.</p>
                 <dl className={t.lines}>
-                  <div className={t.line}><dt>{asAdmin ? "Their" : "Your"} share</dt><dd>{formatGbp(own.shareGbp)}</dd></div>
-                  <div className={t.line}><dt>Advance recovered</dt><dd className={own.advanceAppliedGbp ? t.negative : ""}>{own.advanceAppliedGbp ? `− ${formatGbp(own.advanceAppliedGbp)}` : formatGbp(0)}</dd></div>
-                  <div className={`${t.line} ${t.total}`}><dt>Payable for {own.period.label}</dt><dd>{formatGbp(own.payableGbp)}</dd></div>
+                  <div className={t.line}><dt>{asAdmin ? "Their" : "Your"} share ({own.percent}%)</dt><dd>{formatGbp(own.shareGbp)}</dd></div>
+                  <div className={t.line}><dt>− Advance recovered</dt><dd className={own.advanceAppliedGbp ? t.negative : ""}>{own.advanceAppliedGbp ? `− ${formatGbp(own.advanceAppliedGbp)}` : formatGbp(0)}</dd></div>
+                  <div className={`${t.line} ${t.total}`}><dt>= Payable</dt><dd>{formatGbp(own.payableGbp)}</dd></div>
                   {own.advanceRemainingGbp ? <div className={t.line}><dt>Advance still outstanding</dt><dd className={t.negative}>{formatGbp(own.advanceRemainingGbp)}</dd></div> : null}
                 </dl>
               </article>
