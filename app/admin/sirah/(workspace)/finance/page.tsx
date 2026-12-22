@@ -92,9 +92,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       <p className={styles.eyebrow}>At a glance</p>
       <h3 id="finance-glance-heading">{period.label}</h3>
       <div className={f.glanceHeadline}>
-        <h4>Collected for {monthName}</h4>
-        <p className={f.glanceBig}>{formatGbp(collected.gbpPence)}</p>
-        <p className={f.glanceNote}>Fees from TGA&apos;s own students paid for the {monthName} billing month ({collected.students} {collected.students === 1 ? "student" : "students"}), by the month the fee is for. {collected.cardRefundsGbpPence > 0 ? `The ${monthName} revenue cards on Overview show this less ${formatGbp(collected.cardRefundsGbpPence)} already refunded; here refunds are their own line.` : `The same total as the ${monthName} revenue cards on Overview.`}</p>
+        <h4>Net for {monthName}</h4>
+        <p className={f.glanceBig}>{formatGbp(netGbp)}</p>
+        <p className={f.glanceNote}>What&apos;s left after refunds and expenses — yours to spend.</p>
         <dl className={f.glanceLines}>
           <div><dt>Collected for {monthName}</dt><dd>{formatGbp(collected.gbpPence)}</dd></div>
           <div><dt>− Refunds ({monthName})</dt><dd className={gbp.refunds ? f.negative : ""}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</dd></div>
