@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   committedDate,
+  cyclePaid,
+  paidCycles,
   feeStatusBucket,
   financeAccount,
   financeMonthTotals,
@@ -194,3 +196,35 @@ test("partner share due: TGA's share less PAID remittances for the month, in GBP
   assert.equal(partnerShareDue([{ currency: "PKR", amountMinor: 370000 }], [{ currency: "GBP", amountMinor: 5000 }], DEFAULT_FX_RATES).dueGbpPence, 0);
   assert.deepEqual(partnerShareDue([{ currency: "XYZ", amountMinor: 1 }], [], DEFAULT_FX_RATES).unconverted, ["XYZ"]);
 });
+
+test("paid cycles follow the payment sequence, not the payment date", () => {
+  const cycle = { billingDay: 7, graceDay: 15 };
+  // Joined 20 Nov 2026: first due 7 Dec, so the first payment covers November.
+  const order = { cycleBillingDay: 7, cycleGraceDay: 15, cycleFirstDueAt: new Date("2026-12-06T19:00:00Z") };
+  const joined = new Date("2026-11-20T10:00:00Z");
+  // December's fee paid early, on 30 Nov (inside November's window): still December's.
+  const early = paidCycles(order, [joined, new Date("2026-11-30T10:00:00Z")], cycle)!;
+  assert.deepEqual(early, { firstCycle: "2026-11", paidThrough: "2026-12", lastOwed: "2027-10" });
+  assert.equal(cyclePaid(early, "2026-11"), true);
+  assert.equal(cyclePaid(early, "2026-12"), true);
+  assert.equal(cyclePaid(early, "2027-01"), false);
+  // Only the joining payment: November paid, December not, whatever the date now.
+  const once = paidCycles(order, [joined], cycle)!;
+  assert.equal(cyclePaid(once, "2026-11"), true);
+  assert.equal(cyclePaid(once, "2026-12"), false);
+  assert.equal(cyclePaid(once, "2026-10"), false);
+  // No payments: no paid cycles.
+  assert.equal(paidCycles(order, [], cycle), null);
+  assert.equal(cyclePaid(null, "2026-11"), false);
+});
+
+test("an order without its own cycle is anchored on its first payment; twelve payments at most", () => {
+  const cycle = { billingDay: 7, graceDay: 15 };
+  // Legacy: first paid 5 Nov 2026 (Pakistan time) pays for the month it is made in, November.
+  const legacy = paidCycles({}, [new Date("2026-11-05T10:00:00Z"), new Date("2026-12-08T10:00:00Z")], cycle)!;
+  assert.equal(legacy.firstCycle, "2026-11");
+  assert.equal(legacy.paidThrough, "2026-12");
+  const many = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 10 + i, 8)));
+  assert.equal(paidCycles({}, many, cycle)!.paidThrough, "2027-10");
+});
+
