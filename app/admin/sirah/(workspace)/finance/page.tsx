@@ -32,10 +32,10 @@ function AccountCell({ label, values, gbpPence, negative }: { label: string; val
 
 /** Finance / Monthly revenue: the course's money for one month, by account,
  * live from the database (the finance methodology: lib/sirah/finance.ts).
- * Super Admin, Admin and Manager. Read-only. */
+ * Super Admin and Admin only (requireFinanceAccess); Managers are redirected. */
 export default async function FinancePage({ searchParams }: { searchParams: Promise<{ period?: string | string[]; notice?: string | string[]; error?: string | string[] }> }) {
   const { role, roleLabel } = await requireFinanceAccess();
-  // Records are kept by the Super Admin and Admins; Managers view only (actions re-check).
+  // Records are kept by the Super Admin and Admins (the only viewers; actions re-check).
   const canEdit = role === "SUPER_ADMIN";
   const params = await searchParams;
   const notice = typeof params.notice === "string" ? params.notice.slice(0, 200) : null;

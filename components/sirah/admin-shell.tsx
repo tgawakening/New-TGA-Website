@@ -66,7 +66,7 @@ export function SirahAdminShell({
         { href: "/admin/sirah", label: "Students", icon: ICONS.students, show: access.role !== "COMMUNITY_LEAD" },
         { href: "/admin/sirah/payments", label: "Payments and reviews", icon: ICONS.payments, show: access.role !== "COMMUNITY_LEAD" },
         { href: "/admin/sirah/payments-by-course", label: "Payments by course", icon: ICONS.payments, show: access.role === "SUPER_ADMIN" },
-        { href: "/admin/sirah/finance", label: "Finance", icon: ICONS.finance, show: access.role === "SUPER_ADMIN" || access.role === "MANAGER" },
+        { href: "/admin/sirah/finance", label: "Finance", icon: ICONS.finance, show: access.role === "SUPER_ADMIN" },
         { href: "/admin/sirah/partners", label: "Partners", icon: ICONS.partners, show: access.role === "SUPER_ADMIN" },
         { href: "/admin/sirah/scholarships", label: "Scholarship reviews", icon: ICONS.scholarships, show: true, sub: true },
         { href: "/admin/sirah/classroom", label: "Classroom", icon: ICONS.classroom, show: access.canManageEnrolments },
