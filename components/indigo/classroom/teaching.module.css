@@ -662,3 +662,19 @@
 .progress::-webkit-progress-bar { background: var(--line2); border-radius: 999px; }
 .progress::-webkit-progress-value { background: var(--teal); border-radius: 999px; }
 .progress::-moz-progress-bar { background: var(--teal); border-radius: 999px; }
+
+/* My earnings: the month's payable as the headline, as on the Finance at-a-glance */
+.payableBig {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(2rem, 6vw, 2.75rem);
+  line-height: 1.1;
+  color: var(--tealb);
+  font-variant-numeric: tabular-nums;
+}
+
+.payableNote {
+  margin: 0;
+  color: var(--faint);
+  font-size: var(--fs-sm);
+}
