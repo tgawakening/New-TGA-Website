@@ -5,7 +5,7 @@ import { Expenses, FxRates, ManualRefunds, PartnerRemittances, TeacherSplits } f
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
 import { ordinal } from "@/lib/sirah/billing-cycle";
-import { formatGbp, toGbpPence, type FinanceAccountMonth, type FinanceCurrencyLine } from "@/lib/sirah/finance";
+import { FINANCE_ACCOUNT_LABELS, FINANCE_ACCOUNTS, formatGbp, toGbpPence } from "@/lib/sirah/finance";
 import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
 import { financeExpenses, financeMonthCollected, financeMonthOwed, financePartnerShareDue, financeMonthReport, financePendingExpected, financeRevenuePartners, financeTeacherSplit } from "@/services/finance.service";
 import { MoneyRows } from "@/components/sirah/course-revenue-money";
@@ -19,20 +19,14 @@ const money = (minor: number, currency: string) => {
   try { return formatSirahMoney(minor, currency); } catch { return `${currency} ${minor}`; }
 };
 
-type Column = { key: keyof Omit<FinanceCurrencyLine, "currency">; gbp: "cash" | "recognised" | "refunds" | "advanceHeld"; label: string; note: string };
-const COLUMNS: Column[] = [
-  { key: "cashMinor", gbp: "cash", label: "Cash received", note: "Payments that landed this month" },
-  { key: "recognisedMinor", gbp: "recognised", label: "Recognised", note: "Earned this month" },
-  { key: "refundMinor", gbp: "refunds", label: "Refunds", note: "Deducted in the month they happened" },
-  { key: "advanceHeldMinor", gbp: "advanceHeld", label: "Advance held", note: "Full-plan cash still to be earned" },
-];
+type Money = { currency: string; amountMinor: number }[];
 
-function AccountCell({ account, column }: { account: FinanceAccountMonth; column: Column }) {
-  const values = account.currencies.map(line => ({ currency: line.currency, amountMinor: line[column.key] }));
+/** One by-account cell: original currencies, with the GBP equivalent under any non-GBP amount. */
+function AccountCell({ label, values, gbpPence, negative }: { label: string; values: Money; gbpPence: number; negative?: boolean }) {
   const nonGbp = values.some(value => value.amountMinor && value.currency !== "GBP");
-  return <td data-label={column.label}>
-    <MoneyRows values={values} />
-    {nonGbp ? <span className={f.gbp}>≈ {formatGbp(account.gbp[column.gbp])}</span> : null}
+  return <td data-label={label}>
+    <MoneyRows values={values.length ? values : [{ currency: "GBP", amountMinor: 0 }]} />
+    {nonGbp ? <span className={f.gbp}>≈ {negative && gbpPence ? "−" : ""}{formatGbp(gbpPence)}</span> : null}
   </td>;
 }
 
@@ -53,7 +47,6 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     financeRevenuePartners(),
   ]);
   const { period, gbp } = report;
-  const partnerGbp = report.accounts.find(account => account.account === "PARTNER")?.gbp ?? null;
   // The split for planning reads the same recognised revenue as this page (financeTeacherSplit).
   const [expenses, splits, owed, partnerDue, collected] = await Promise.all([
     financeExpenses(period.key),
@@ -71,6 +64,16 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   }, 0);
   const monthName = period.label.split(" ")[0];
   const netGbp = collected.gbpPence - gbp.refunds - expensesGbp;
+  // By account: Collected (the same fee-month basis) and the month's refunds, for every account with either.
+  const accountRows = FINANCE_ACCOUNTS.map(account => {
+    const refunds = report.accounts.find(item => item.account === account);
+    return {
+      account,
+      label: FINANCE_ACCOUNT_LABELS[account],
+      collected: collected.accounts[account] ?? { currencies: [], gbpPence: 0 },
+      refunds: { currencies: (refunds?.currencies ?? []).filter(line => line.refundMinor).map(line => ({ currency: line.currency, amountMinor: line.refundMinor })), gbpPence: refunds?.gbp.refunds ?? 0 },
+    };
+  }).filter(row => row.collected.currencies.length || row.refunds.currencies.length);
   const months: { key: string; label: string }[] = [];
   for (let key = period.current, i = 0; i < 12; i++, key = previousMonth(key))
     months.push({ key, label: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`)) });
@@ -130,25 +133,28 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     <section className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-gbp-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{period.label} · all accounts</p><h3 id="finance-gbp-heading">GBP grand total</h3><p>Every currency converted with the rates below.</p></div><span className={styles.sectionBadge}>GBP, approximate</span></div>
       <div className={styles.summary}>
-        <div className={styles.card}><h4>Cash received</h4><p>Payments that landed</p><p className={f.big}>{formatGbp(gbp.cash)}</p><p className={f.cardNote}>Includes partner remittances: {formatGbp(partnerGbp?.cash ?? 0)}</p></div>
-        <div className={styles.card}><h4>Recognised</h4><p>Earned this month</p><p className={f.big}>{formatGbp(gbp.recognised)}</p><p className={f.cardNote}>Includes partner remittances: {formatGbp(partnerGbp?.recognised ?? 0)}</p></div>
+        <div className={styles.card}><h4>Collected for {monthName}</h4><p>Fees paid for the billing month</p><p className={f.big}>{formatGbp(collected.gbpPence)}</p><p className={f.cardNote}>TGA&apos;s own students, as on the Overview {monthName} revenue cards (before refunds).</p></div>
         <div className={styles.card}><h4>Refunds</h4><p>Deducted this month</p><p className={`${f.big} ${gbp.refunds ? f.negative : ""}`}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</p></div>
-        <div className={`${styles.card} ${styles.netCard}`}><h4>Recognised after refunds</h4><p>Recognised less refunds</p><p className={f.big}>{formatGbp(gbp.netRecognised)}</p></div>
-        <div className={styles.card}><h4>Advance held</h4><p>Full-plan cash earned later</p><p className={f.big}>{formatGbp(gbp.advanceHeld)}</p></div>
+        <div className={`${styles.card} ${styles.netCard}`}><h4>Net for {monthName}</h4><p>Collected less refunds and expenses</p><p className={f.big}>{formatGbp(netGbp)}</p>{expensesGbp ? <p className={f.cardNote}>After {formatGbp(expensesGbp)} of expenses.</p> : null}</div>
       </div>
+      <p className={styles.tableFootnote}>Annual fees paid ahead, earned over the year: {formatGbp(gbp.advanceHeld)}</p>
     </section>
 
     <section className={`ga-admin-workspace-card ${styles.mainCard}`} aria-labelledby="finance-accounts-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{period.label} · by account</p><h3 id="finance-accounts-heading">Where the money landed</h3><p>Original currencies, with the GBP equivalent under any non-GBP amount.</p></div></div>
       <div className={styles.tableWrap}><table className={`${styles.table} ${f.accounts}`}>
-        <thead><tr><th scope="col">Account</th>{COLUMNS.map(column => <th scope="col" key={column.key}>{column.label}<small>{column.note}</small></th>)}</tr></thead>
-        <tbody>{report.accounts.map(account => <tr key={account.account}>
-          <th scope="row">{account.label}</th>
-          {COLUMNS.map(column => <AccountCell key={column.key} account={account} column={column} />)}
+        <thead><tr><th scope="col">Account</th><th scope="col">Collected<small>Fees paid for {monthName}</small></th><th scope="col">Refunds<small>Deducted in the month they happened</small></th></tr></thead>
+        <tbody>{accountRows.map(row => <tr key={row.account}>
+          <th scope="row">{row.label}</th>
+          <AccountCell label="Collected" values={row.collected.currencies} gbpPence={row.collected.gbpPence} />
+          <AccountCell label="Refunds" values={row.refunds.currencies} gbpPence={row.refunds.gbpPence} negative />
         </tr>)}</tbody>
-        <tfoot><tr><th scope="row">Total in GBP</th>{COLUMNS.map(column => <td key={column.key} data-label={column.label}><span className={f.gbpTotal}>{formatGbp(gbp[column.gbp])}</span></td>)}</tr></tfoot>
+        <tfoot><tr><th scope="row">Total in GBP</th>
+          <td data-label="Collected"><span className={f.gbpTotal}>{formatGbp(collected.gbpPence)}</span></td>
+          <td data-label="Refunds"><span className={f.gbpTotal}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</span></td>
+        </tr></tfoot>
       </table></div>
-      <p className={styles.tableFootnote}>Refunds include manual refunds marked sent. The partner line counts remittances marked paid for this month.</p>
+      <p className={styles.tableFootnote}>Collected is TGA&apos;s own students, by the account their payment method lands in. Refunds include manual refunds marked sent.</p>
     </section>
 
     <ManualRefunds rows={report.records.manualRefunds} period={period.key} today={pakistanCalendarDate(now)} canEdit={canEdit} />
@@ -188,10 +194,9 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         <li>Rates, units per £1: {rates.map(([currency, rate]) => `${currency} ${rate}`).join(" · ")}. Approximate: Stripe&apos;s own exchange rate on each charge decides the GBP that settles.</li>
         {unconverted.length ? <li className={f.negative}>No rate for {unconverted.join(", ")}: those amounts are left out of the GBP figures.</li> : null}
         <li>A month is the billing month, as in billing and on the Overview page: from the {ordinal(period.cycle.billingDay)} to the day before the next {ordinal(period.cycle.billingDay)}, Pakistan time ({period.label}: {windowLabel}).</li>
-        <li>Cash received is every verified first and renewal payment in the month. Failed payments and refunds are not received money.</li>
-        <li>Monthly-plan payments are recognised in the month paid. A full-plan (annual) payment is recognised 1/12 a month from the month paid; the rest is advance held.</li>
+        <li>Collected for the month is the fee of every TGA student counted in Paid for that billing month, by the month the fee is for, not the day the money arrived: the same figure as the Overview revenue cards, before their refunds. Referral partners&apos; students are on the Partners page; TGA&apos;s share still due is under Coming later.</li>
+        <li>Net is Collected less the month&apos;s refunds and its expenses. A full-plan (annual) payment is earned 1/12 a month; the part not yet earned is the &ldquo;annual fees paid ahead&rdquo; note.</li>
         <li>Refunds come off the month they happened: system refunds by when they were verified, manual refunds by their date once marked sent.</li>
-        <li>A referral partner&apos;s remittance marked paid counts as received and recognised in the month it is for.</li>
         <li>Test orders and records excluded as test or junk are left out of every figure.</li>
       </ul>
     </details>

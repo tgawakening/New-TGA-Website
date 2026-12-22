@@ -16,6 +16,7 @@ import {
   shiftMonth,
   teacherSplitSeries,
   toGbpPence,
+  type FinanceAccount,
   type FinancePayment,
   type FinanceRefund,
   type FxRates,
@@ -243,8 +244,11 @@ export async function financePartnerShareDue(
  * revenue" cards (sirahFeeMonthTotals(…, "direct")), summed to GBP, but
  * before the refunds those cards net off, so the glance can show refunds as
  * their own line without taking them off twice. `cardRefundsGbpPence` is
- * what the cards took off, so the page can say why the two differ. Like
- * financePartnerShareDue, a past month is read at its start.
+ * what the cards took off, so the page can say why the two differ.
+ * `accounts` splits the same total by the account each student's method
+ * lands in (financeAccount), in original currencies and GBP, for the by-account
+ * table; its GBP figures add up to `gbpPence`. Like financePartnerShareDue, a
+ * past month is read at its start.
  */
 export async function financeMonthCollected(period: { key: string; current: string; start: Date }, rates: FxRates, now = new Date()) {
   const { currencies } = await sirahFeeMonthTotals(period.key === period.current ? now : period.start, "direct");
@@ -254,8 +258,24 @@ export async function financeMonthCollected(period: { key: string; current: stri
     if (pence === null) { unconverted.add(currency); return 0; }
     return pence;
   };
+  const accounts = new Map<FinanceAccount, { currencies: Map<string, number>; gbpPence: number }>();
+  for (const currency of currencies)
+    for (const method of currency.methods) {
+      const minor = method.collectedMinor + method.refundedMinor;
+      if (!minor) continue;
+      const account = financeAccount(method.method === "NOT_RECORDED" ? null : method.method);
+      const entry = accounts.get(account) ?? { currencies: new Map<string, number>(), gbpPence: 0 };
+      accounts.set(account, entry);
+      entry.currencies.set(currency.currency, (entry.currencies.get(currency.currency) ?? 0) + minor);
+    }
+  for (const entry of accounts.values())
+    entry.gbpPence = [...entry.currencies].reduce((sum, [currency, minor]) => sum + gbp(minor, currency), 0);
   return {
-    gbpPence: currencies.reduce((sum, item) => sum + gbp(item.collectedMinor + item.refundedMinor, item.currency), 0),
+    gbpPence: [...accounts.values()].reduce((sum, entry) => sum + entry.gbpPence, 0),
+    accounts: Object.fromEntries([...accounts].map(([account, entry]) => [account, {
+      currencies: [...entry.currencies].map(([currency, amountMinor]) => ({ currency, amountMinor })).sort((a, b) => a.currency.localeCompare(b.currency)),
+      gbpPence: entry.gbpPence,
+    }])) as Partial<Record<FinanceAccount, { currencies: { currency: string; amountMinor: number }[]; gbpPence: number }>>,
     cardRefundsGbpPence: currencies.reduce((sum, item) => sum + gbp(item.refundedMinor, item.currency), 0),
     students: currencies.reduce((sum, item) => sum + item.paidStudents, 0),
     unconverted: [...unconverted].sort(),
