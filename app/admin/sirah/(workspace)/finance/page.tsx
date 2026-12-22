@@ -53,7 +53,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     Promise.all(partners.map(async host => ({ email: host.email, ...(await financeTeacherSplit(period.key, host, now)) }))),
     financeMonthOwed(period, now),
     financePartnerShareDue(period, report.records.remittances, report.rates, now),
-    financeMonthCollected(period, report.rates, now),
+    financeMonthCollected(period, report.rates),
   ]);
   // At a glance: collected for the month (the Overview revenue cards' basis), then refunds and expenses as their own lines.
   const expenseUnconverted = new Set<string>();
@@ -133,7 +133,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     <section className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-gbp-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{period.label} · all accounts</p><h3 id="finance-gbp-heading">GBP grand total</h3><p>Every currency converted with the rates below.</p></div><span className={styles.sectionBadge}>GBP, approximate</span></div>
       <div className={styles.summary}>
-        <div className={styles.card}><h4>Collected for {monthName}</h4><p>Fees paid for the billing month</p><p className={f.big}>{formatGbp(collected.gbpPence)}</p><p className={f.cardNote}>TGA&apos;s own students, as on the Overview {monthName} revenue cards (before refunds).</p></div>
+        <div className={styles.card}><h4>Collected for {monthName}</h4><p>Payments made in the billing month</p><p className={f.big}>{formatGbp(collected.gbpPence)}</p><p className={f.cardNote}>TGA&apos;s own monthly students ({collected.students}), first and renewal payments dated {windowLabel}, before refunds.</p></div>
         <div className={styles.card}><h4>Refunds</h4><p>Deducted this month</p><p className={`${f.big} ${gbp.refunds ? f.negative : ""}`}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</p></div>
         <div className={`${styles.card} ${styles.netCard}`}><h4>Net for {monthName}</h4><p>Collected less refunds and expenses</p><p className={f.big}>{formatGbp(netGbp)}</p>{expensesGbp ? <p className={f.cardNote}>After {formatGbp(expensesGbp)} of expenses.</p> : null}</div>
       </div>
@@ -143,7 +143,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     <section className={`ga-admin-workspace-card ${styles.mainCard}`} aria-labelledby="finance-accounts-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{period.label} · by account</p><h3 id="finance-accounts-heading">Where the money landed</h3><p>Original currencies, with the GBP equivalent under any non-GBP amount.</p></div></div>
       <div className={styles.tableWrap}><table className={`${styles.table} ${f.accounts}`}>
-        <thead><tr><th scope="col">Account</th><th scope="col">Collected<small>Fees paid for {monthName}</small></th><th scope="col">Refunds<small>Deducted in the month they happened</small></th></tr></thead>
+        <thead><tr><th scope="col">Account</th><th scope="col">Collected<small>Monthly payments made in {monthName}&apos;s billing month</small></th><th scope="col">Refunds<small>Deducted in the month they happened</small></th></tr></thead>
         <tbody>{accountRows.map(row => <tr key={row.account}>
           <th scope="row">{row.label}</th>
           <AccountCell label="Collected" values={row.collected.currencies} gbpPence={row.collected.gbpPence} />
@@ -154,7 +154,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           <td data-label="Refunds"><span className={f.gbpTotal}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</span></td>
         </tr></tfoot>
       </table></div>
-      <p className={styles.tableFootnote}>Collected is TGA&apos;s own students, by the account their payment method lands in. Refunds include manual refunds marked sent.</p>
+      <p className={styles.tableFootnote}>Collected is TGA&apos;s own monthly students&apos; payments, by the account each payment landed in. Refunds include manual refunds marked sent.</p>
     </section>
 
     <ManualRefunds rows={report.records.manualRefunds} period={period.key} today={pakistanCalendarDate(now)} canEdit={canEdit} />
@@ -194,7 +194,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         <li>Rates, units per £1: {rates.map(([currency, rate]) => `${currency} ${rate}`).join(" · ")}. Approximate: Stripe&apos;s own exchange rate on each charge decides the GBP that settles.</li>
         {unconverted.length ? <li className={f.negative}>No rate for {unconverted.join(", ")}: those amounts are left out of the GBP figures.</li> : null}
         <li>A month is the billing month, as in billing and on the Overview page: from the {ordinal(period.cycle.billingDay)} to the day before the next {ordinal(period.cycle.billingDay)}, Pakistan time ({period.label}: {windowLabel}).</li>
-        <li>Collected for the month is the fee of every TGA student counted in Paid for that billing month, by the month the fee is for, not the day the money arrived: the same figure as the Overview revenue cards, before their refunds. Referral partners&apos; students are on the Partners page; TGA&apos;s share still due is under Coming later.</li>
+        <li>Collected for the month is every first and renewal payment from TGA&apos;s own monthly students dated inside the billing month, from the payment records, before refunds. Full-plan (annual) payments are left out of Collected. Referral partners&apos; students are on the Partners page; TGA&apos;s share still due is under Coming later.</li>
         <li>Net is Collected less the month&apos;s refunds and its expenses. A full-plan (annual) payment is earned 1/12 a month; the part not yet earned is the &ldquo;annual fees paid ahead&rdquo; note.</li>
         <li>Refunds come off the month they happened: system refunds by when they were verified, manual refunds by their date once marked sent.</li>
         <li>Test orders and records excluded as test or junk are left out of every figure.</li>

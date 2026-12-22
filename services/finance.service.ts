@@ -26,7 +26,6 @@ import { sirahAdminOrderWhere } from "./sirah-admin.service";
 import { teacherAdvanceHistory } from "./teacher-advances.service";
 import { publicSirahCohort } from "./sirah-cohort.service";
 import { sirahPartnerReports } from "./sirah-partners.service";
-import { sirahFeeMonthTotals } from "./sirah-fee-month.service";
 import { partnerCurrencySplit } from "@/lib/sirah/payment-totals";
 import { billingMonthKey, billingMonthKeyOfDay, billingMonthWindowOf, type BillingCycle } from "@/lib/sirah/billing-cycle";
 
@@ -186,11 +185,17 @@ export type FinancePendingExpected = Awaited<ReturnType<typeof financePendingExp
  * At a glance for one month: current-batch direct students (the same set as
  * Pending vs Expected) who owe for the month and have not paid, split into
  * "pending" and "coming later" (a grace/deferral date is set) by monthOwed.
- * Unpaid is the register fee status as at the end of the month, or now for
- * the current month, ignoring grace; orders placed after the month are left out.
+ * The current month reads the register fee status now, ignoring grace. A
+ * past month reads the payment records instead of today's next due date
+ * (which has moved on for anyone who paid since), on the same basis as
+ * "Collected": a monthly student who had paid before the month, was not
+ * cancelled before it ended, and made no first or renewal payment inside its
+ * window is unpaid. Full-plan students never owe a month. Orders placed after
+ * the month are left out.
  */
-export async function financeMonthOwed(period: { end: Date | null }, now = new Date()) {
-  const at = period.end && period.end.getTime() <= now.getTime() ? new Date(period.end.getTime() - 1) : now;
+export async function financeMonthOwed(period: { start: Date; end: Date }, now = new Date()) {
+  const past = period.end.getTime() <= now.getTime();
+  const at = past ? new Date(period.end.getTime() - 1) : now;
   const { where } = await sirahAdminOrderWhere(new URLSearchParams({ batch: SIRAH_BATCH, partner: "direct" }));
   const [rates, orders] = await Promise.all([
     financeRates(),
@@ -199,20 +204,29 @@ export async function financeMonthOwed(period: { end: Date | null }, now = new D
       select: {
         createdAt: true, countryName: true, phoneE164: true, plan: true, method: true, currency: true, amountMinor: true,
         paidMinor: true, refundedMinor: true, paidCount: true, pricingVersion: true, paymentState: true, enrolmentState: true,
-        nextBillingAt: true, graceAccessUntil: true,
+        nextBillingAt: true, graceAccessUntil: true, cancelledAt: true,
         user: { select: { fullName: true, email: true } },
-        events: { where: { kind: "REFUND_PENDING" }, select: { kind: true, amountMinor: true } },
+        events: { where: { kind: { in: ["REFUND_PENDING", "FIRST", "RENEWAL"] }, createdAt: { lt: period.end } }, select: { kind: true, amountMinor: true, createdAt: true } },
         paymentPlan: { select: { monthlyMinor: true } },
       },
     }),
   ]);
-  const rows = orders.map(order => ({
-    currency: order.currency,
-    feeMinor: order.paymentPlan?.monthlyMinor ?? order.amountMinor,
-    // Grace is left out of the status here: it decides the split, not whether the month is paid.
-    unpaid: feeStatusBucket(registerFeeStatus({ ...order, graceAccessUntil: null, hasMonthlyPlan: Boolean(order.paymentPlan) }, at)) === "PENDING",
-    deferred: order.graceAccessUntil !== null,
-  }));
+  const rows = orders.map(order => {
+    const payments = order.events.filter(event => event.kind !== "REFUND_PENDING");
+    const unpaid = past
+      ? order.plan !== "ANNUAL"
+        && !(order.cancelledAt && order.cancelledAt < period.end)
+        && payments.some(event => event.createdAt < period.start)
+        && !payments.some(event => event.createdAt >= period.start)
+      // Grace is left out of the status here: it decides the split, not whether the month is paid.
+      : feeStatusBucket(registerFeeStatus({ ...order, events: order.events.filter(event => event.kind === "REFUND_PENDING"), graceAccessUntil: null, hasMonthlyPlan: Boolean(order.paymentPlan) }, at)) === "PENDING";
+    return {
+      currency: order.currency,
+      feeMinor: order.paymentPlan?.monthlyMinor ?? order.amountMinor,
+      unpaid,
+      deferred: order.graceAccessUntil !== null,
+    };
+  });
   return monthOwed(rows, rates);
 }
 
@@ -238,46 +252,46 @@ export async function financePartnerShareDue(
   };
 }
 
+/** A monthly (not full-plan) payment from TGA's own students: the "Collected" basis. */
+const COLLECTED_ORDER_WHERE = { ...FINANCE_ORDER_WHERE, partnerCode: null, NOT: { plan: "ANNUAL" } } satisfies Prisma.SirahOrderWhereInput;
+
 /**
- * At a glance headline: fees collected FOR the billing month from TGA's own
- * (direct) students, in GBP. The same computation as the Overview "<month>
- * revenue" cards (sirahFeeMonthTotals(…, "direct")), summed to GBP, but
- * before the refunds those cards net off, so the glance can show refunds as
- * their own line without taking them off twice. `cardRefundsGbpPence` is
- * what the cards took off, so the page can say why the two differ.
- * `accounts` splits the same total by the account each student's method
- * lands in (financeAccount), in original currencies and GBP, for the by-account
- * table; its GBP figures add up to `gbpPence`. Like financePartnerShareDue, a
- * past month is read at its start.
+ * "Collected for <month>": every FIRST and RENEWAL payment event from TGA's
+ * own (direct, non-test) monthly students made inside the billing month's
+ * window (the 7th to the 6th, Pakistan time), in GBP. Read from the payment
+ * records, so a past month keeps every student who paid in it, whatever
+ * their next due date is now. Full-plan (annual) students are left out: their
+ * money is recognised 1/12 a month and shown as advance held. `accounts`
+ * splits the same total by the account the payment landed in (financeAccount,
+ * as in the ledger); its GBP figures add up to `gbpPence`.
  */
-export async function financeMonthCollected(period: { key: string; current: string; start: Date }, rates: FxRates, now = new Date()) {
-  const { currencies } = await sirahFeeMonthTotals(period.key === period.current ? now : period.start, "direct");
+export async function financeMonthCollected(period: { start: Date; end: Date }, rates: FxRates) {
+  const events = await prisma.sirahPaymentEvent.findMany({
+    where: { kind: { in: ["FIRST", "RENEWAL"] }, createdAt: { gte: period.start, lt: period.end }, order: COLLECTED_ORDER_WHERE },
+    select: { orderId: true, provider: true, amountMinor: true, currency: true, order: { select: { method: true } } },
+  });
   const unconverted = new Set<string>();
   const gbp = (minor: number, currency: string) => {
     const pence = toGbpPence(minor, currency, rates);
     if (pence === null) { unconverted.add(currency); return 0; }
     return pence;
   };
-  const accounts = new Map<FinanceAccount, { currencies: Map<string, number>; gbpPence: number }>();
-  for (const currency of currencies)
-    for (const method of currency.methods) {
-      const minor = method.collectedMinor + method.refundedMinor;
-      if (!minor) continue;
-      const account = financeAccount(method.method === "NOT_RECORDED" ? null : method.method);
-      const entry = accounts.get(account) ?? { currencies: new Map<string, number>(), gbpPence: 0 };
-      accounts.set(account, entry);
-      entry.currencies.set(currency.currency, (entry.currencies.get(currency.currency) ?? 0) + minor);
-    }
-  for (const entry of accounts.values())
-    entry.gbpPence = [...entry.currencies].reduce((sum, [currency, minor]) => sum + gbp(minor, currency), 0);
+  const accounts = new Map<FinanceAccount, Map<string, number>>();
+  for (const event of events) {
+    if (!event.amountMinor) continue;
+    const account = financeAccount(event.provider || event.order.method);
+    const currencies = accounts.get(account) ?? new Map<string, number>();
+    accounts.set(account, currencies);
+    currencies.set(event.currency, (currencies.get(event.currency) ?? 0) + event.amountMinor);
+  }
+  const byAccount = [...accounts].map(([account, currencies]) => [account, {
+    currencies: [...currencies].map(([currency, amountMinor]) => ({ currency, amountMinor })).sort((a, b) => a.currency.localeCompare(b.currency)),
+    gbpPence: [...currencies].reduce((sum, [currency, minor]) => sum + gbp(minor, currency), 0),
+  }] as const);
   return {
-    gbpPence: [...accounts.values()].reduce((sum, entry) => sum + entry.gbpPence, 0),
-    accounts: Object.fromEntries([...accounts].map(([account, entry]) => [account, {
-      currencies: [...entry.currencies].map(([currency, amountMinor]) => ({ currency, amountMinor })).sort((a, b) => a.currency.localeCompare(b.currency)),
-      gbpPence: entry.gbpPence,
-    }])) as Partial<Record<FinanceAccount, { currencies: { currency: string; amountMinor: number }[]; gbpPence: number }>>,
-    cardRefundsGbpPence: currencies.reduce((sum, item) => sum + gbp(item.refundedMinor, item.currency), 0),
-    students: currencies.reduce((sum, item) => sum + item.paidStudents, 0),
+    gbpPence: byAccount.reduce((sum, [, entry]) => sum + entry.gbpPence, 0),
+    accounts: Object.fromEntries(byAccount) as Partial<Record<FinanceAccount, { currencies: { currency: string; amountMinor: number }[]; gbpPence: number }>>,
+    students: new Set(events.map(event => event.orderId)).size,
     unconverted: [...unconverted].sort(),
   };
 }
