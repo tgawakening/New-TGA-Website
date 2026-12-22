@@ -5,9 +5,9 @@ import { Expenses, FxRates, ManualRefunds, PartnerRemittances, TeacherSplits } f
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
 import { ordinal } from "@/lib/sirah/billing-cycle";
-import { formatGbp, type FinanceAccountMonth, type FinanceCurrencyLine } from "@/lib/sirah/finance";
+import { formatGbp, toGbpPence, type FinanceAccountMonth, type FinanceCurrencyLine } from "@/lib/sirah/finance";
 import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
-import { financeExpenses, financeMonthOwed, financePartnerShareDue, financeMonthReport, financePendingExpected, financeRevenuePartners, financeTeacherSplit } from "@/services/finance.service";
+import { financeExpenses, financeMonthCollected, financeMonthOwed, financePartnerShareDue, financeMonthReport, financePendingExpected, financeRevenuePartners, financeTeacherSplit } from "@/services/finance.service";
 import { MoneyRows } from "@/components/sirah/course-revenue-money";
 import styles from "@/components/sirah/course-revenue.module.css";
 import f from "@/components/sirah/finance.module.css";
@@ -55,17 +55,27 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const { period, gbp } = report;
   const partnerGbp = report.accounts.find(account => account.account === "PARTNER")?.gbp ?? null;
   // The split for planning reads the same recognised revenue as this page (financeTeacherSplit).
-  const [expenses, splits, owed, partnerDue] = await Promise.all([
+  const [expenses, splits, owed, partnerDue, collected] = await Promise.all([
     financeExpenses(period.key),
     Promise.all(partners.map(async host => ({ email: host.email, ...(await financeTeacherSplit(period.key, host, now)) }))),
     financeMonthOwed(period, now),
     financePartnerShareDue(period, report.records.remittances, report.rates, now),
+    financeMonthCollected(period, report.rates, now),
   ]);
+  // At a glance: collected for the month (the Overview revenue cards' basis), then refunds and expenses as their own lines.
+  const expenseUnconverted = new Set<string>();
+  const expensesGbp = expenses.reduce((sum, item) => {
+    const pence = toGbpPence(item.amountMinor, item.currency, report.rates);
+    if (pence === null) expenseUnconverted.add(item.currency);
+    return sum + (pence ?? 0);
+  }, 0);
+  const monthName = period.label.split(" ")[0];
+  const netGbp = collected.gbpPence - gbp.refunds - expensesGbp;
   const months: { key: string; label: string }[] = [];
   for (let key = period.current, i = 0; i < 12; i++, key = previousMonth(key))
     months.push({ key, label: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`)) });
   const rates = Object.entries(report.rates).filter(([currency]) => currency !== "GBP").sort(([a], [b]) => a.localeCompare(b));
-  const unconverted = [...new Set([...report.unconverted, ...standing.unconverted, ...splits.flatMap(split => split.unconverted), ...owed.unconverted, ...partnerDue.unconverted])];
+  const unconverted = [...new Set([...report.unconverted, ...standing.unconverted, ...splits.flatMap(split => split.unconverted), ...owed.unconverted, ...partnerDue.unconverted, ...collected.unconverted, ...expenseUnconverted])];
   const dated = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
   const windowDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Karachi" });
   const windowLabel = `${windowDay.format(period.start)} to ${windowDay.format(new Date(period.end.getTime() - 1))}`;
@@ -79,9 +89,15 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       <p className={styles.eyebrow}>At a glance</p>
       <h3 id="finance-glance-heading">{period.label}</h3>
       <div className={f.glanceHeadline}>
-        <h4>Received this month</h4>
-        <p className={f.glanceBig}>{formatGbp(gbp.cash - gbp.refunds)}</p>
-        <p className={f.glanceNote}>{formatGbp(gbp.cash)} came in, {formatGbp(gbp.refunds)} refunded.</p>
+        <h4>Collected for {monthName}</h4>
+        <p className={f.glanceBig}>{formatGbp(collected.gbpPence)}</p>
+        <p className={f.glanceNote}>Fees from TGA&apos;s own students paid for the {monthName} billing month ({collected.students} {collected.students === 1 ? "student" : "students"}), by the month the fee is for. {collected.cardRefundsGbpPence > 0 ? `The ${monthName} revenue cards on Overview show this less ${formatGbp(collected.cardRefundsGbpPence)} already refunded; here refunds are their own line.` : `The same total as the ${monthName} revenue cards on Overview.`}</p>
+        <dl className={f.glanceLines}>
+          <div><dt>Collected for {monthName}</dt><dd>{formatGbp(collected.gbpPence)}</dd></div>
+          <div><dt>− Refunds ({monthName})</dt><dd className={gbp.refunds ? f.negative : ""}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</dd></div>
+          <div><dt>− Expenses ({monthName})</dt><dd className={expensesGbp ? f.negative : ""}>{expensesGbp ? `−${formatGbp(expensesGbp)}` : formatGbp(0)}</dd></div>
+          <div className={f.glanceNet}><dt>= Net for {monthName}</dt><dd>{formatGbp(netGbp)}</dd></div>
+        </dl>
       </div>
       <div className={f.glancePair}>
         <div className={f.glanceSmall}>

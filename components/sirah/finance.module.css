@@ -50,3 +50,10 @@
 .glanceMid { margin: .25rem 0 0; color: var(--adm-ink, #1a2233); font-size: 1.5rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .glanceNote { margin: .4rem 0 0; color: var(--adm-muted, #5b6472); font-size: .8rem; line-height: 1.45; }
 .glancePair { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .9rem; }
+.glanceLines { display: grid; gap: .3rem; max-width: 26rem; margin: .9rem 0 0; font-variant-numeric: tabular-nums; }
+.glanceLines > div { display: flex; justify-content: space-between; gap: 1rem; }
+.glanceLines dt { color: var(--adm-muted, #5b6472); font-size: .9rem; }
+.glanceLines dd { margin: 0; color: var(--adm-ink, #1a2233); font-weight: 650; }
+.glanceLines .glanceNet { margin-top: .2rem; padding-top: .4rem; border-top: 1px solid var(--adm-rule, #e3e7ee); }
+.glanceLines .glanceNet dt, .glanceLines .glanceNet dd { color: var(--adm-teal-ink, #0a5f54); font-weight: 800; font-size: 1rem; }
+.glanceLines dd.negative { color: #a02e33; }

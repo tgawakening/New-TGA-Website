@@ -25,6 +25,7 @@ import { sirahAdminOrderWhere } from "./sirah-admin.service";
 import { teacherAdvanceHistory } from "./teacher-advances.service";
 import { publicSirahCohort } from "./sirah-cohort.service";
 import { sirahPartnerReports } from "./sirah-partners.service";
+import { sirahFeeMonthTotals } from "./sirah-fee-month.service";
 import { partnerCurrencySplit } from "@/lib/sirah/payment-totals";
 import { billingMonthKey, billingMonthKeyOfDay, billingMonthWindowOf, type BillingCycle } from "@/lib/sirah/billing-cycle";
 
@@ -233,6 +234,31 @@ export async function financePartnerShareDue(
   return {
     ...partnerShareDue(shares, paid, rates),
     partners: [...new Set(shares.filter(share => share.amountMinor > 0).map(share => share.partner))],
+  };
+}
+
+/**
+ * At a glance headline: fees collected FOR the billing month from TGA's own
+ * (direct) students, in GBP. The same computation as the Overview "<month>
+ * revenue" cards (sirahFeeMonthTotals(…, "direct")), summed to GBP, but
+ * before the refunds those cards net off, so the glance can show refunds as
+ * their own line without taking them off twice. `cardRefundsGbpPence` is
+ * what the cards took off, so the page can say why the two differ. Like
+ * financePartnerShareDue, a past month is read at its start.
+ */
+export async function financeMonthCollected(period: { key: string; current: string; start: Date }, rates: FxRates, now = new Date()) {
+  const { currencies } = await sirahFeeMonthTotals(period.key === period.current ? now : period.start, "direct");
+  const unconverted = new Set<string>();
+  const gbp = (minor: number, currency: string) => {
+    const pence = toGbpPence(minor, currency, rates);
+    if (pence === null) { unconverted.add(currency); return 0; }
+    return pence;
+  };
+  return {
+    gbpPence: currencies.reduce((sum, item) => sum + gbp(item.collectedMinor + item.refundedMinor, item.currency), 0),
+    cardRefundsGbpPence: currencies.reduce((sum, item) => sum + gbp(item.refundedMinor, item.currency), 0),
+    students: currencies.reduce((sum, item) => sum + item.paidStudents, 0),
+    unconverted: [...unconverted].sort(),
   };
 }
 
