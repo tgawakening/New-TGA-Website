@@ -228,3 +228,17 @@ test("an order without its own cycle is anchored on its first payment; twelve pa
   assert.equal(paidCycles({}, many, cycle)!.paidThrough, "2027-10");
 });
 
+
+test("the first cycle is the month the student started, not the month before the first renewal", () => {
+  const cycle = { billingDay: 7, graceDay: 15 };
+  // A late-November joiner still on the old 15-day rule: first renewal 7 January 2027.
+  const oldRule = { cycleBillingDay: 7, cycleGraceDay: 15, cycleFirstDueAt: new Date("2027-01-06T19:00:00Z"), programmeStart: new Date("2026-11-25T10:00:00Z") };
+  const once = paidCycles(oldRule, [new Date("2026-11-25T10:00:00Z")], cycle)!;
+  assert.equal(once.firstCycle, "2026-11");
+  assert.equal(cyclePaid(once, "2026-11"), true);
+  assert.equal(cyclePaid(once, "2026-12"), false);
+  // Started on 3 November (before the billing day): billing bills them from 7 December, so the first payment is November's.
+  assert.equal(paidCycles({ ...oldRule, programmeStart: new Date("2026-11-03T10:00:00Z") }, [new Date("2026-11-03T10:00:00Z")], cycle)!.firstCycle, "2026-11");
+  // Without a programme start, the first payment is the start.
+  assert.equal(paidCycles({ ...oldRule, programmeStart: null }, [new Date("2026-12-10T10:00:00Z"), new Date("2026-11-20T10:00:00Z")], cycle)!.firstCycle, "2026-11");
+});

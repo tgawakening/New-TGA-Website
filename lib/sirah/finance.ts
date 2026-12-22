@@ -344,18 +344,21 @@ export type FinanceTeacherSplitView = TeacherSplitMonth & { email: string; partn
  * December fee paid early in November is December's, and a November fee paid
  * late in December is November's.
  *
- * The first cycle is the month before the order's first due date
- * (cycleFirstDueAt: the first payment pays for the month it is made in). An
- * order without its own cycle (legacy) is anchored the same way from its
- * first payment (firstRenewalAfterPayment). `payments` are the FIRST and
+ * The first cycle is the month the student STARTED (programmeStart, else
+ * their first payment): the month that start's first payment pays for, by
+ * billing's own rule (firstRenewalAfterPayment: the first payment pays for the
+ * Pakistan calendar month it is made in, and renewals follow from the next
+ * one). It is not read from cycleFirstDueAt: that is the first RENEWAL, and
+ * some late-November joiners still carry 7 January from the old 15-day rule,
+ * which would make December their first month. `payments` are the FIRST and
  * RENEWAL event dates; null when there are none. `lastOwed` is the last month
  * of the programme (twelve cycles).
  */
-export function paidCycles(order: CycleFields, payments: Date[], cycle: BillingCycle) {
+export function paidCycles(order: CycleFields & { programmeStart?: Date | null }, payments: Date[], cycle: BillingCycle) {
   if (!payments.length) return null;
-  const own = orderCycle(order);
-  const firstDue = own?.firstDue ?? firstRenewalAfterPayment(new Date(Math.min(...payments.map(at => at.getTime()))), cycle);
-  const firstCycle = billingMonthKey(addCycles(firstDue, -1, own ?? cycle), own ?? cycle);
+  const own = orderCycle(order) ?? cycle;
+  const start = order.programmeStart ?? new Date(Math.min(...payments.map(at => at.getTime())));
+  const firstCycle = billingMonthKey(addCycles(firstRenewalAfterPayment(start, own), -1, own), own);
   return {
     firstCycle,
     paidThrough: shiftMonth(firstCycle, Math.min(payments.length, CYCLE_PAYMENTS) - 1),
