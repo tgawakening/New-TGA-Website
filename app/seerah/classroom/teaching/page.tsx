@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
-import { hostsForIdentity, lmsSessionsAvailable, teacherSessions, type SessionView } from "@/lib/lms/schedule";
+import { hostsForIdentity, lmsSessionsAvailable, teacherSessions, teachingCohorts, type SessionView } from "@/lib/lms/schedule";
 import { prisma } from "@/lib/prisma";
 import { lmsContentAvailable } from "@/lib/lms/content";
 import { recordingsAvailable, recordingsForSessions, type RecordingAdminView } from "@/lib/lms/recordings";
@@ -111,8 +111,11 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
   const recordingMap = await recordingsAvailable() ? await recordingsForSessions(pastIds) : new Map<string, RecordingAdminView[]>();
   const external = resources ? await externalRecordingsForSessions(pastIds) : [];
   const canViewEarnings = teacherEarningsOpen(await teacherEarningsAccess(identity));
-  // One schedule form per host and cohort the teacher already teaches.
-  const cohorts = [...new Map([...upcoming, ...past].map(session => [`${session.host.id}:${session.cohortId}`, session])).values()];
+  // One schedule form per host and cohort the teacher teaches: their sessions' cohorts and any cohort an admin assigned to them.
+  const cohorts = (await teachingCohorts(hosts.map((h) => h.id))).flatMap(pair => {
+    const host = hosts.find(item => item.id === pair.hostId);
+    return host ? [{ host: { id: host.id, email: host.email }, cohortId: pair.cohortId }] : [];
+  });
   const recordings = past.flatMap(session => [
     ...(recordingMap.get(session.id) ?? []).filter(recording => recording.status === "READY").map(recording => ({ key: recording.id, session, title: session.title, href: `/seerah/classroom/teaching/recordings/${encodeURIComponent(recording.id)}` })),
     ...external.filter(recording => recording.sessionId === session.id && recording.url).map(recording => ({ key: recording.id, session, title: recording.title || session.title, href: recording.url! })),
@@ -164,7 +167,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
         <section id="schedule" className={t.section} aria-labelledby="schedule-heading">
           <div className={t.sectionHead}>
             <h2 id="schedule-heading" className={t.sectionTitle}>Schedule a class</h2>
-            <span className={t.sectionMeta}>For cohorts you already teach</span>
+            <span className={t.sectionMeta}>For cohorts assigned to you</span>
           </div>
           <div className={t.grid}>
             {notice ? <p className={t.flash} role="status">{notice}</p> : null}

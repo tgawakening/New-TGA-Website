@@ -1014,6 +1014,31 @@ describe("teacher portal", () => {
     assert.equal(apiCalls().filter(call => call.method === "POST").length, 1);
   });
 
+  test("a host assigned a cohort by an admin, with no sessions yet, can schedule for that cohort only", async () => {
+    const { scheduleTeacherSession } = await import("../app/seerah/classroom/teaching/actions");
+    // Not linked to the account (userId null): matched by email, as the start route does.
+    signIn(seedUser("teacher@example.test"));
+    assert.equal(table("lmsSession").length, 0);
+    let html = await render(TeachingPage({ searchParams: Promise.resolve({}) }));
+    assert.match(html, /Ask the administrator to assign your first cohort/);
+    table("sirahCohort").find(row => row.batchCode === "other-cohort")!.revenueHostId = "host_1";
+    html = await render(TeachingPage({ searchParams: Promise.resolve({}) }));
+    assert.doesNotMatch(html, /Ask the administrator to assign your first cohort/);
+    assert.match(html, /name="cohortId" value="other-cohort"/);
+    assert.doesNotMatch(html, new RegExp(`name="cohortId" value="${SIRAH_BATCH}"`));
+    const form = new FormData();
+    form.set("hostId", "host_1"); form.set("title", "First class");
+    form.set("timeZone", "UTC"); form.set("startsLocal", new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16)); form.set("durationMin", "60");
+    form.set("cohortId", SIRAH_BATCH);
+    assert.match((await outcome(() => scheduleTeacherSession(form))).redirect || "", /Not\+authorised/);
+    form.set("cohortId", "other-cohort");
+    assert.match((await outcome(() => scheduleTeacherSession(form))).redirect || "", /Session\+scheduled/);
+    assert.equal(table("lmsSession").filter(row => row.cohortId === "other-cohort" && row.zoomHostId === "host_1").length, 1);
+    // Another teacher cannot use that assignment through their own account.
+    signIn(seedUser("someone-else@example.test"));
+    assert.match((await outcome(() => scheduleTeacherSession(form))).redirect || "", /Not\+authorised/);
+  });
+
   test("hostsForIdentity uses the start route's rule", async () => {
     assert.equal((await schedule.hostsForIdentity({ id: "u_teacher", email: " TEACHER@example.test " })).length, 1);
     assert.equal((await schedule.hostsForIdentity({ id: "u_student", email: "student@example.test" })).length, 0);
