@@ -20,6 +20,7 @@
  */
 
 import { currencyScale } from "./catalog";
+import { addCycles, billingMonthKey, firstRenewalAfterPayment, orderCycle, CYCLE_PAYMENTS, type BillingCycle, type CycleFields } from "./billing-cycle";
 
 export type FinanceAccount = "STRIPE" | "AREEJ" | "PARTNER" | "OTHER";
 export const FINANCE_ACCOUNTS: readonly FinanceAccount[] = ["STRIPE", "AREEJ", "PARTNER", "OTHER"];
@@ -332,3 +333,37 @@ export function teacherSplitSeries(input: {
 }
 
 export type FinanceTeacherSplitView = TeacherSplitMonth & { email: string; partnerGbp: number };
+
+/* ---------- Which billing months a monthly student has paid for ---------- */
+
+/**
+ * The billing months a monthly student's payments cover, by SEQUENCE, not by
+ * the date each payment was made: the 1st payment covers the student's first
+ * cycle, the 2nd the next, and so on, exactly as billing moves the due date
+ * on one cycle per verified payment (billing-cycle.ts dueAfterPayments). So a
+ * December fee paid early in November is December's, and a November fee paid
+ * late in December is November's.
+ *
+ * The first cycle is the month before the order's first due date
+ * (cycleFirstDueAt: the first payment pays for the month it is made in). An
+ * order without its own cycle (legacy) is anchored the same way from its
+ * first payment (firstRenewalAfterPayment). `payments` are the FIRST and
+ * RENEWAL event dates; null when there are none. `lastOwed` is the last month
+ * of the programme (twelve cycles).
+ */
+export function paidCycles(order: CycleFields, payments: Date[], cycle: BillingCycle) {
+  if (!payments.length) return null;
+  const own = orderCycle(order);
+  const firstDue = own?.firstDue ?? firstRenewalAfterPayment(new Date(Math.min(...payments.map(at => at.getTime()))), cycle);
+  const firstCycle = billingMonthKey(addCycles(firstDue, -1, own ?? cycle), own ?? cycle);
+  return {
+    firstCycle,
+    paidThrough: shiftMonth(firstCycle, Math.min(payments.length, CYCLE_PAYMENTS) - 1),
+    lastOwed: shiftMonth(firstCycle, CYCLE_PAYMENTS - 1),
+  };
+}
+
+/** True when `month` is one of the cycles paidCycles says were paid for. */
+export function cyclePaid(cycles: { firstCycle: string; paidThrough: string } | null, month: string) {
+  return cycles !== null && monthNumber(cycles.firstCycle) <= monthNumber(month) && monthNumber(month) <= monthNumber(cycles.paidThrough);
+}
