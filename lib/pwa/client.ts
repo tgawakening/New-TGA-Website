@@ -41,6 +41,7 @@ const listeners = new Set<() => void>();
 let installPrompt: InstallPromptEvent | null = null;
 let registration: ServiceWorkerRegistration | null = null;
 let started = false;
+let renewing = false;
 let reloading = false;
 let lastUpdateCheck = 0;
 let lastRenewal = 0;
@@ -150,8 +151,8 @@ export async function promptInstall(): Promise<boolean> {
 
 /** Keep the student signed in: ask the server to extend the session (it does
  * so at most once a day, and only for a student's own valid session). At most
- * once an hour per document. Only the signed-in shell calls startPwa, so this
- * never runs for a signed-out visitor. */
+ * once an hour per document. Only the signed-in shell starts it (public pages
+ * call startPwa with renew: false), so this never runs for a signed-out visitor. */
 function renewSession() {
   const now = Date.now();
   if (now - lastRenewal < RENEW_MIN_MS) return;
@@ -159,10 +160,35 @@ function renewSession() {
   void fetch(RENEW_URL, { method: "POST", credentials: "same-origin", cache: "no-store" }).catch(() => undefined);
 }
 
-/** Set up once per document. Safe to call from every render of the shell. */
-export function startPwa() {
-  if (started || typeof window === "undefined") return;
+/** The install prompt as captured before hydration by the inline script on
+ * /install (EARLY_INSTALL_CAPTURE): Chrome can fire beforeinstallprompt before
+ * React mounts, and it never fires a second time for the same page. */
+export const EARLY_PROMPT_KEY = "__tgaInstallPrompt";
+export const EARLY_INSTALL_CAPTURE = `window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();window.${EARLY_PROMPT_KEY}=e;});`;
+
+/** Set up once per document. Safe to call from every render of the shell.
+ * renew: false for public pages (/install), which may be open signed out;
+ * the signed-in shell keeps the default and starts renewal even when a public
+ * page set the rest up earlier in the same document. */
+export function startPwa({ renew = true }: { renew?: boolean } = {}) {
+  if (typeof window === "undefined") return;
+  if (renew && !renewing) {
+    renewing = true;
+    // Opening or returning to the app renews the session, with or without a worker.
+    renewSession();
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") renewSession();
+    });
+  }
+  if (started) return;
   started = true;
+
+  const early = (window as unknown as Record<string, InstallPromptEvent | undefined>)[EARLY_PROMPT_KEY];
+  if (early) {
+    installPrompt = early;
+    rememberInstalled(false);
+    set({ canPrompt: true, installed: false });
+  }
 
   if (wasInstalled()) set({ installed: true });
   checkInstalled();
@@ -178,12 +204,6 @@ export function startPwa() {
     installPrompt = null;
     rememberInstalled(true);
     set({ installed: true, canPrompt: false });
-  });
-
-  // Opening or returning to the app renews the session, with or without a worker.
-  renewSession();
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") renewSession();
   });
 
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;

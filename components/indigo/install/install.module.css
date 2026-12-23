@@ -1,0 +1,207 @@
+/* /install: one large action inside the sign-in card (login.module.css).
+ * Big type and a full-width button for students who are new to installing
+ * apps. Only transform and opacity animate. */
+
+.title {
+  font-family: var(--display);
+  font-weight: 500;
+  font-size: var(--fs-2xl);
+  line-height: 1.2;
+  letter-spacing: var(--track-title);
+}
+
+.lede {
+  margin-top: var(--sp-3);
+  color: var(--dim);
+  font-size: var(--fs-lg);
+  line-height: var(--lh-body);
+}
+
+/* The one action: full width, tall, impossible to miss. */
+.cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 60px;
+  margin-top: var(--sp-6);
+  padding: var(--sp-3) var(--sp-5);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--teal);
+  color: var(--on-teal);
+  font-family: var(--body);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 14px 30px -16px rgba(43, 182, 163, 0.9);
+  transition: transform var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+
+.cta:hover {
+  transform: translate3d(0, -1px, 0);
+}
+
+.cta:active {
+  transform: translate3d(0, 1px, 0);
+}
+
+.cta:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.note {
+  margin-top: var(--sp-4);
+  color: var(--faint);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+}
+
+.textButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tealb);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(72, 214, 194, 0.35);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Numbered steps (in-app break-out on iPhone, and the shared InstallSteps). */
+.steps,
+.stepsBox {
+  margin-top: var(--sp-6);
+  font-size: var(--fs-lg);
+}
+
+.steps {
+  display: grid;
+  gap: var(--sp-3);
+  padding-left: 1.4em;
+  line-height: var(--lh-body);
+}
+
+.stepsBox :where(ol) {
+  gap: var(--sp-3);
+}
+
+.stepsBox :where(strong),
+.steps :where(strong) {
+  color: var(--sand);
+  font-weight: 700;
+}
+
+.copy {
+  margin-top: var(--sp-2);
+}
+
+.url {
+  margin-top: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line2);
+  border-radius: var(--r-sm);
+  background: rgba(237, 234, 223, 0.04);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.copy .cta {
+  margin-top: var(--sp-4);
+}
+
+/* What the Share button looks like. */
+.shareHint {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid rgba(43, 182, 163, 0.3);
+  border-radius: var(--r-md);
+  background: rgba(43, 182, 163, 0.08);
+  font-size: var(--fs-sm);
+}
+
+.shareHint svg {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--tealb);
+}
+
+/* The arrow toward Safari's toolbar: bottom centre on iPhone (the toolbar sits
+ * at the bottom), top right on iPad (Share sits beside the address bar). */
+.pointer {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--sp-3) + env(safe-area-inset-bottom));
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  transform: translate3d(-50%, 0, 0);
+  pointer-events: none;
+}
+
+.pointer::after {
+  content: "";
+  width: 22px;
+  height: 22px;
+  border-right: 4px solid var(--tealb);
+  border-bottom: 4px solid var(--tealb);
+  transform: rotate(45deg);
+  animation: nudge-down 1.2s var(--ease) infinite;
+}
+
+.pointerLabel {
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--tealb);
+  color: var(--on-teal);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@keyframes nudge-down {
+  50% {
+    transform: translate3d(0, 6px, 0) rotate(45deg);
+  }
+}
+
+@keyframes nudge-up {
+  50% {
+    transform: translate3d(0, -6px, 0) rotate(225deg);
+  }
+}
+
+@media (min-width: 48rem) {
+  .pointer {
+    top: calc(var(--sp-2) + env(safe-area-inset-top));
+    right: var(--sp-6);
+    bottom: auto;
+    left: auto;
+    flex-direction: column-reverse;
+    transform: none;
+  }
+
+  .pointer::after {
+    transform: rotate(225deg);
+    animation-name: nudge-up;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pointer::after {
+    animation: none;
+  }
+}
