@@ -99,22 +99,45 @@ export async function sirahCountWithAccess(where: object, now = new Date()) {
 }
 
 /**
+ * A payment that has not gone through: a failed (Stripe dunning) or
+ * processing charge, or a receipt awaiting review. The student has not paid
+ * the month, whatever their next billing date says: a failed Stripe renewal
+ * moves nextBillingAt forward while it retries. Grace is access, not
+ * payment, and does not change this.
+ */
+export const SIRAH_UNSETTLED_PAYMENT_STATES = ["AWAITING_REVIEW", "PROCESSING", "FAILED"] as const;
+
+/**
  * The two sets behind the Overview revenue card. `pending` is the active
  * paying students (full scholarships excluded)
  * whose next billing date is on or before the month's billing day, so they
- * still owe this month. paymentState is not required, as some paying students
- * carry a stale UNPAID flag. `paid` is the monthly payers whose next billing
- * date is past `monthStart` (this billing month's billing day, 00:00 Pakistan
- * time); it needs a payment on record, since its fee is booked as this month's
- * revenue. The "<month> paid" card is wider (every active payer who does not
- * owe, annual payers included), and so is the "<month> pending" card (lapsed
- * access included, sirahMonthOwingWhere): see sirahOverviewCounts.
+ * still owe this month, or whose payment is unsettled
+ * (SIRAH_UNSETTLED_PAYMENT_STATES). paymentState is not otherwise required,
+ * as some paying students carry a stale UNPAID flag. `paid` is the monthly
+ * payers whose next billing date is past `monthStart` (this billing month's
+ * billing day, 00:00 Pakistan time) and whose payment is not unsettled; it
+ * needs a payment on record, since its fee is booked as this month's
+ * revenue. The two sets never overlap. The "<month> paid" card is wider
+ * (every active payer who does not owe, annual payers included), and so is
+ * the "<month> pending" card (lapsed access included, sirahMonthOwingWhere):
+ * see sirahOverviewCounts.
  */
 export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
   const activePaying = { ...sirahActiveStudents, ...partnerOrderWhere(partner), NOT: FULL_SCHOLARSHIP_ORDERS };
   return {
-    paid: { ...activePaying, paidCount: { gt: 0 }, nextBillingAt: { not: null, gt: monthStart } },
-    pending: { ...activePaying, nextBillingAt: { not: null, lte: monthStart } },
+    paid: {
+      ...activePaying,
+      paidCount: { gt: 0 },
+      nextBillingAt: { not: null, gt: monthStart },
+      paymentState: { notIn: [...SIRAH_UNSETTLED_PAYMENT_STATES] },
+    },
+    pending: {
+      ...activePaying,
+      OR: [
+        { nextBillingAt: { not: null, lte: monthStart } },
+        { paymentState: { in: [...SIRAH_UNSETTLED_PAYMENT_STATES] } },
+      ],
+    },
   };
 }
 
@@ -151,7 +174,7 @@ export function sirahMonthOwingWhere(monthStart: Date, partner = "all") {
       // Unsettled payment: a failed Stripe renewal can leave nextBillingAt in
       // the future while it retries, and a receipt under review has not paid.
       {
-        paymentState: { in: ["AWAITING_REVIEW", "PROCESSING", "FAILED"] },
+        paymentState: { in: [...SIRAH_UNSETTLED_PAYMENT_STATES] },
         OR: [
           { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } },
           { enrolmentState: "PENDING", paidCount: { gt: 0 } },

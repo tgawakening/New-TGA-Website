@@ -7,9 +7,12 @@ import { sirahBillingMonthSets } from "../services/sirah-group.service";
 const pk = (iso: string) => new Date(`${iso}+05:00`);
 const dec = billingMonthWindow(pk("2026-12-10T12:00:00"), C);
 const sets = sirahBillingMonthSets(dec.start);
+// The pending set's date branch (its other branch is an unsettled payment).
+const pendingByDate = (s: ReturnType<typeof sirahBillingMonthSets>) =>
+  (s.pending.OR[0].nextBillingAt as { lte: Date }).lte;
 // Evaluate the two Prisma nextBillingAt filters for one student.
 const inPaid = (next: Date) => next > (sets.paid.nextBillingAt as { gt: Date }).gt;
-const inPending = (next: Date) => next <= (sets.pending.nextBillingAt as { lte: Date }).lte;
+const inPending = (next: Date) => next <= pendingByDate(sets);
 
 test("paid and pending split on this month's billing day and cover everyone once", () => {
   // Paid December early (money received 30 November): next charge 7 January.
@@ -21,11 +24,16 @@ test("paid and pending split on this month's billing day and cover everyone once
   // Overdue since November.
   assert.ok(inPending(pk("2026-11-07T00:00:00")));
   // Both sets share every other condition, except that collected revenue
-  // needs a payment on record; owing does not (an active payer with nothing
-  // paid yet still owes the month).
-  const { paidCount, ...paidRest } = sets.paid;
+  // needs a payment on record (owing does not: an active payer with nothing
+  // paid yet still owes the month), and an unsettled payment (failed,
+  // processing, under review) is pending, never paid, whatever the date.
+  const unsettled = ["AWAITING_REVIEW", "PROCESSING", "FAILED"];
+  const { paidCount, paymentState, ...paidRest } = sets.paid;
+  const { OR, ...pendingRest } = sets.pending;
   assert.deepEqual(paidCount, { gt: 0 });
-  assert.deepEqual({ ...paidRest, nextBillingAt: null }, { ...sets.pending, nextBillingAt: null });
+  assert.deepEqual(paymentState, { notIn: unsettled });
+  assert.deepEqual(OR[1], { paymentState: { in: unsettled } });
+  assert.deepEqual({ ...paidRest, nextBillingAt: null }, { ...pendingRest, nextBillingAt: null });
 });
 
 test("the count cards and the revenue card turn over together on the 7th", () => {
@@ -36,7 +44,7 @@ test("the count cards and the revenue card turn over together on the 7th", () =>
   // A student paid through 7 January is paid for December, then owes January.
   const due = pk("2027-01-07T00:00:00");
   assert.ok(due > sirahBillingMonthSets(before.start).paid.nextBillingAt.gt);
-  assert.ok(due <= sirahBillingMonthSets(after.start).pending.nextBillingAt.lte);
+  assert.ok(due <= pendingByDate(sirahBillingMonthSets(after.start)));
 });
 
 const order = (o: Partial<SirahFeeMonthOrder>): SirahFeeMonthOrder => ({
