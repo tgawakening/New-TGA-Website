@@ -178,6 +178,51 @@ test("Partners report totals are the sum of that partner's students and match it
   assert.match(filename, /^sirah-muslim-identity-students-2026-12\.csv$/);
 });
 
+test("an unsettled payment is never December paid: it is pending, outstanding, and in no revenue", async () => {
+  const fee = (o: Row) => o.amountMinor as number;
+  // Direct: one paid, one owing by date, one failed Stripe renewal on dunning
+  // retry (next billing date already moved on), one receipt under review.
+  const paidDirect = student({ nextBillingAt: JAN_7 });
+  const owingDirect = student();
+  const failedDirect = student({ method: "STRIPE", paymentState: "FAILED", paidCount: 3, nextBillingAt: JAN_7 });
+  const reviewDirect = student({ paymentState: "AWAITING_REVIEW", paidCount: 1, nextBillingAt: JAN_7 });
+  // Partner: one paid, one failed renewal.
+  const paidPartner = student({ partnerCode: PARTNER, nextBillingAt: JAN_7 });
+  const failedPartner = student({ partnerCode: PARTNER, paymentState: "FAILED", paidCount: 2, nextBillingAt: JAN_7 });
+
+  const sets = group.sirahBillingMonthSets(dec.start);
+  const ids = async (where: object) =>
+    (await (await import("../lib/prisma")).prisma.sirahOrder.findMany({ where, select: { id: true } })).map((r: { id: string }) => r.id).sort();
+  const paid = await ids(sets.paid);
+  const pending = await ids(sets.pending);
+  assert.deepEqual(paid, [paidDirect.id, paidPartner.id].sort());
+  assert.deepEqual(pending, [owingDirect.id, failedDirect.id, reviewDirect.id, failedPartner.id].sort());
+  assert.ok(paid.every((id) => !pending.includes(id)), "no student is in both sets");
+
+  // Overview cards (direct): paid drops, pending holds every unsettled student once.
+  const counts = await group.sirahOverviewCounts(dec.start, "direct", NOW);
+  assert.equal(counts.paidThisMonth, 1);
+  assert.equal(counts.pendingThisMonth, 3);
+  assertReconciles(counts);
+
+  // Fee-month revenue: their fee is outstanding, not collected.
+  const { rows } = await (await import("../services/sirah-fee-month.service")).sirahFeeMonthRows(NOW);
+  const line = new Map(rows.map((r) => [r.order.id, r.line]));
+  for (const o of [failedDirect, reviewDirect, failedPartner]) assert.equal(line.get(o.id as string)?.paid, false);
+  assert.equal(line.get(paidDirect.id as string)?.paid, true);
+  const pkr = (await (await import("../services/sirah-fee-month.service")).sirahFeeMonthTotals(NOW, "direct")).currencies.find((c) => c.currency === "PKR")!;
+  assert.equal(pkr.collectedMinor, fee(paidDirect));
+  assert.equal(pkr.outstandingMinor, fee(owingDirect) + fee(failedDirect) + fee(reviewDirect));
+
+  // Partners report: the failed renewal is Pending, its fee outstanding, not in the split.
+  const report = await partners.sirahPartnerReport(PARTNER, NOW);
+  assert.equal(report.students.find((s) => s.id === failedPartner.id)?.status, "Pending");
+  assert.deepEqual([report.totals.paid, report.totals.pending], [1, 1]);
+  const partnerPkr = report.revenue.find((c) => c.currency === "PKR")!;
+  assert.equal(partnerPkr.collectedMinor, fee(paidPartner));
+  assert.deepEqual(partnerPkr.sources[0].grossMinor, fee(paidPartner));
+});
+
 test("a partner with no students is left out of the Overview section", async () => {
   cohort(null);
   assert.deepEqual(await partners.sirahPartnerReports(NOW), []);
