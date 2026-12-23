@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_BATCH, SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { reportPeriod } from "@/lib/sirah/course-revenue-period";
-import { registerFeeStatus } from "@/lib/sirah/register-sheet-rows";
+import { REGISTER_AWAITING_FIRST_PAYMENT, registerFeeStatus } from "@/lib/sirah/register-sheet-rows";
 import {
   DEFAULT_FX_RATES,
   financeAccount,
@@ -214,6 +214,12 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
       },
     }),
   ]);
+  // Grace is left out of the status here: it decides the split, not whether the month is paid.
+  // Someone awaiting their first payment owes nothing yet, unless staff agreed a later date with them.
+  const owesNow = (order: (typeof orders)[number]) => {
+    const status = registerFeeStatus({ ...order, events: order.events.filter(event => event.kind === "REFUND_PENDING"), graceAccessUntil: null, hasMonthlyPlan: Boolean(order.paymentPlan) }, at);
+    return feeStatusBucket(status) === "PENDING" || (status === REGISTER_AWAITING_FIRST_PAYMENT && order.graceAccessUntil !== null);
+  };
   const rows = orders.map(order => {
     const cycles = past ? paidCycles(order, order.events.filter(event => event.kind !== "REFUND_PENDING").map(event => event.createdAt), period.cycle) : null;
     const unpaid = past
@@ -222,8 +228,7 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
         && cycles !== null
         && monthNumber(cycles.firstCycle) <= monthNumber(period.key) && monthNumber(period.key) <= monthNumber(cycles.lastOwed)
         && !cyclePaid(cycles, period.key)
-      // Grace is left out of the status here: it decides the split, not whether the month is paid.
-      : feeStatusBucket(registerFeeStatus({ ...order, events: order.events.filter(event => event.kind === "REFUND_PENDING"), graceAccessUntil: null, hasMonthlyPlan: Boolean(order.paymentPlan) }, at)) === "PENDING";
+      : owesNow(order);
     return {
       currency: order.currency,
       feeMinor: order.paymentPlan?.monthlyMinor ?? order.amountMinor,

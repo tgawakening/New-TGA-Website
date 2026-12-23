@@ -23,6 +23,9 @@ export const REGISTER_SHEET_TAB = "Students";
 /** Last system-owned column. Nothing at or after P is ever written. */
 export const REGISTER_LAST_SYSTEM_COLUMN = "O";
 export const REGISTER_NOT_IN_PANEL = "Not in panel (check)";
+/** Never paid, no billing date, no payment attempt: not a student yet, so no
+ * month is owed. Worded without "pending" so feeStatusBucket ignores it. */
+export const REGISTER_AWAITING_FIRST_PAYMENT = "Awaiting first payment";
 
 export type RegisterOrder = {
   createdAt: Date;
@@ -96,6 +99,8 @@ function feeStatusText(order: RegisterOrder, now: Date) {
   const due = sirahDueMonthStatus(order, now);
   if (due) return due.paid ? "Up to date" : due.label;
   const state = sirahDisplayPaymentState(order);
+  // `due` is null here, so there is no next billing date.
+  if (order.paidCount === 0 && state === "UNPAID") return REGISTER_AWAITING_FIRST_PAYMENT;
   const refunded = sirahRefundedAmountText(order);
   let text = order.hasMonthlyPlan && state === "PAID" ? "Payment received" : paymentStateText(state);
   if (refunded && state === "PARTIALLY_REFUNDED") text = `${text}, ${refunded}`;

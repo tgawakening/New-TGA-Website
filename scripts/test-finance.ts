@@ -16,6 +16,7 @@ import {
   DEFAULT_FX_RATES,
   type FinancePayment,
 } from "../lib/sirah/finance";
+import { registerFeeStatus, type RegisterOrder } from "../lib/sirah/register-sheet-rows";
 
 /* Pure: the finance methodology (lib/sirah/finance.ts). Accounts, cash vs
  * recognised revenue, annual 1/12 recognition and advance held, refunds in
@@ -100,6 +101,28 @@ test("fee status: Expected when access is granted to a date, Pending when unpaid
   assert.equal(feeStatusBucket("Up to date"), null);
   assert.equal(committedDate("December pending - access granted to 5 Jan 2027 (reason: x)"), "5 Jan 2027");
   assert.equal(committedDate("December pending"), null);
+});
+
+test("a never-paid registration with no billing date awaits its first payment and is not Pending", () => {
+  const now = new Date("2026-12-24T12:00:00+05:00");
+  const prospect: RegisterOrder = {
+    createdAt: now, countryName: "Pakistan", phoneE164: "+920000000000", plan: "MONTHLY", method: "JAZZCASH", currency: "PKR",
+    amountMinor: 300000, paidMinor: 0, refundedMinor: 0, paidCount: 0, pricingVersion: "v1", paymentState: "UNPAID", enrolmentState: "PENDING",
+    nextBillingAt: null, hasMonthlyPlan: false, user: { fullName: "Test", email: "test@example.test" }, events: [],
+  };
+  const bucket = (over: Partial<RegisterOrder> = {}) => feeStatusBucket(registerFeeStatus({ ...prospect, ...over }, now));
+  assert.equal(registerFeeStatus(prospect, now), "Awaiting first payment");
+  assert.equal(bucket(), null);
+  assert.equal(bucket({ method: "STRIPE", hasMonthlyPlan: true }), null);
+  // Still counted: a billing date, a paid month, or a declined card.
+  assert.equal(bucket({ nextBillingAt: new Date("2027-01-07T00:00:00+05:00") }), "PENDING");
+  assert.equal(bucket({ paidCount: 1, paidMinor: 300000 }), "PENDING");
+  assert.equal(bucket({ method: "STRIPE", paymentState: "FAILED" }), "PENDING");
+  // Attempts read as before.
+  assert.equal(registerFeeStatus({ ...prospect, paymentState: "AWAITING_REVIEW" }, now), "Receipt under review");
+  assert.equal(registerFeeStatus({ ...prospect, paymentState: "PROCESSING" }, now), "Processing");
+  // An open "pay later" grant is still Expected.
+  assert.equal(bucket({ graceAccessUntil: new Date("2026-12-31T23:59:59+05:00") }), "EXPECTED");
 });
 
 test("Pending vs Expected: Stripe in GBP, manual per currency, committed list soonest first", () => {
