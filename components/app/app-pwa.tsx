@@ -91,8 +91,9 @@ export function AppPwaProvider({ children }: { children: React.ReactNode }) {
   const install = React.useCallback(async () => {
     setInstalling(true);
     try {
-      // The browser's own prompt where it offered one; otherwise the steps.
-      if (!(await promptInstall())) setHelpOpen(true);
+      // The browser's own prompt where it offered one; otherwise the steps,
+      // unless the app turns out to be installed already (no steps to give).
+      if (!(await promptInstall()) && !pwaSnapshot().installed) setHelpOpen(true);
     } finally {
       setInstalling(false);
     }

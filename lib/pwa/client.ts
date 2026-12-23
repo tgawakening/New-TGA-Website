@@ -19,15 +19,22 @@ export type PwaState = {
   updateReady: boolean;
   /** The browser offered its own install prompt (Chrome, Edge, Android). */
   canPrompt: boolean;
-  /** Installed during this visit. */
+  /** Installed on this browser: during this visit, on an earlier one (a flag
+   * kept in localStorage), or as the browser reports it (getInstalledRelatedApps). */
   installed: boolean;
 };
+
+type RelatedApp = { platform: string; url?: string; id?: string };
 
 const WORKER_URL = "/sw.js";
 const UPDATE_CHECK_MIN_MS = 60 * 1000;
 const UPDATE_CHECK_EVERY_MS = 30 * 60 * 1000;
 const RENEW_URL = "/api/session/renew";
 const RENEW_MIN_MS = 60 * 60 * 1000;
+/** Kept across visits: the beforeinstallprompt event never fires again once
+ * the app is installed, so without it an installed student browsing in a tab
+ * would be offered the install again. */
+const INSTALLED_KEY = "tga-pwa-installed";
 
 let state: PwaState = { updateReady: false, canPrompt: false, installed: false };
 const listeners = new Set<() => void>();
@@ -37,6 +44,39 @@ let started = false;
 let reloading = false;
 let lastUpdateCheck = 0;
 let lastRenewal = 0;
+
+function rememberInstalled(installed: boolean) {
+  try {
+    if (installed) window.localStorage.setItem(INSTALLED_KEY, "1");
+    else window.localStorage.removeItem(INSTALLED_KEY);
+  } catch {
+    // Storage blocked (private mode, settings): this visit still knows.
+  }
+}
+function wasInstalled() {
+  try {
+    return window.localStorage.getItem(INSTALLED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Ask the browser whether this app is installed (Chromium only; the manifest
+ * lists itself under related_applications for this). Absent elsewhere, where
+ * the stored flag stands as it is. */
+function checkInstalled() {
+  const nav = navigator as Navigator & { getInstalledRelatedApps?: () => Promise<RelatedApp[]> };
+  if (typeof nav.getInstalledRelatedApps !== "function") return;
+  void nav
+    .getInstalledRelatedApps()
+    .then((apps) => {
+      const installed = apps.some((app) => app.platform === "webapp");
+      rememberInstalled(installed);
+      // Not installed clears a stale flag (uninstalled since), so the offer returns.
+      set({ installed });
+    })
+    .catch(() => undefined);
+}
 
 function set(next: Partial<PwaState>) {
   state = { ...state, ...next };
@@ -98,7 +138,10 @@ export async function promptInstall(): Promise<boolean> {
   try {
     await offered.prompt();
     const choice = await offered.userChoice;
-    if (choice.outcome === "accepted") set({ installed: true });
+    if (choice.outcome === "accepted") {
+      rememberInstalled(true);
+      set({ installed: true });
+    }
     return true;
   } catch {
     return false;
@@ -121,13 +164,19 @@ export function startPwa() {
   if (started || typeof window === "undefined") return;
   started = true;
 
+  if (wasInstalled()) set({ installed: true });
+  checkInstalled();
+
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     installPrompt = event as InstallPromptEvent;
-    set({ canPrompt: true });
+    // Chromium offers this only while the app is not installed: a stored flag is stale.
+    rememberInstalled(false);
+    set({ canPrompt: true, installed: false });
   });
   window.addEventListener("appinstalled", () => {
     installPrompt = null;
+    rememberInstalled(true);
     set({ installed: true, canPrompt: false });
   });
 

@@ -35,6 +35,12 @@ export default function manifest(): MetadataRoute.Manifest {
     lang: "en-GB",
     dir: "ltr",
     categories: ["education"],
+    // Lists the app itself, so navigator.getInstalledRelatedApps() can tell a
+    // browser tab that the app is already installed (lib/pwa/client.ts) and
+    // the "Install app" offer stays hidden. The URL resolves against this
+    // manifest's own URL.
+    prefer_related_applications: false,
+    related_applications: [{ platform: "webapp", url: "/manifest.webmanifest" }],
     icons: [
       { src: "/brand/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/brand/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
