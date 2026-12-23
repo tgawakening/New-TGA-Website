@@ -128,7 +128,9 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
  * on record: the renewal sweep moves an unpaid student's enrolment back to
  * PENDING once the grace day passes (access paused), and they still owe.
  * A registration that never paid and never had access is not a student.
- * Display only: billing, revenue and access never read this.
+ * Also owing: any such student whose payment is failed, processing or under
+ * review, whatever their next billing date (they show in "Needs attention"
+ * too). Display only: billing, revenue and access never read this.
  */
 export function sirahMonthOwingWhere(monthStart: Date, partner = "all") {
   return {
@@ -137,10 +139,24 @@ export function sirahMonthOwingWhere(monthStart: Date, partner = "all") {
     ...partnerOrderWhere(partner),
     cancelledAt: null,
     NOT: FULL_SCHOLARSHIP_ORDERS,
-    nextBillingAt: { not: null, lte: monthStart },
     OR: [
-      { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } },
-      { enrolmentState: "PENDING", paidCount: { gt: 0 } },
+      // Owing by date.
+      {
+        nextBillingAt: { not: null, lte: monthStart },
+        OR: [
+          { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } },
+          { enrolmentState: "PENDING", paidCount: { gt: 0 } },
+        ],
+      },
+      // Unsettled payment: a failed Stripe renewal can leave nextBillingAt in
+      // the future while it retries, and a receipt under review has not paid.
+      {
+        paymentState: { in: ["AWAITING_REVIEW", "PROCESSING", "FAILED"] },
+        OR: [
+          { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } },
+          { enrolmentState: "PENDING", paidCount: { gt: 0 } },
+        ],
+      },
     ],
   };
 }

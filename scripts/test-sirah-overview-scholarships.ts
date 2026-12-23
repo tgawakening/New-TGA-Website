@@ -146,6 +146,30 @@ test("a student whose access lapsed for non-payment still counts as month-pendin
   assert.equal(after.scholarships, before.scholarships);
 });
 
+test("a failed or under-review payment counts as month-pending whatever the next billing date", async () => {
+  const now = pk("2026-12-16T12:00:00");
+  student(); // owes December by date
+  student({ nextBillingAt: JAN_7 }); // paid December
+  const before = await sirahOverviewCounts(dec.start, "direct", now);
+  // A failed Stripe renewal on dunning retry: next billing date already moved on.
+  student({ paymentState: "FAILED", paidCount: 3, nextBillingAt: JAN_7 });
+  student({ paymentState: "AWAITING_REVIEW", paidCount: 1, nextBillingAt: JAN_7 });
+  student({ enrolmentState: "PENDING", paymentState: "PROCESSING", paidCount: 2, nextBillingAt: JAN_7 });
+  // Owes by date and failed: counted once.
+  student({ paymentState: "FAILED", paidCount: 2 });
+  // Not owing: a first receipt under review (never paid), a full scholarship,
+  // a cancelled student and a rejected receipt with the month paid.
+  student({ enrolmentState: "PENDING", paymentState: "AWAITING_REVIEW", paidCount: 0, nextBillingAt: null });
+  fullScholarship({ paymentState: "FAILED", paidCount: 1, nextBillingAt: JAN_7 });
+  student({ enrolmentState: "CANCELLED", cancelledAt: new Date(), paymentState: "FAILED", nextBillingAt: JAN_7 });
+  student({ paymentState: "REJECTED", nextBillingAt: JAN_7 });
+  const after = await sirahOverviewCounts(dec.start, "direct", now);
+  assert.equal(before.pendingThisMonth, 1);
+  assert.equal(after.pendingThisMonth, 5);
+  assert.equal(after.pendingGraceThisMonth, 0, "none of them has a pay-later grant: all to chase");
+  assert.equal(after.needsReview, 7, "they also stay in Needs attention (which counts every unsettled payment)");
+});
+
 test("a zero-fee scholarship moves only Scholarships and Active students", async () => {
   student();
   student({ nextBillingAt: JAN_7 });
