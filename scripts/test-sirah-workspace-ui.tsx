@@ -13,7 +13,7 @@ type Role = "SUPER_ADMIN" | "MANAGER" | "COMMUNITY_LEAD";
 let role: Role = "SUPER_ADMIN";
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: { usePathname: () => "/admin/sirah/overview", redirect: (url: string) => { throw Error(`redirect:${url}`); } } });
-mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN" }) } });
+mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN", fullStudentAccess: role === "SUPER_ADMIN" }) } });
 mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 4, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 4 }) } });
 mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { SirahAdminCohort: () => React.createElement("span", null, "Cohort settings") } });
 const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
@@ -66,8 +66,8 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     assert.doesNotMatch(html, /partner=/);
     assert.doesNotMatch(html, /Filter revenue by referral source/);
     assert.doesNotMatch(html, /Partner share|TGA net revenue/);
-    // Managers and the Super Admin get a pointer to the Partners page.
-    assert.equal(html.includes('href="/admin/sirah/partners"'), current !== "COMMUNITY_LEAD");
+    // Only the Super Admin gets a pointer to the Partners page.
+    assert.equal(html.includes('href="/admin/sirah/partners"'), current === "SUPER_ADMIN");
     assert.doesNotMatch(html, />Paid December</);
     assert.doesNotMatch(html, />Paid</);
     assert.doesNotMatch(html, /Verified payment received/);
@@ -106,7 +106,7 @@ test("workspace navigation follows role access", async () => {
   const { SirahAdminShell } = await import("../components/sirah/admin-shell");
   for (const current of ["SUPER_ADMIN", "MANAGER", "COMMUNITY_LEAD"] as const) {
     const canManage = current !== "COMMUNITY_LEAD";
-    const html = renderToStaticMarkup(<SirahAdminShell access={{ role: current, roleLabel: current, canCreateDiscountCodes: canManage, canManageEnrolments: canManage, canManageAccess: current === "SUPER_ADMIN", canViewActivity: current === "SUPER_ADMIN", canEditCourseSettings: canManage }} signedInAs="test">content</SirahAdminShell>);
+    const html = renderToStaticMarkup(<SirahAdminShell access={{ role: current, roleLabel: current, canCreateDiscountCodes: canManage, canManageEnrolments: canManage, canManageAccess: current === "SUPER_ADMIN", canAssignReviewers: current === "SUPER_ADMIN", canViewActivity: current === "SUPER_ADMIN", canEditCourseSettings: canManage }} signedInAs="test">content</SirahAdminShell>);
     assert.equal(html.includes(">Students<"), canManage);
     assert.equal(html.includes("Payments and reviews"), canManage);
     assert.equal(html.includes("Main dashboard"), current === "SUPER_ADMIN");
@@ -114,8 +114,14 @@ test("workspace navigation follows role access", async () => {
     assert.ok(html.includes("Live sessions"));
     assert.ok(html.includes("Resources and notices"));
     assert.equal(html.includes("Course settings"), canManage);
-    assert.equal(html.includes('href="/admin/sirah/partners"'), canManage);
+    assert.equal(html.includes('href="/admin/sirah/partners"'), current === "SUPER_ADMIN");
+    assert.equal(html.includes('href="/admin/sirah/my-reviews"'), current === "MANAGER");
+    assert.equal(html.includes('href="/admin/sirah/reviewers"'), current === "SUPER_ADMIN");
   }
+  // A Review Lead keeps every Manager link and gains the Reviewers page.
+  const lead = renderToStaticMarkup(<SirahAdminShell access={{ role: "MANAGER", roleLabel: "Review Lead", canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canAssignReviewers: true, canViewActivity: false, canEditCourseSettings: true }} signedInAs="test">content</SirahAdminShell>);
+  for (const page of ["my-reviews", "reviewers", "progress", "messages"]) assert.ok(lead.includes(`href="/admin/sirah/${page}"`), page);
+  assert.ok(!lead.includes("Activity log"));
 });
 test("course settings page holds the commencement editor", async () => {
   const { default: Settings } = await import("../app/admin/sirah/(workspace)/settings/page");
@@ -124,26 +130,25 @@ test("course settings page holds the commencement editor", async () => {
   role = "MANAGER";
   await assert.rejects(Settings(), /redirect:\/admin\/sirah\/overview/);
 });
-test("Partners page: roster and counts for Managers, revenue split for the Super Admin only", async () => {
+test("Partners page: roster and revenue split, for the Super Admin only", async () => {
   const { default: Partners } = await import("../app/admin/sirah/(workspace)/partners/page");
-  for (const current of ["SUPER_ADMIN", "MANAGER"] as const) {
-    role = current;
+  {
+    role = "SUPER_ADMIN";
     const html = renderToStaticMarkup(await Partners({ searchParams: Promise.resolve({}) }));
-    const owner = current === "SUPER_ADMIN";
     assert.match(html, /Amina/);
     assert.match(html, /December pending/);
     assert.match(html, /Export Muslim Identity students \(CSV\)/);
-    assert.equal(html.includes("December revenue split"), owner);
-    assert.equal(html.includes("Partner share"), owner);
-    assert.equal(html.includes("TGA share"), owner);
-    assert.equal(/PKR\s?2,100\.00/.test(html), owner, "the partner's share amount");
-    assert.equal(html.includes("TGA 70% / partner 30%"), owner);
+    assert.ok(html.includes("December revenue split"));
+    assert.ok(html.includes("Partner share"));
+    assert.ok(html.includes("TGA share"));
+    assert.match(html, /PKR\s?2,100\.00/, "the partner's share amount");
+    assert.ok(html.includes("TGA 70% / partner 30%"));
     // The roster is a labelled table with one column per field.
     for (const header of ["Name", "Email", "Phone", "Agreed fee", "December status", "Amount", "Method"])
       assert.match(html, new RegExp(`<th scope="col"[^>]*>${header}</th>`));
     assert.match(html, /<span class="badge badgePaid">Paid<\/span>/);
     assert.match(html, /<td>JazzCash<\/td>/);
-    // Footer subtotal, for Managers too: it reconciles with the split card
+    // Footer subtotal: it reconciles with the split card
     // (collected = gross PKR 7,000, owed = outstanding PKR 3,500).
     const foot = flat(html.slice(html.indexOf("<tfoot"), html.indexOf("</tfoot>")));
     assert.match(foot, /<tfoot class="totals">/);
@@ -167,6 +172,8 @@ test("Partners page: roster and counts for Managers, revenue split for the Super
   assert.match(mixedFoot, /colSpan="7">Total · 5 students</);
   assert.match(mixedFoot, /Total PKR · 3 students.*PKR\s?7,000\.00.*PKR\s?3,500\.00/);
   assert.match(mixedFoot, /Total GBP · 2 students.*Collected \(1 paid\).*Owed \(0 pending\).*GBP\s?29\.99.*GBP\s?0\.00/);
-  role = "COMMUNITY_LEAD";
-  await assert.rejects(Partners({ searchParams: Promise.resolve({}) }), /redirect:\/admin\/sirah\/overview/);
+  for (const current of ["MANAGER", "COMMUNITY_LEAD"] as const) {
+    role = current;
+    await assert.rejects(Partners({ searchParams: Promise.resolve({}) }), /redirect:\/admin\/sirah\/overview/);
+  }
 });
