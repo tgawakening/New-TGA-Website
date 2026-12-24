@@ -68,10 +68,10 @@
 .accessNote { margin: 0; padding: 0 1.5rem .8rem; color: #8b9990; font-size: .72rem; }
 .selectionBar { display: flex; align-items: center; gap: 1rem; padding: .8rem 1.5rem; background: #e9f5ef; color: #1e604f; font-size: .8rem; }.selectionBar span { flex: 1; color: #6b887a; }
 .tableWrap { overflow: auto; max-height: 43rem; border-top: 1px solid #e8eee9; }
-.dashboardTable { border-collapse: collapse; width: 100%; min-width: 860px; table-layout: fixed; text-align: left; font-size: .8rem; color: #425b4e; }
+.dashboardTable { border-collapse: collapse; width: 100%; min-width: 1120px; table-layout: fixed; text-align: left; font-size: .8rem; color: #425b4e; }
 .dashboardTable th { position: sticky; top: 0; z-index: 1; background: #f7f9f6; color: #829188; font-size: .67rem; letter-spacing: .055em; text-transform: uppercase; }
 .dashboardTable th, .dashboardTable td { padding: .9rem .65rem; border-bottom: 1px solid #edf1ed; vertical-align: middle; overflow-wrap: anywhere; }
-.dashboardTable th:first-child, .dashboardTable td:first-child { width: 3.2rem; padding-left: 1.5rem; }.dashboardTable th:nth-child(2) { width: 24%; }.dashboardTable th:nth-child(4) { width: 15%; }.dashboardTable th:last-child { width: 12%; }
+.dashboardTable th:first-child, .dashboardTable td:first-child { width: 3.2rem; padding-left: 1.5rem; }.dashboardTable th:nth-child(2) { width: 20%; }.dashboardTable th:nth-child(4) { width: 14%; }.dashboardTable th:nth-child(6), .dashboardTable th:nth-child(8) { width: 11.5%; }.dashboardTable th:last-child { width: 9%; }
 .dashboardTable input[type=checkbox] { accent-color: #197b62; width: 1rem; height: 1rem; }
 .studentCell { display: flex; align-items: center; gap: .7rem; }.studentCell a { color: #21483a; text-decoration: none; font-weight: 750; }.studentCell a:hover { text-decoration: underline; }.studentCell small { display: block; margin-top: .2rem; color: #91a097; font-size: .72rem; font-weight: 400; }
 .avatar { display: grid; place-items: center; flex: none; width: 2.3rem; height: 2.3rem; border-radius: 50%; background: #e8f1e9; color: #4b8066; font-size: .85rem; font-weight: 800; }
@@ -90,7 +90,7 @@
 @container progress (max-width: 56rem) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }.stats > div:nth-child(2) { border-right: 0; }.stats > div:nth-child(-n+2) { border-bottom: 1px solid #e4e9df; }.stats > div { padding: 1rem; }.stats strong { font-size: 1.6rem; }
   .workspaceHead { align-items: flex-start; padding: 1.2rem; }.workspaceHead h2 { font-size: 1.15rem; }.segments { padding: 0 .5rem; }.filterGrid { padding: 1rem; }.resultBar { padding: .3rem 1rem; }.accessNote { padding: 0 1rem .8rem; }
-  .tableWrap { max-height: none; overflow: visible; padding: .75rem; background: #f7f9f6; }.dashboardTable, .dashboardTable tbody { display: block; min-width: 0; }.dashboardTable thead { display: none; }.studentRow { display: grid; grid-template-columns: 2rem 1fr 1fr; gap: .25rem .6rem; margin-bottom: .75rem; padding: 1rem; border: 1px solid #e3ebe4; border-radius: .8rem; background: #fff; }.dashboardTable td { display: block; padding: .45rem 0; border: 0; }.dashboardTable td:first-child { width: auto; padding: .7rem 0 0; }.studentCell { grid-column: 2 / 4; }.studentRow td[data-label] { grid-column: span 1; }.studentRow td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .3rem; color: #9aaba0; font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }.studentRow td[data-label="Cohort"] { grid-column: 2; }.studentRow td[data-label="Progress"] { grid-column: 3; }.studentRow td[data-label="Submitted"], .studentRow td[data-label="Status"], .studentRow td[data-label="Access"] { grid-column: 2 / 4; }.expandCell { grid-column: 2 / 4; }.selectionBar { flex-wrap: wrap; }
+  .tableWrap { max-height: none; overflow: visible; padding: .75rem; background: #f7f9f6; }.dashboardTable, .dashboardTable tbody { display: block; min-width: 0; }.dashboardTable thead { display: none; }.studentRow { display: grid; grid-template-columns: 2rem 1fr 1fr; gap: .25rem .6rem; margin-bottom: .75rem; padding: 1rem; border: 1px solid #e3ebe4; border-radius: .8rem; background: #fff; }.dashboardTable td { display: block; padding: .45rem 0; border: 0; }.dashboardTable td:first-child { width: auto; padding: .7rem 0 0; }.studentCell { grid-column: 2 / 4; }.studentRow td[data-label] { grid-column: span 1; }.studentRow td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .3rem; color: #9aaba0; font-size: .65rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }.studentRow td[data-label="Cohort"] { grid-column: 2; }.studentRow td[data-label="Progress"] { grid-column: 3; }.studentRow td[data-label="Submitted"], .studentRow td[data-label="Status"], .studentRow td[data-label="Access"] { grid-column: 2 / 4; }.studentRow td[data-label="Score %"] { grid-column: 2; }.studentRow td[data-label="Band"] { grid-column: 3; }.expandCell { grid-column: 2 / 4; }.selectionBar { flex-wrap: wrap; }
   .studentRowOpen { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
   .dashboardTable tr.expandRow { display: block; margin: 0 0 .75rem; border: 1px solid #e3ebe4; border-top: 0; border-radius: 0 0 .8rem .8rem; background: #f7faf8; }
   .dashboardTable tr.expandRow > td { display: block; width: auto; padding: 0 .75rem .85rem; border: 0; background: transparent; }
@@ -309,3 +309,31 @@ dialog.viewer[open] { max-height: none; padding: env(safe-area-inset-top) env(sa
 :global([data-ui="app"]) .reviewPaneFoot { border-color: var(--border); }
 :global([data-ui="app"]) .viewerDownload { background: var(--primary); color: var(--primary-foreground); border-radius: 999px; }
 :global([data-ui="app"]) .viewerClose { border-color: var(--input); background: var(--background); color: var(--foreground); border-radius: 999px; }
+
+/* Student score: the band badges, the sortable heading and the 0-3 control. */
+.bandExcellent { color: #075e50; background: #d8f1e9; }
+.bandOnTrack { color: #1d4f8a; background: #e3eefb; }
+.bandNeedsSupport { color: #795027; background: #fff0de; }
+.bandAtRisk { color: #9a2a24; background: #fde7e5; }
+.sortButton { border: 0; padding: .3rem 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; white-space: nowrap; }
+.reviewScore { margin: .2rem 0 0 1.15rem; color: #24423a; font-size: .85rem; line-height: 1.55; }
+.scoreField { display: grid; gap: .4rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.scoreField legend { padding: 0; margin-bottom: .3rem; color: #61736a; font-size: .74rem; font-weight: 700; }
+.scoreOptions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); border: 1px solid #dce5df; border-radius: .5rem; background: #dce5df; gap: 1px; overflow: hidden; }
+.reviewForm .scoreOption { position: relative; display: block; background: #fff; color: #27483e; cursor: pointer; }
+.scoreOption input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.scoreOption span { display: grid; align-content: start; gap: .15rem; height: 100%; padding: .55rem .7rem; }
+.scoreOption strong { font-size: .82rem; }
+.scoreOption small { font-size: .72rem; font-weight: 500; line-height: 1.4; }
+.scoreOption input:checked + span { background: #14715b; color: #fff; }
+.scoreOption input:focus-visible + span { outline: 2px solid #14715b; outline-offset: -4px; }
+.scoreOption input:checked:focus-visible + span { outline-color: #fff; }
+.reviewForm input[type=text] { width: 100%; min-height: 2.5rem; padding: .5rem .7rem; border: 1px solid #dce5df; border-radius: .5rem; background: #fff; color: #27483e; font: inherit; font-size: .85rem; font-weight: 500; }
+.reviewForm .scoreClear { min-height: 0; padding: .1rem 0; background: none; color: #14715b; font-size: .75rem; }
+.reviewPaneFoot { max-height: 65%; overflow: auto; }
+@container review (max-width: 44rem) { .reviewPaneFoot { max-height: none; overflow: visible; } }
+:global([data-ui="app"]) .bandExcellent { color: var(--success); background: var(--success-soft); }
+:global([data-ui="app"]) .bandOnTrack { color: light-dark(#1d4f8a, #a9cbf5); background: light-dark(#e3eefb, #1d3350); }
+:global([data-ui="app"]) .bandNeedsSupport { color: var(--warning); background: var(--warning-soft); }
+:global([data-ui="app"]) .bandAtRisk { color: var(--destructive); background: color-mix(in oklab, var(--destructive) 14%, transparent); }
+:global([data-ui="app"]) .reviewScore { color: var(--foreground); }

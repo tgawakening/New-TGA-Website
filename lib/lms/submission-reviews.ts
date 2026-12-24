@@ -18,6 +18,8 @@ export type SubmissionReview = {
   reviewerName: string;
   reviewerRole: string;
   comment: string | null;
+  qualityScore: number | null;
+  scoreNote: string | null;
   reviewedAt: Date;
 };
 
@@ -52,7 +54,7 @@ export async function reviewsForSubmissions(submissionIds: string[]) {
     const rows = await prisma.lmsSubmissionStaffReview.findMany({
       where: { submissionId: { in: submissionIds } },
       orderBy: { reviewedAt: "asc" },
-      select: { id: true, submissionId: true, reviewerName: true, reviewerRole: true, comment: true, reviewedAt: true },
+      select: { id: true, submissionId: true, reviewerName: true, reviewerRole: true, comment: true, qualityScore: true, scoreNote: true, reviewedAt: true },
     });
     for (const { submissionId, ...row } of rows) map.set(submissionId, [...(map.get(submissionId) ?? []), row]);
   } catch (error) {
@@ -68,7 +70,12 @@ async function reviewerName(actor: StaffActor) {
   return (user?.fullName?.trim() || actor.email || STAFF_ACTOR_LABELS[actor.role]).slice(0, 190);
 }
 
-export async function addSubmissionReview(actor: StaffActor, submissionId: string, comment: string | null) {
+/** Adds a "Reviewed" mark, with a score when one was given. */
+export async function addSubmissionReview(
+  actor: StaffActor,
+  submissionId: string,
+  input: { comment: string | null; qualityScore: number | null; scoreNote: string | null },
+) {
   const submission = await prisma.lmsTaskSubmission.findUnique({ where: { id: submissionId }, select: { id: true } });
   if (!submission) return null;
   return prisma.lmsSubmissionStaffReview.create({
@@ -77,8 +84,10 @@ export async function addSubmissionReview(actor: StaffActor, submissionId: strin
       reviewerId: actor.id.slice(0, 191),
       reviewerName: await reviewerName(actor),
       reviewerRole: actor.role,
-      comment: comment || null,
+      comment: input.comment || null,
+      qualityScore: input.qualityScore,
+      scoreNote: input.scoreNote || null,
     },
-    select: { id: true, reviewerName: true, reviewerRole: true, comment: true, reviewedAt: true },
+    select: { id: true, reviewerName: true, reviewerRole: true, comment: true, qualityScore: true, scoreNote: true, reviewedAt: true },
   });
 }

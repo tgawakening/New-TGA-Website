@@ -12,6 +12,7 @@ import "@/app/seerah/classroom/tokens.css";
 import { currentReviewer } from "@/lib/classwork/policy";
 import { rubricOptions } from "@/lib/classwork/rubrics";
 import { BUILT_IN_RUBRIC_ID } from "@/lib/classwork/status";
+import { DEFAULT_SCORE_TYPE, SCORE_TYPES, SCORE_TYPE_LABELS, SCORE_WEIGHTS } from "@/lib/scoring/config";
 import { createTask } from "./actions";
 import styles from "@/components/sirah/admin-classroom.module.css";
 
@@ -41,6 +42,7 @@ export default async function AdminTasks({ searchParams }: { searchParams: Promi
       </select></label>
       <label className={styles.field}>Title<input className={styles.input} name="title" required maxLength={191} /></label>
       <label className={styles.field}>Task type<select className={styles.input} name="type" defaultValue=""><option value="">No type</option><option value="notes">Notes</option><option value="reflection">Reflection</option><option value="worksheet">Worksheet</option><option value="drawing">Drawing</option></select></label>
+      <label className={styles.field}>Counts towards score as<select className={styles.input} name="scoreType" defaultValue={DEFAULT_SCORE_TYPE}>{SCORE_TYPES.map((type) => <option key={type} value={type}>{SCORE_TYPE_LABELS[type]} (weight {SCORE_WEIGHTS[type]})</option>)}</select></label>
       <label className={styles.field}>Due (UK time, optional)<input className={styles.input} type="datetime-local" name="dueAt" /></label>
       <label className={styles.field}>Rubric<select className={styles.input} name="rubricTemplateId" defaultValue="">{rubrics.map((r) => <option key={r.id} value={r.id === BUILT_IN_RUBRIC_ID ? "" : r.id}>{r.name} ({r.levels.length} levels)</option>)}</select></label>
       <TaskEditor /><TaskResourcePicker resources={resources} /><button type="submit" className={styles.primary}>Create draft</button>

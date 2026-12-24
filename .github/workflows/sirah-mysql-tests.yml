@@ -136,3 +136,8 @@ jobs:
         # Pure: why a closed classroom is closed, and what the student is told.
         if: ${{ !cancelled() }}
         run: npm run test:sirah-access-paused
+
+      - name: test:student-scoring
+        # Pure: the student score rollup (weights, bands, dash, late joiners).
+        if: ${{ !cancelled() }}
+        run: npm run test:student-scoring
