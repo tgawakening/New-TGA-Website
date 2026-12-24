@@ -115,12 +115,13 @@ test("workspace navigation follows role access", async () => {
     assert.ok(html.includes("Resources and notices"));
     assert.equal(html.includes("Course settings"), canManage);
     assert.equal(html.includes('href="/admin/sirah/partners"'), current === "SUPER_ADMIN");
-    assert.equal(html.includes('href="/admin/sirah/my-reviews"'), current === "MANAGER");
+    assert.equal(html.includes('href="/admin/sirah/my-reviews"'), current !== "SUPER_ADMIN");
     assert.equal(html.includes('href="/admin/sirah/reviewers"'), current === "SUPER_ADMIN");
   }
-  // A Review Lead keeps every Manager link and gains the Reviewers page.
+  // A Review Lead assigns students and is never assigned any: Reviewers replaces the own queue.
   const lead = renderToStaticMarkup(<SirahAdminShell access={{ role: "MANAGER", roleLabel: "Review Lead", canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canAssignReviewers: true, canViewActivity: false, canEditCourseSettings: true }} signedInAs="test">content</SirahAdminShell>);
-  for (const page of ["my-reviews", "reviewers", "progress", "messages"]) assert.ok(lead.includes(`href="/admin/sirah/${page}"`), page);
+  for (const page of ["reviewers", "progress", "messages"]) assert.ok(lead.includes(`href="/admin/sirah/${page}"`), page);
+  assert.ok(!lead.includes('href="/admin/sirah/my-reviews"'));
   assert.ok(!lead.includes("Activity log"));
 });
 test("course settings page holds the commencement editor", async () => {

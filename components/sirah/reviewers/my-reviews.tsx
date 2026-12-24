@@ -1,10 +1,9 @@
-import type { ReactNode } from "react";
 import Link from "next/link";
 import type { reviewQueueFor } from "@/services/reviewer-assignment.service";
 import { studentProgressHref } from "./href";
 import s from "./reviewers.module.css";
 
-export function MyReviews({ queue, assignLink }: { queue: Awaited<ReturnType<typeof reviewQueueFor>>; assignLink?: ReactNode }) {
+export function MyReviews({ queue }: { queue: Awaited<ReturnType<typeof reviewQueueFor>> }) {
   return (
     <div className={s.page}>
       <header className={s.head}>
@@ -12,7 +11,6 @@ export function MyReviews({ queue, assignLink }: { queue: Awaited<ReturnType<typ
           <h1>My students to review</h1>
           <p>The students assigned to you, with the most work waiting first.</p>
         </div>
-        {assignLink}
       </header>
       <dl className={s.stats}>
         <div><dt>Students assigned</dt><dd>{queue.students.length}</dd></div>

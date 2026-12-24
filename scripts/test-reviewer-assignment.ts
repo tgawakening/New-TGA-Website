@@ -86,9 +86,9 @@ test("the self-review guard refuses giving a manager their own account, alone or
   const other = manager("Other");
   assert.equal((await call("super", assign(both, other))).status, 200);
   assert.equal(owner(both), other.id);
-  // A Review Lead cannot take their own account either.
+  // A Review Lead is never assigned students, themselves included.
   const chief = lead("Chief", true);
-  assert.equal((await call(chief, assign(chief, chief))).status, 400);
+  assert.equal((await call(chief, assign(chief, chief))).status, 404);
 });
 
 test("only the Super Admin, an Admin and a Review Lead can assign", async () => {
@@ -129,12 +129,15 @@ test("the grant counts only while active and only on a Manager account", async (
   for (const who of [former, community]) assert.equal((await call(who, assign(amina, target))).status, 403);
 });
 
-test("students go only to active Managers, and only enrolled students are assigned", async () => {
+test("students go only to active Managers and Community Leads, and only enrolled students are assigned", async () => {
   const amina = user("STUDENT", "Amina");
   const gone = manager("Gone");
   gone.status = "SUSPENDED";
-  for (const to of [gone, user("SIRAH_VIEWER", "Community"), amina]) assert.equal((await call("super", assign(user("STUDENT", "Bilal"), to))).status, 404);
+  for (const to of [gone, amina, lead("Chief")]) assert.equal((await call("super", assign(user("STUDENT", "Bilal"), to))).status, 404);
   assert.equal((await call("super", assign(user("STUDENT", "Not enrolled", false), manager("M")))).status, 404);
+  const community = user("SIRAH_VIEWER", "Community");
+  assert.equal((await call("super", assign(amina, community))).status, 200);
+  assert.deepEqual((await service.reviewQueueFor(community.id)).students.map((s) => s.fullName), ["Amina"]);
   assert.equal((await call("super", { action: "ASSIGN", studentIds: [], managerUserId: "m" })).status, 400);
 });
 
@@ -177,7 +180,7 @@ test("the overview counts each manager's students, waiting work, marking and ave
   const { managers, students } = await service.managersOverview(actor("REVIEW_LEAD", chief));
   const row = (who: Person) => managers.find((m) => m.id === who.id)!;
   assert.deepEqual([row(first).students, row(first).pending, row(first).reviewed, row(first).averageGiven], [1, 1, 3, 2.5]);
-  assert.deepEqual([row(chief).isReviewLead, row(chief).students, row(chief).averageGiven], [true, 0, null]);
+  assert.deepEqual([row(first).role, row(first).ownStudentId, row(chief)], ["MANAGER", null, undefined]);
   assert.equal(row(former), undefined);
   assert.equal(students.find((s) => s.id === bilal.id)!.managerId, null, "a former manager's student counts as unassigned");
 });
@@ -190,7 +193,7 @@ test("sharing out fills the least loaded first, never gives anyone themselves, a
   former.status = "SUSPENDED";
   own(students[0], first); own(students[1], former);
   const response = await call(lead("Chief"), { action: "DISTRIBUTE", managerUserIds: [first.id, second.id] });
-  assert.deepEqual(await response.json(), { assigned: 4, left: 0 });
+  assert.deepEqual(await response.json(), { assigned: 4, own: [{ reviewer: "First", givenTo: "Second" }] });
   assert.equal(owner(students[0]), first.id);
   assert.equal(owner(first), second.id);
   assert.equal(table("reviewerAssignment").length, 5, "one row per student");
@@ -198,4 +201,88 @@ test("sharing out fills the least loaded first, never gives anyone themselves, a
   assert.deepEqual(load, [2, 3]);
   // Only themselves to choose from: left unassigned.
   assert.deepEqual(planDistribution([{ id: "x", email: "X@a.test" }], [{ id: "y", email: "x@a.test", load: 0 }]), { plan: [], left: ["x"] });
+});
+
+const number = (to: Person, count: unknown) => ({ action: "ASSIGN_NUMBER", managerUserId: to.id, count });
+const grantAdmin = (who: Person) => table("roleGrant").push({ id: randomUUID(), userId: who.id, role: "ADMIN_FULL", revokedAt: null });
+const load = (who: Person) => table("reviewerAssignment").filter((row) => row.managerUserId === who.id).length;
+
+test("only Managers and Community Leads are reviewers: no Admin, Review Lead or Super Admin, whatever their account", async () => {
+  const amina = user("STUDENT", "Amina");
+  const sara = manager("Sara");
+  const community = user("SIRAH_VIEWER", "Community");
+  const plainAdmin = user("STUDENT", "Plain Admin", false);
+  const managerAdmin = manager("Manager Admin");
+  const chief = lead("Chief");
+  const owner = manager("Owner");
+  owner.email = "owner@tga.example";
+  grantAdmin(plainAdmin); grantAdmin(managerAdmin);
+  own(amina, managerAdmin);
+  const { managers, students } = await service.managersOverview(actor("REVIEW_LEAD", chief));
+  assert.deepEqual(managers.map((m) => [m.id, m.role]).sort(), [[sara.id, "MANAGER"], [community.id, "COMMUNITY_LEAD"]].sort());
+  assert.equal(students[0].managerId, null, "a student owned by an Admin counts as unassigned");
+  // Every way of assigning refuses them.
+  for (const no of [plainAdmin, managerAdmin, chief, owner])
+    for (const body of [assign(amina, no), number(no, 1), { action: "DISTRIBUTE", managerUserIds: [sara.id, no.id] }]) assert.equal((await call("super", body)).status, 404);
+  // Once no longer an Admin, they are a reviewer again.
+  table("roleGrant").find((row) => row.userId === managerAdmin.id)!.revokedAt = new Date();
+  assert.equal((await call("super", assign(amina, managerAdmin))).status, 200);
+});
+
+test("assign by number gives exactly N from the unassigned pool, and is capped at it", async () => {
+  const sara = manager("Sara");
+  const other = manager("Other");
+  const chief = lead("Chief");
+  const students = ["A", "B", "C", "D", "E"].map((name) => user("STUDENT", name));
+  own(students[0], other);
+  for (const bad of [5, 0, -1, 1.5, "2", null]) assert.equal((await call(chief, number(sara, bad))).status, 400);
+  assert.match((await (await call(chief, number(sara, 5))).json()).error, /Only 4 students are unassigned/);
+  assert.equal(load(sara), 0);
+  for (const refused of [null, sara]) assert.equal((await call(refused, number(sara, 1))).status, 403);
+  const response = await call(chief, number(sara, 3));
+  assert.deepEqual(await response.json(), { assigned: 3, own: [] });
+  assert.deepEqual([load(sara), load(other), table("reviewerAssignment").length], [3, 1, 4]);
+  assert.equal((await call(chief, number(sara, 1))).status, 200);
+  assert.match((await (await call(chief, number(sara, 1))).json()).error, /already assigned/);
+});
+
+test("assign by number skips the reviewer's own record and gives it to someone else", async () => {
+  const aisha = manager("Aisha", true); // first in name order, so her record's turn comes first
+  const other = manager("Other");
+  for (const name of ["B", "C", "D"]) user("STUDENT", name);
+  assert.deepEqual(await (await call("super", number(aisha, 2))).json(), { assigned: 2, own: [{ reviewer: "Aisha", givenTo: "Other" }] });
+  assert.deepEqual([load(aisha), load(other), owner(aisha)], [2, 1, other.id]);
+
+  // Nobody else can take it: left unassigned, and said so.
+  tables.clear(); enrolled = [];
+  const alone = manager("Alone", true);
+  user("STUDENT", "Zed");
+  assert.deepEqual(await (await call("super", number(alone, 2))).json(), { assigned: 1, own: [{ reviewer: "Alone", givenTo: null }] });
+  assert.equal(owner(alone), undefined);
+});
+
+test("sharing out to one reviewer gives their own record to another eligible reviewer", async () => {
+  const sara = manager("Sara", true);
+  const unticked = manager("Unticked");
+  const amina = user("STUDENT", "Amina");
+  assert.deepEqual(await (await call("super", { action: "DISTRIBUTE", managerUserIds: [sara.id] })).json(), { assigned: 2, own: [{ reviewer: "Sara", givenTo: "Unticked" }] });
+  assert.deepEqual([owner(sara), owner(amina)], [unticked.id, sara.id]);
+});
+
+test("a reviewer who is also a student: their record and its reviewer are shown, and it can be reassigned", async () => {
+  const sara = manager("Sara", true);
+  const [first, second] = [manager("First"), manager("Second")];
+  own(sara, first);
+  const shown = async () => {
+    const { managers, students } = await service.managersOverview(actor("SUPER_ADMIN"));
+    const id = managers.find((m) => m.id === sara.id)!.ownStudentId;
+    return { id, reviewer: students.find((s) => s.id === id)?.managerId, managers, students };
+  };
+  let now = await shown();
+  assert.deepEqual([now.id, now.reviewer], [sara.id, first.id]);
+  assert.equal(now.managers.find((m) => m.id === first.id)!.ownStudentId, null);
+  assert.equal((await call("super", assign(sara, sara))).status, 400);
+  assert.equal((await call("super", assign(sara, second))).status, 200);
+  now = await shown();
+  assert.equal(now.reviewer, second.id);
 });

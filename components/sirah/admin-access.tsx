@@ -57,7 +57,7 @@ const ROLE_SUMMARY = [
   {
     role: REVIEW_LEAD_LABEL,
     who: "A Manager given this role below",
-    can: "Everything a Manager can do, plus: assign and reassign students to managers, see every manager's reviewing, and review any student except their own account.",
+    can: "Everything a Manager can do, plus: assign and reassign students to Managers and Community Leads, see everyone's reviewing, and review any student except their own account. They are not assigned students themselves.",
   },
   {
     role: "Manager",
@@ -84,7 +84,7 @@ const confirmText: Record<Change, (row: TeamRow) => string> = {
   DEMOTE: (row) =>
     `Demote ${row.fullName} (${row.email}) from Manager to Community Lead? This applies immediately.`,
   GRANT_REVIEW_LEAD: (row) =>
-    `Make ${row.fullName} (${row.email}) a ${REVIEW_LEAD_LABEL}? They keep everything they can do as a Manager, and can also assign students to managers, see every manager's reviewing and review any student but themselves.`,
+    `Make ${row.fullName} (${row.email}) a ${REVIEW_LEAD_LABEL}? They keep everything they can do as a Manager, and can also assign students to reviewers, see everyone's reviewing and review any student but themselves. Students assigned to them become unassigned.`,
   REVOKE_REVIEW_LEAD: (row) =>
     `Move ${row.fullName} (${row.email}) back to Manager? They can then review only the students assigned to them. This applies immediately.`,
   REVOKE: (row) =>
