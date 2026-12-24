@@ -8,22 +8,31 @@
 .head a, .table a { color: #086c62; font-weight: 700; }
 .section { display: grid; gap: .85rem; min-width: 0; }
 .sectionHead h2 { margin: 0; font-size: 1.15rem; }
-.sectionHead button { min-height: 2.75rem; border: 0; border-radius: .55rem; padding: .6rem 1rem; background: #087a70; color: #fff; font: inherit; font-size: .875rem; font-weight: 700; cursor: pointer; }
-.sectionHead button:disabled { background: #e8eef3; color: #526477; cursor: not-allowed; }
+.sectionHead button, .way button { min-height: 2.75rem; border: 0; border-radius: .55rem; padding: .6rem 1rem; background: #087a70; color: #fff; font: inherit; font-size: .875rem; font-weight: 700; cursor: pointer; }
+.sectionHead button:disabled, .way button:disabled { background: #e8eef3; color: #526477; cursor: not-allowed; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; border: 1px solid #dbe4ef; border-radius: 1rem; }
 .stats > div { padding: 1rem 1.25rem; border-right: 1px solid #dbe4ef; }
 .stats > div:last-child { border-right: 0; }
 .stats dt { color: #526477; font-size: .8rem; font-weight: 700; }
 .stats dd { margin: .2rem 0 0; font-size: 1.75rem; font-weight: 700; line-height: 1.1; }
+.count { margin: 0; color: #526477; font-size: .875rem; font-weight: 700; }
+.ways { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem; }
+.way { display: grid; align-content: start; justify-items: start; gap: .6rem; min-width: 0; margin: 0; padding: 1rem 1.25rem; border: 1px solid #dbe4ef; border-radius: .8rem; }
+.way h3 { margin: 0; font-size: 1rem; }
+.way p { margin: 0; color: #526477; font-size: .875rem; }
+.fields { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.fields input { width: 6.5rem; }
+.way .fieldError { min-height: 1.2em; color: #9a2a24; font-size: .8rem; font-weight: 700; }
 .filters { display: flex; flex-wrap: wrap; gap: .75rem; }
-.filters label { display: grid; gap: .3rem; color: #526477; font-size: .78rem; font-weight: 700; }
-.filters input, .page select { min-height: 2.75rem; max-width: 100%; border: 1px solid #cbd7e3; border-radius: .5rem; padding: .4rem .7rem; background: #fff; color: #173659; font: inherit; font-size: .875rem; font-weight: 500; }
+.filters label, .fields label { display: grid; gap: .3rem; color: #526477; font-size: .78rem; font-weight: 700; }
+.filters input, .fields input, .page select { min-height: 2.75rem; max-width: 100%; border: 1px solid #cbd7e3; border-radius: .5rem; padding: .4rem .7rem; background: #fff; color: #173659; font: inherit; font-size: .875rem; font-weight: 500; }
 .tableWrap { overflow-x: auto; border: 1px solid #dbe4ef; border-radius: .8rem; }
 .table { width: 100%; border-collapse: collapse; font-size: .875rem; text-align: left; }
 .table th { padding: .75rem 1rem; background: #f5f8fc; color: #526477; font-size: .75rem; }
 .table td { padding: .75rem 1rem; border-top: 1px solid #e5ebf1; vertical-align: middle; }
 .table small { display: block; color: #526477; overflow-wrap: anywhere; }
 .table input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: #087a70; }
+.flag { margin-left: .5rem; padding: .15rem .5rem; border-radius: 999px; background: #fff0de; color: #795027; font-size: .72rem; font-weight: 700; white-space: nowrap; }
 .tag { margin-left: .5rem; padding: .15rem .5rem; border-radius: 999px; background: #e3eefb; color: #1d4f8a; font-size: .72rem; font-weight: 700; white-space: nowrap; }
 .waiting { display: inline-block; min-width: 1.9rem; padding: .15rem .5rem; border-radius: 999px; background: #fff0de; color: #795027; font-weight: 700; text-align: center; }
 .clear { display: inline-block; min-width: 1.9rem; padding: .15rem .5rem; color: #526477; text-align: center; }
@@ -35,6 +44,7 @@
 .page :focus-visible { outline: 2px solid #087a70; outline-offset: 2px; }
 @container reviewers (max-width: 42rem) {
   .stats > div { padding: .75rem; }
+  .ways { grid-template-columns: minmax(0, 1fr); }
   .filters, .filters label { width: 100%; }
   .tableWrap { overflow: visible; border: 0; }
   .table, .table tbody { display: grid; gap: .75rem; }
