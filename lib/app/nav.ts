@@ -126,7 +126,7 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
         majlis("/majlis"),
         members,
         ...(flags.earnings
-          ? [{ id: "earnings", label: "Earnings", subtitle: "Your share and advances", href: "/seerah/classroom/teaching/revenue", icon: "earnings" as const }]
+          ? [{ id: "earnings", label: "Earnings", subtitle: "The course's monthly figures", href: "/seerah/classroom/teaching/revenue", icon: "earnings" as const }]
           : []),
         // The teacher account page (name, email, role), never the student dashboard.
         { id: "account", label: "My account", subtitle: "Your name and sign-in", href: TEACHER_ACCOUNT_HREF, icon: "account" },

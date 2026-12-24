@@ -1,0 +1,39 @@
+import { FINANCE_ADVANCE_NOTE, formatGbp, type FinanceGlance } from "@/lib/sirah/finance";
+
+type ClassName = "headline" | "pair" | "small" | "big" | "mid" | "note" | "lines" | "net" | "negative" | "advanceNote";
+
+/**
+ * One month at a glance: Net, Pending and Coming later. The admin Finance page
+ * and the teacher Earnings page both render this from financeMonthView, so the
+ * labels and figures are the same on each. `classes` styles it for the page.
+ */
+export function FinanceGlancePanel({ glance, classes: s, netNote }: { glance: FinanceGlance; classes: Partial<Record<ClassName, string>>; netNote: string }) {
+  const { monthName, netGbp, collectedGbp, refundsGbp, expensesGbp, pending, comingLater } = glance;
+  const less = (pence: number) => (pence ? `−${formatGbp(pence)}` : formatGbp(0));
+  return <>
+    <div className={s.headline}>
+      <h4>Net for {monthName}</h4>
+      <p className={s.big}>{formatGbp(netGbp)}</p>
+      <p className={s.note}>{netNote}</p>
+      <dl className={s.lines}>
+        <div><dt>Collected for {monthName}</dt><dd>{formatGbp(collectedGbp)}</dd></div>
+        <div><dt>− Refunds ({monthName})</dt><dd className={refundsGbp ? s.negative : ""}>{less(refundsGbp)}</dd></div>
+        <div><dt>− Expenses ({monthName})</dt><dd className={expensesGbp ? s.negative : ""}>{less(expensesGbp)}</dd></div>
+        <div className={s.net}><dt>= Net for {monthName}</dt><dd>{formatGbp(netGbp)}</dd></div>
+      </dl>
+    </div>
+    <div className={s.pair}>
+      <div className={s.small}>
+        <h4>Pending</h4>
+        <p className={s.mid}>{formatGbp(pending.gbpPence)}</p>
+        <p className={s.note}>Owe for this month, not paid yet ({pending.students} {pending.students === 1 ? "student" : "students"}).</p>
+      </div>
+      <div className={s.small}>
+        <h4>Coming later</h4>
+        <p className={s.mid}>{formatGbp(comingLater.gbpPence)}</p>
+        <p className={s.note}>Students promised a date ({comingLater.students}){comingLater.partners.length ? `, plus ${comingLater.partners.join(" and ")}'s share for this month` : ""}, due to us later. Not counted as pending.</p>
+      </div>
+    </div>
+    <p className={s.advanceNote}>{FINANCE_ADVANCE_NOTE}</p>
+  </>;
+}

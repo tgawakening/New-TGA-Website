@@ -7,6 +7,7 @@ import { REGISTER_AWAITING_FIRST_PAYMENT, registerFeeStatus } from "@/lib/sirah/
 import {
   DEFAULT_FX_RATES,
   financeAccount,
+  financeGlance,
   feeStatusBucket,
   financeMonthTotals,
   monthNumber,
@@ -16,7 +17,6 @@ import {
   partnerShareDue,
   pendingExpected,
   shiftMonth,
-  teacherSplitSeries,
   toGbpPence,
   type FinanceAccount,
   type FinancePayment,
@@ -25,7 +25,6 @@ import {
 } from "@/lib/sirah/finance";
 import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
-import { teacherAdvanceHistory } from "./teacher-advances.service";
 import { publicSirahCohort } from "./sirah-cohort.service";
 import { sirahPartnerReports } from "./sirah-partners.service";
 import { partnerCurrencySplit } from "@/lib/sirah/payment-totals";
@@ -86,7 +85,6 @@ const billingMonthOfDate = (day: Date, cycle: BillingCycle) => billingMonthKeyOf
  * the month they are for, system refunds in the billing month of their
  * verification (REFUND_VERIFIED audit, else the refund event) and manual
  * refunds once SENT, in the billing month of their date.
- * Shared by the month report and the teacher split so they cannot diverge.
  */
 async function financeLedger(end: Date, cycle: BillingCycle) {
   const endMonth = billingMonthKey(new Date(end.getTime() - 1), cycle);
@@ -321,7 +319,7 @@ export async function financeMonthCollected(period: { key: string; cycle: Billin
   };
 }
 
-/* ---------- Expenses and the teacher split ---------- */
+/* ---------- Expenses and the month view ---------- */
 
 /** The month's expenses (e.g. tools, staff), oldest first. */
 export async function financeExpenses(month: string) {
@@ -329,86 +327,32 @@ export async function financeExpenses(month: string) {
 }
 
 /**
- * One teacher's split, month by month from the first month with any money,
- * advance or expense up to the current month (lib/sirah/finance.ts
- * teacherSplitSeries). Each month's base is the SAME figure as the Finance
- * page: recognised revenue in GBP (partner remittances included) less that
- * month's refunds (system + manual) less its expenses, at the host's agreed
- * share. Advances (TeacherAdvance, every currency in GBP) are recovered from
- * the shares in order, so each pound is recovered once. `month` picks the
- * month returned in full; `toDate` runs to the current month. For the admin
- * page: it carries expenses, refunds and the other share. Teachers get
- * teacherOwnShare instead.
+ * One month's finance, worked out once for both the admin Finance page and the
+ * teacher Earnings page, so the two always show the same live figures.
+ * `glance` is the "At a glance" panel (Net, Pending, Coming later); the rest
+ * is the detail only the admin page shows.
  */
-export async function financeTeacherSplit(month: string | undefined, host: { id: string; percent: number }, now = new Date()) {
-  const [period, current] = await Promise.all([financePeriod(month, now), financePeriod(undefined, now)]);
-  const [ledger, expenses, history] = await Promise.all([
-    financeLedger(current.end, current.cycle),
-    prisma.expense.findMany({ where: { periodMonth: { lte: current.key } }, orderBy: { createdAt: "asc" } }),
-    teacherAdvanceHistory([host.id]),
+export async function financeMonthView(month: string | undefined, now = new Date()) {
+  const report = await financeMonthReport(month, now);
+  const { period, rates } = report;
+  const [expenses, owed, partnerDue, collected] = await Promise.all([
+    financeExpenses(period.key),
+    financeMonthOwed(period, now),
+    financePartnerShareDue(period, report.records.remittances, rates, now),
+    financeMonthCollected(period, rates),
   ]);
-  const unconverted = new Set<string>();
-  const gbp = (minor: number, currency: string) => {
-    const pence = toGbpPence(minor, currency, ledger.rates);
-    if (pence === null) { unconverted.add(currency); return 0; }
-    return pence;
-  };
-  const advances = history.map(entry => ({ month: billingMonthOfDate(entry.occurredOn, current.cycle), gbp: gbp(entry.amountMinor, entry.currency) }));
-  const starts = [...ledger.payments.map(item => item.month), ...ledger.refunds.map(item => item.month), ...expenses.map(item => item.periodMonth), period.key];
-  const first = starts.reduce((min, key) => (monthNumber(key) < monthNumber(min) ? key : min), current.key);
-  const months: string[] = [];
-  for (let key = first; monthNumber(key) <= monthNumber(current.key); key = shiftMonth(key, 1)) months.push(key);
-  const totals = new Map(months.map(key => [key, financeMonthTotals(key, ledger.payments, ledger.refunds, ledger.rates)]));
-  for (const value of totals.values()) value.unconverted.forEach(code => unconverted.add(code));
-  const series = teacherSplitSeries({
-    months,
-    percent: host.percent,
-    advances,
-    month: key => ({
-      recognisedGbp: totals.get(key)!.gbp.recognised,
-      refundsGbp: totals.get(key)!.gbp.refunds,
-      expensesGbp: expenses.filter(item => item.periodMonth === key).reduce((sum, item) => sum + gbp(item.amountMinor, item.currency), 0),
-    }),
-  });
-  const selected = series.months.find(item => item.month === period.key)!;
-  const partner = totals.get(period.key)!.accounts.find(item => item.account === "PARTNER");
+  const glance = financeGlance({ label: period.label, collectedGbp: collected.gbpPence, refundsGbp: report.gbp.refunds, expenses, owed, partnerDue, rates });
   return {
     period,
-    ...selected,
-    /** Partner remittances inside recognisedGbp, shown on the admin page so the total is transparent. */
-    partnerGbp: partner?.gbp.recognised ?? 0,
-    expenses: expenses.filter(item => item.periodMonth === period.key),
-    toDate: series.toDate,
-    unconverted: [...unconverted].sort(),
+    report,
+    expenses,
+    collected,
+    glance,
+    unconverted: [...new Set([...report.unconverted, ...owed.unconverted, ...partnerDue.unconverted, ...collected.unconverted, ...glance.unconverted])].sort(),
   };
 }
 
-export type FinanceTeacherSplit = Awaited<ReturnType<typeof financeTeacherSplit>>;
-
-/**
- * What the teacher's own Earnings page may show: their percent, their share,
- * the advance recovered from it, the advance still outstanding, what is
- * payable, and the GBP "to date" summary (share earned, advance given,
- * recovered, remaining). Never recognised revenue, accounts, partner money,
- * refunds, expenses or the other share.
- */
-export async function teacherOwnShare(month: string | undefined, host: { id: string; percent: number }, now = new Date()) {
-  const split = await financeTeacherSplit(month, host, now);
-  return {
-    period: split.period,
-    percent: split.percent,
-    shareGbp: split.shareGbp,
-    advanceAppliedGbp: split.advanceAppliedGbp,
-    advanceRemainingGbp: split.advanceRemainingGbp,
-    payableGbp: split.payableGbp,
-    toDate: {
-      earnedGbp: split.toDate.earnedGbp,
-      advanceGivenGbp: split.toDate.advanceGivenGbp,
-      advanceRecoveredGbp: split.toDate.advanceRecoveredGbp,
-      advanceRemainingGbp: split.toDate.advanceRemainingGbp,
-    },
-  };
-}
+export type FinanceMonthView = Awaited<ReturnType<typeof financeMonthView>>;
 
 /** Active Zoom hosts marked as revenue partners, with their agreed share, for the admin split. */
 export async function financeRevenuePartners() {

@@ -1,6 +1,6 @@
 ﻿/**
- * Teacher earnings: who may see them, and that the page reads only the
- * Finance engine (teacherOwnShare). Mocks only;
+ * Teacher earnings: who may see them, and that the page shows the admin
+ * Finance page's own month figures (financeMonthView). Mocks only;
  * no database is touched. Run with:
  *   node --experimental-test-module-mocks --import tsx --test scripts/test-teacher-revenue-access.ts
  */
@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { beforeEach, mock } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactElement } from "react";
 import { reportPeriod } from "../lib/sirah/course-revenue-period";
+import { DEFAULT_FX_RATES, FINANCE_ADVANCE_NOTE, financeGlance } from "../lib/sirah/finance";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Module = require("node:module") as { _extensions: Record<string, (m: { exports: unknown }) => void> };
@@ -30,9 +33,10 @@ let revenueCohorts: { batchCode: string; revenueHostId: string | null }[] = [];
 let cohortColumn = true;
 let scopes: (string[] | undefined)[] = [];
 let feeScopes: (string[] | undefined)[] = [];
-// Hosts and months the page asked the finance service for (teacherOwnShare).
-let ownReads: { host: string; month: string | undefined }[] = [];
-let ownShare = { percent: 70, shareGbp: 0, advanceAppliedGbp: 0, advanceRemainingGbp: 0, payableGbp: 0, toDate: { earnedGbp: 0, advanceGivenGbp: 0, advanceRecoveredGbp: 0, advanceRemainingGbp: 0 } };
+// Months the page asked the finance service for (financeMonthView), and the figures it answers with.
+let monthReads: (string | undefined)[] = [];
+const noFigures = { collectedGbp: 0, refundsGbp: 0, expensesGbp: 0, pending: { students: 0, gbpPence: 0 }, laterGbp: 0, laterStudents: 0, partnerDueGbp: 0 };
+let figures = { ...noFigures };
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: {
   notFound: () => { throw new Error("NOT_FOUND"); },
@@ -85,15 +89,34 @@ mock.module(file("../services/course-revenue.service.ts"), { namedExports: { cou
 
 mock.module(file("../services/finance.service.ts"), { namedExports: {
   financePeriod: (value: string | undefined, now?: Date) => reportPeriod(value === "all" ? undefined : value, now),
-  teacherOwnShare: async (month: string | undefined, host: { id: string }) => {
+  financeRevenuePartners: async () => [{ id: "host_1", email: "teacher@example.test", percent: 70 }],
+  financePendingExpected: async () => ({ pending: { students: 0, stripeGbpPence: 0, stripe: [], manual: [] }, expected: { students: 0, stripeGbpPence: 0, stripe: [], manual: [] }, committed: [], unconverted: [] }),
+  financeMonthView: async (month: string | undefined) => {
     reads++;
-    ownReads.push({ host: host.id, month });
-    return { period: reportPeriod(month), ...ownShare };
+    monthReads.push(month);
+    const window = { start: new Date("2026-11-06T19:00:00Z"), end: new Date("2026-12-06T19:00:00Z"), current: "2026-12", cycle: { billingDay: 7, graceDay: 15 } };
+    const period = { ...reportPeriod(month), ...window };
+    const glance = financeGlance({
+      label: period.label, collectedGbp: figures.collectedGbp, refundsGbp: figures.refundsGbp, rates: DEFAULT_FX_RATES,
+      expenses: [{ currency: "GBP", amountMinor: figures.expensesGbp }],
+      owed: { pending: figures.pending, comingLater: { students: figures.laterStudents, gbpPence: figures.laterGbp } },
+      partnerDue: { dueGbpPence: figures.partnerDueGbp, partners: ["Partner A"] },
+    });
+    return {
+      period, glance, expenses: [], unconverted: [],
+      collected: { gbpPence: figures.collectedGbp, accounts: {}, students: 1, unconverted: [] },
+      report: { period, rates: DEFAULT_FX_RATES, accounts: [], gbp: { recognised: 0, refunds: figures.refundsGbp, advanceHeld: 0 }, records: { manualRefunds: [], remittances: [], upcomingRemittances: [] } },
+    };
   },
 } });
+// The admin Finance page, for comparison: its access check and record forms are not under test.
+mock.module(file("../lib/sirah/finance-access.ts"), { namedExports: { requireFinanceAccess: async () => ({ role: "SUPER_ADMIN", roleLabel: "Super Admin" }) } });
+mock.module(file("../app/admin/sirah/(workspace)/finance/actions.ts"), { namedExports: Object.fromEntries(
+  ["addExpense", "addManualRefund", "addPartnerRemittance", "payPartnerRemittance", "removeExpense", "removeManualRefund", "removePartnerRemittance", "updateFxRates", "sendManualRefund"].map(name => [name, async () => {}]),
+) });
 
-beforeEach(() => { ownReads = []; ownShare = { percent: 70, shareGbp: 0, advanceAppliedGbp: 0, advanceRemainingGbp: 0, payableGbp: 0, toDate: { earnedGbp: 0, advanceGivenGbp: 0, advanceRecoveredGbp: 0, advanceRemainingGbp: 0 } }; role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; revenueCohorts = []; cohortColumn = true; scopes = []; feeScopes = []; });
-const page = async (query: { period?: string; host?: string } = {}) => (await import("../app/seerah/classroom/teaching/revenue/page")).default({ searchParams: Promise.resolve(query) });
+beforeEach(() => { monthReads = []; figures = { ...noFigures }; role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; revenueCohorts = []; cohortColumn = true; scopes = []; feeScopes = []; });
+const page = async (query: { period?: string } = {}) => (await import("../app/seerah/classroom/teaching/revenue/page")).default({ searchParams: Promise.resolve(query) });
 
 test("signed-out visitors are sent to sign in and nothing is read", async () => {
   await assert.rejects(page(), /REDIRECT:\/login/);
@@ -111,22 +134,17 @@ test("managers, community leads, students and non-partner hosts cannot read earn
   assert.equal(reads, 0);
 });
 
-test("the Super Admin and a revenue-partner host get the real page; reads are scoped to the host's own cohorts", async () => {
+test("the Super Admin and a revenue-partner host get the real page; a chosen month reads that month", async () => {
   const { ComingSoon } = await import("../components/app/coming-soon");
   const shows = async (query = {}) => ((await page(query)) as { props: { children: { type: unknown } } }).props.children.type === ComingSoon;
   sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }, { zoomHostId: "host_2", cohortId: "OTHER-COHORT" }];
   role = "SUPER_ADMIN"; partner = true;
   assert.equal(await shows(), false); assert.equal(reads, 1);
-  assert.deepEqual(ownReads.map(item => item.host), ["host_1"]);
   role = null; identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }];
   assert.equal(await shows(), false); assert.equal(reads, 2);
-  // A teacher cannot ask for another teacher's host: the parameter is ignored and their own share is read.
-  await page({ host: "host_2" });
-  assert.equal(ownReads.at(-1)!.host, "host_1");
-  assert.ok(!ownReads.some(item => item.host === "host_2"));
   // A past month reads that month; the old course-wide report is never read.
   await page({ period: "2026-11" });
-  assert.equal(ownReads.at(-1)!.month, "2026-11");
+  assert.equal(monthReads.at(-1), "2026-11");
   assert.deepEqual(scopes, []);
   // A Super Admin who also teaches keeps the real page.
   role = "SUPER_ADMIN";
@@ -141,22 +159,14 @@ test("a revenue-partner host with no assigned classes reads no revenue at all (n
   assert.equal(feeScopes.length, 0);
 });
 
-/** Every string rendered in a server element tree, and every component type in it. */
-function walk(node: unknown, out: { text: string[]; types: unknown[] } = { text: [], types: [] }) {
-  if (typeof node === "string" || typeof node === "number") out.text.push(String(node));
-  else if (Array.isArray(node)) node.forEach(child => walk(child, out));
-  else if (node && typeof node === "object" && "props" in node) {
-    out.types.push((node as unknown as { type: unknown }).type);
-    walk((node as { props: { children?: unknown } }).props.children, out);
-  }
-  return out;
-}
+/** The rendered page as plain text. */
+const textOf = (node: unknown) => renderToStaticMarkup(node as ReactElement).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 test("a cohort assigned for revenue counts without any live sessions, merged with session cohorts by batch code", async () => {
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
   revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }, { batchCode: "OTHER-COHORT", revenueHostId: "host_2" }, { batchCode: "UNASSIGNED", revenueHostId: null }];
   await page();
-  assert.deepEqual(ownReads.map(item => item.host), ["host_1"]);
+  assert.equal(reads, 1);
   // Session cohorts still count, and a cohort reached both ways is read once.
   sessions = [{ zoomHostId: "host_1", cohortId: "SIRAH-2026" }, { zoomHostId: "host_1", cohortId: "SIRAH-2025" }, { zoomHostId: "host_2", cohortId: "OTHER-COHORT" }];
   const { teacherEarningsCohorts } = await import("../services/teacher-earnings.service");
@@ -170,34 +180,36 @@ test("a cohort assigned for revenue counts without any live sessions, merged wit
 test("an assigned cohort with nothing earned in the month shows the normal layout at £0.00, not the no-classes message", async () => {
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
   revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }];
-  const assigned = walk(await page({ period: "2026-11" })).text.join(" ");
-  assert.ok(assigned.includes("Payable for"));
+  const assigned = textOf(await page({ period: "2026-11" }));
+  assert.ok(assigned.includes("Net for November"));
   assert.ok(assigned.includes("£0.00"));
   assert.ok(!assigned.includes("No course cohort is assigned"));
   // Only a host with no cohort at all gets the message, and nothing is read.
   revenueCohorts = [];
   const reads0 = reads;
-  const none = walk(await page({ period: "2026-11" })).text.join(" ");
+  const none = textOf(await page({ period: "2026-11" }));
   assert.ok(none.includes("No course cohort is assigned"));
   assert.equal(reads, reads0);
 });
 
-test("the teacher sees only their own share and advance: no revenue totals, refunds, expenses, partner money or the other share", async () => {
+test("the teacher page and the admin Finance page show the same at a glance panel, figure for figure", async () => {
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
   revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }];
-  ownShare = { percent: 70, shareGbp: 56000, advanceAppliedGbp: 20000, advanceRemainingGbp: 0, payableGbp: 36000, toDate: { earnedGbp: 91000, advanceGivenGbp: 30000, advanceRecoveredGbp: 30000, advanceRemainingGbp: 0 } };
-  const text = walk(await page({ period: "2026-11" })).text.join(" ");
-  assert.ok(text.includes("£560.00"));
-  assert.ok(text.includes("£200.00"));
-  assert.ok(text.includes("£360.00"));
-  // The to-date summary: total earned and the advance recovery, GBP only.
-  assert.ok(text.includes("Total earned to date"));
-  assert.ok(text.includes("£910.00"));
-  assert.ok(text.includes("Recovered so far"));
-  assert.ok(text.includes("Still to recover"));
-  assert.ok(text.includes("£300.00"));
-  for (const hidden of ["Recognised", "recognised", "Expense", "expense", "30%", "Refund", "refund", "Partner", "partner", "Stripe", "Areej"])
-    assert.ok(!text.includes(hidden), hidden);
+  figures = { collectedGbp: 106619, refundsGbp: 32389, expensesGbp: 1250, pending: { students: 3, gbpPence: 4501 }, laterGbp: 2000, laterStudents: 1, partnerDueGbp: 6243 };
+  const teacher = textOf(await page({ period: "2026-11" }));
+  const adminPage = (await import("../app/admin/sirah/(workspace)/finance/page")).default;
+  const admin = textOf(await adminPage({ searchParams: Promise.resolve({ period: "2026-11" }) }));
+  const panel = (text: string) => {
+    const from = text.indexOf("Net for November"), to = text.indexOf(FINANCE_ADVANCE_NOTE);
+    assert.ok(from >= 0 && to > from);
+    return text.slice(from, to).replace(" — yours to spend", "");
+  };
+  assert.equal(panel(teacher), panel(admin));
+  // The whole month: 1,066.19 − 323.89 − 12.50, with no share applied.
+  for (const piece of ["Net for November £729.80", "Collected for November £1,066.19", "− Refunds (November) −£323.89", "− Expenses (November) −£12.50", "= Net for November £729.80",
+    "Pending £45.01 Owe for this month, not paid yet (3 students).", "Coming later £82.43 Students promised a date (1), plus Partner A's share for this month"])
+    assert.ok(panel(teacher).includes(piece), piece);
+  assert.ok(!admin.includes("Advance recovered") && !admin.includes("Payable to teacher"));
 });
 
 test("a null share falls back to the single 70% default and never throws", async () => {
@@ -224,23 +236,18 @@ test("before the migration is applied, the default share is used", async () => {
   assert.deepEqual(access.hosts, [{ id: "host_1", email: "teacher@example.test", percent: 70, customShare: false }]);
 });
 
-test("the month reads as the Finance at a glance: Payable first, then share, advance recovered and payable; the advance note stays", async () => {
+test("a recorded advance changes nothing on the teacher page: only the note mentions it, and no share is shown", async () => {
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
   revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }];
+  figures = { ...noFigures, collectedGbp: 80000 };
+  const before = textOf(await page({ period: "2026-11" }));
   const at = new Date("2026-11-28T00:00:00Z");
-  advances = [
-    { id: "a1", zoomHostId: "host_1", amountMinor: 30000, currency: "GBP", reason: "Advance given at the start of the course", occurredOn: at, createdBy: "admin@example.test", createdAt: at },
-    { id: "x", zoomHostId: "someone_else", amountMinor: 99999, currency: "GBP", reason: "Another teacher's advance", occurredOn: at, createdBy: "admin@example.test", createdAt: at },
-  ];
-  ownShare = { percent: 70, shareGbp: 56000, advanceAppliedGbp: 30000, advanceRemainingGbp: 0, payableGbp: 26000, toDate: { earnedGbp: 56000, advanceGivenGbp: 30000, advanceRecoveredGbp: 30000, advanceRemainingGbp: 0 } };
-  const text = walk(await page({ period: "2026-11" })).text.join(" ");
-  const order = ["Payable for", "£260.00", "share (", "£560.00", "− Advance recovered", "− £300.00", "= Payable", "£260.00", "Total earned to date"];
-  let from = 0;
-  for (const piece of order) { const at = text.indexOf(piece, from); assert.ok(at >= from, piece); from = at + piece.length; }
-  assert.ok(text.includes("Advance given at the start of the course"));
-  assert.ok(text.includes("28 Nov 2026"));
-  assert.ok(text.includes("£300.00"));
-  assert.ok(!text.includes("Another teacher"));
+  advances = [{ id: "a1", zoomHostId: "host_1", amountMinor: 30000, currency: "GBP", reason: "Advance given at the start of the course", occurredOn: at, createdBy: "admin@example.test", createdAt: at }];
+  const after = textOf(await page({ period: "2026-11" }));
+  assert.equal(after, before);
+  assert.ok(after.includes(FINANCE_ADVANCE_NOTE));
+  const rest = after.replace(FINANCE_ADVANCE_NOTE, "");
+  for (const gone of ["dvance", "70%", "Your share", "Payable", "To date", "recover", "£560.00"]) assert.ok(!rest.includes(gone), gone);
   // Read only through the Finance engine: the old course report and fee-month totals are never read.
   assert.deepEqual(scopes, []);
   assert.deepEqual(feeScopes, []);

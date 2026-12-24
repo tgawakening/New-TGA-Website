@@ -447,69 +447,8 @@
   min-width: 12rem;
 }
 
-.figures {
-  display: grid;
-  gap: var(--sp-4);
-}
-
-@media (min-width: 48rem) {
-  .figures {
-    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-  }
-}
-
-.currency {
-  font-family: var(--display);
-  font-size: var(--fs-lg);
-}
-
-.lines {
-  display: grid;
-}
-
-.line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--sp-4);
-  padding: var(--sp-3) 0;
-  border-top: 1px solid var(--line);
-  font-size: var(--fs-sm);
-}
-
-.line:first-child {
-  border-top: 0;
-  padding-top: 0;
-}
-
-.line dt {
-  color: var(--faint);
-}
-
-.line dd {
-  font-variant-numeric: tabular-nums;
-  color: var(--sand);
-  text-align: right;
-}
-
 .negative {
   color: var(--terrab) !important;
-}
-
-.total {
-  border-top: 1px solid var(--line2);
-  padding-top: var(--sp-4);
-}
-
-.total dt {
-  color: var(--sand);
-  font-weight: 600;
-}
-
-.total dd {
-  font-family: var(--display);
-  font-size: var(--fs-xl);
-  color: var(--tealb);
 }
 
 .note {
@@ -647,34 +586,76 @@
   border: 0;
 }
 
-/* Earnings: advance recovery progress (to date). */
-.progress {
-  display: block;
-  width: 100%;
-  height: 0.5rem;
-  margin-top: var(--sp-3);
-  border: 0;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--line2);
-  accent-color: var(--teal);
+/* My earnings: the Finance "At a glance" panel (components/sirah/finance-glance.tsx) */
+.glance,
+.glancePair {
+  display: grid;
+  gap: var(--sp-4);
 }
-.progress::-webkit-progress-bar { background: var(--line2); border-radius: 999px; }
-.progress::-webkit-progress-value { background: var(--teal); border-radius: 999px; }
-.progress::-moz-progress-bar { background: var(--teal); border-radius: 999px; }
 
-/* My earnings: the month's payable as the headline, as on the Finance at-a-glance */
-.payableBig {
+.glancePair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.glance h4 {
+  font-family: var(--display);
+  font-size: var(--fs-lg);
+}
+
+.glanceBig,
+.glanceMid {
   margin: 0;
   font-family: var(--display);
-  font-size: clamp(2rem, 6vw, 2.75rem);
   line-height: 1.1;
-  color: var(--tealb);
   font-variant-numeric: tabular-nums;
 }
 
-.payableNote {
+.glanceBig {
+  font-size: clamp(2rem, 6vw, 2.75rem);
+  color: var(--tealb);
+}
+
+.glanceMid {
+  font-size: var(--fs-xl);
+  color: var(--sand);
+}
+
+.glanceNote {
   margin: 0;
   color: var(--faint);
   font-size: var(--fs-sm);
+}
+
+.glanceLines {
+  display: grid;
+}
+
+.glanceLines > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-sm);
+}
+
+.glanceLines dt {
+  color: var(--faint);
+}
+
+.glanceLines dd {
+  color: var(--sand);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.glanceLines .glanceNet {
+  border-top-color: var(--line2);
+  font-weight: 600;
+}
+
+.glanceLines .glanceNet dt,
+.glanceLines .glanceNet dd {
+  color: var(--tealb);
 }

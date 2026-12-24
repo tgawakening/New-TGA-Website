@@ -32,7 +32,7 @@ export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, set
       <div className={styles.cardHead}>
         <h3 className={styles.cardTitle}>Revenue partners, shares and advances</h3>
         <p className={styles.cardLede}>
-          A revenue partner will see their own earnings on My earnings once it opens to teachers; until then they see Coming soon. Leave the share empty to use the course default ({SIRAH_TEACHER_SHARE_PERCENT}%). Advances are deducted from the teacher&apos;s share; entries are permanent, so correct a mistake with a further entry.
+          A revenue partner with an assigned cohort sees the course&apos;s full monthly figures on My earnings: the same At a glance panel as Finance, with no share applied. The share is used only for the Teacher split on Finance; leave it empty to use the course default ({SIRAH_TEACHER_SHARE_PERCENT}%). Advances are kept for the record and settled manually, never deducted from any figure; entries are permanent, so correct a mistake with a further entry.
         </p>
       </div>
       {!schemaReady ? <p className={styles.help}>Shares and advances become available once the teacher-advances database migration is applied. Until then every partner uses the default {SIRAH_TEACHER_SHARE_PERCENT}%.</p> : null}
@@ -138,7 +138,7 @@ export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, set
         <div className={styles.cardHead}>
           <h3 className={styles.cardTitle}>Cohort revenue</h3>
           <p className={styles.cardLede}>
-            Choose the teacher whose earnings include each cohort&apos;s revenue. A teacher also earns from the cohorts of the live classes they host, so this is needed only for a cohort run without live classes, or to make the assignment explicit. Each change is recorded in the activity log.
+            Assigning a cohort to a revenue partner opens My earnings to them. The cohorts of the live classes a teacher hosts count too, so this is needed only for a cohort run without live classes, or to make the assignment explicit. Each change is recorded in the activity log.
           </p>
         </div>
         {cohorts.length ? (

@@ -17,8 +17,8 @@ import { STAFF_VIEWS, type AppView, type NavItem } from "@/lib/app/nav";
  *     review students' work; teachers see Coming soon.
  *   - "teachers": Earnings is live for teachers and the Super Admin. The page
  *     itself still decides server-side who may read figures (the Super Admin
- *     and teachers marked as revenue partners, each teacher only for their
- *     own cohorts: services/teacher-earnings.service.ts).
+ *     and teachers marked as revenue partners who have a cohort assigned:
+ *     services/teacher-earnings.service.ts).
  *   - "team": the sponsor area is already in use by teachers and staff, so
  *     only students and sponsors see Coming soon.
  *
@@ -51,7 +51,7 @@ export const GATED_FEATURES: Record<GatedFeature, { title: string; summary: stri
   },
   earnings: {
     title: "Earnings",
-    summary: "Your agreed share of the course, with any advances, month by month.",
+    summary: "The course's figures, month by month.",
   },
   sponsor: {
     title: "Sponsorship",

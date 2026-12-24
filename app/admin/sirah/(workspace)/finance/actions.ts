@@ -16,6 +16,8 @@ import {
 } from "@/services/finance-records.service";
 
 const PAGE = "/admin/sirah/finance";
+/** Shows the same month figures (financeMonthView). */
+const TEACHER_PAGE = "/seerah/classroom/teaching/revenue";
 
 /** Server actions are public POST endpoints: every one re-checks the role.
  * Finance records are kept by the Super Admin and Admins; Managers view only. */
@@ -50,6 +52,7 @@ async function run(form: FormData, anchor: string, notice: string, action: (acto
     back(form, { error: "That could not be saved. Please try again." }, anchor);
   }
   revalidatePath(PAGE);
+  revalidatePath(TEACHER_PAGE);
   back(form, { notice }, anchor);
 }
 

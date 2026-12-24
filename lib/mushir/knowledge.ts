@@ -330,7 +330,7 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     audiences: ["teacher"],
     requiresFeature: "earnings",
     keywords: "earnings earn earned pay revenue share advance payout salary money how much",
-    body: "If you are a revenue partner, Earnings in the menu shows your share and any advances. If you don't see Earnings, it doesn't apply to your account. For questions about it, email the TGA team.",
+    body: "If you are a revenue partner, Earnings in the menu shows the course's figures for each month: what was collected, refunds, expenses, the net, and what is still pending or coming later. If you don't see Earnings, it doesn't apply to your account. For questions about it, email the TGA team.",
   },
   {
     id: "teacher-earnings-soon",

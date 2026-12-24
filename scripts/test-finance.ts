@@ -151,47 +151,35 @@ test("the partner line: a paid remittance counts as received and recognised; it 
   assert.equal(result.gbp.recognised, toGbpPence(4270000, "PKR", DEFAULT_FX_RATES));
 });
 
-test("teacher split: 70% of recognised less refunds less expenses, advance recovered up to the share", async () => {
+test("teacher split: 70% of recognised less refunds less expenses; no advance enters it", async () => {
   const { teacherSplit } = await import("../lib/sirah/finance");
-  const split = teacherSplit({ recognisedGbp: 110000, refundsGbp: 10000, expensesGbp: 20000, percent: 70, outstandingAdvanceGbp: 30000 });
-  assert.equal(split.netGbp, 80000);
-  assert.equal(split.shareGbp, 56000);
-  assert.equal(split.otherPercent, 30);
-  assert.equal(split.otherShareGbp, 24000);
-  assert.equal(split.advanceAppliedGbp, 30000);
-  assert.equal(split.payableGbp, 26000);
-  assert.equal(split.advanceRemainingGbp, 0);
-  const loss = teacherSplit({ recognisedGbp: 10000, refundsGbp: 32389, expensesGbp: 0, percent: 70, outstandingAdvanceGbp: 0 });
+  const split = teacherSplit({ recognisedGbp: 110000, refundsGbp: 10000, expensesGbp: 20000, percent: 70 });
+  assert.deepEqual(split, { recognisedGbp: 110000, refundsGbp: 10000, expensesGbp: 20000, netGbp: 80000, percent: 70, otherPercent: 30, shareGbp: 56000, otherShareGbp: 24000 });
+  const loss = teacherSplit({ recognisedGbp: 10000, refundsGbp: 32389, expensesGbp: 0, percent: 70 });
   assert.equal(loss.netGbp, -22389);
   assert.equal(loss.shareGbp, 0);
   assert.equal(loss.otherShareGbp, 0);
-  assert.throws(() => teacherSplit({ recognisedGbp: 1, refundsGbp: 0, expensesGbp: 0, percent: 120, outstandingAdvanceGbp: 0 }));
+  assert.throws(() => teacherSplit({ recognisedGbp: 1, refundsGbp: 0, expensesGbp: 0, percent: 120 }));
 });
 
-test("teacher split series: a £300 advance is recovered once across months, and the to-date summary adds up", async () => {
-  const { teacherSplitSeries } = await import("../lib/sirah/finance");
-  const base: Record<string, number> = { "2026-10": 10000, "2026-11": 20000, "2026-12": 40000 };
-  const series = teacherSplitSeries({
-    months: ["2026-12", "2026-10", "2026-11"],
-    percent: 70,
-    // £300 given in September (before the first month), counted from October.
-    advances: [{ month: "2026-09", gbp: 30000 }],
-    month: key => ({ recognisedGbp: base[key], refundsGbp: 0, expensesGbp: 0 }),
+test("at a glance: net is collected less refunds less expenses in full; coming later adds the partner share due", async () => {
+  const { financeGlance } = await import("../lib/sirah/finance");
+  const input = {
+    label: "December 2026", collectedGbp: 100000, refundsGbp: 5000, rates: DEFAULT_FX_RATES,
+    expenses: [{ currency: "GBP", amountMinor: 2000 }, { currency: "PKR", amountMinor: 370000 }, { currency: "XYZ", amountMinor: 9 }],
+    owed: { pending: { students: 2, gbpPence: 3000 }, comingLater: { students: 1, gbpPence: 2000 } },
+    partnerDue: { dueGbpPence: 6243, partners: ["Partner A"] },
+  };
+  assert.deepEqual(financeGlance(input), {
+    monthName: "December", collectedGbp: 100000, refundsGbp: 5000, expensesGbp: 3000, netGbp: 92000,
+    pending: { students: 2, gbpPence: 3000 },
+    comingLater: { students: 1, gbpPence: 8243, partners: ["Partner A"] },
+    unconverted: ["XYZ"],
   });
-  assert.deepEqual(series.months.map(item => [item.month, item.shareGbp, item.advanceAppliedGbp, item.payableGbp, item.advanceRemainingGbp]), [
-    ["2026-10", 7000, 7000, 0, 23000],
-    ["2026-11", 14000, 14000, 0, 9000],
-    ["2026-12", 28000, 9000, 19000, 0],
-  ]);
-  assert.deepEqual(series.toDate, { earnedGbp: 49000, advanceGivenGbp: 30000, advanceRecoveredGbp: 30000, advanceRemainingGbp: 0 });
-  // A reduction the team recorded (repaid another way) counts as recovered and is not taken again from shares.
-  const repaid = teacherSplitSeries({
-    months: ["2026-10", "2026-11"], percent: 70,
-    advances: [{ month: "2026-10", gbp: 30000 }, { month: "2026-11", gbp: -10000 }],
-    month: () => ({ recognisedGbp: 10000, refundsGbp: 0, expensesGbp: 0 }),
-  });
-  assert.deepEqual(repaid.months.map(item => item.advanceAppliedGbp), [7000, 7000]);
-  assert.deepEqual(repaid.toDate, { earnedGbp: 14000, advanceGivenGbp: 30000, advanceRecoveredGbp: 24000, advanceRemainingGbp: 6000 });
+  // Nothing due from the partner: they are not named. A month can end below zero.
+  const settled = financeGlance({ ...input, collectedGbp: 0, partnerDue: { dueGbpPence: 0, partners: ["Partner A"] } });
+  assert.deepEqual(settled.comingLater, { students: 1, gbpPence: 2000, partners: [] });
+  assert.equal(settled.netGbp, -8000);
 });
 
 test("at a glance: unpaid with a grace date is coming later, other unpaid is pending, paid is neither", () => {
