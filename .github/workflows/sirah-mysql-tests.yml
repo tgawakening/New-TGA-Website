@@ -141,3 +141,9 @@ jobs:
         # Pure: the student score rollup (weights, bands, dash, late joiners).
         if: ${{ !cancelled() }}
         run: npm run test:student-scoring
+
+      - name: test:reviewer-assignment
+        # In-memory database: who may assign students to managers, the
+        # self-review guard, and that a manager's queue holds only their own.
+        if: ${{ !cancelled() }}
+        run: npm run test:reviewer-assignment

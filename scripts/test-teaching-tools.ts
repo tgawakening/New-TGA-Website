@@ -27,6 +27,7 @@ mock.module(file("../lib/classwork/policy.ts"), {
       return row ? { id: row.id, taskId: row.taskId, studentId: row.studentId } : null;
     },
     canReviewSubmission: async (who: { kind: string; actorId: string } | null) => Boolean(who && who.kind !== "student" && reviewers.has(who.actorId)),
+    viewerOf: (who: unknown) => who,
     canViewSubmission: async (who: { kind: string; actorId: string } | null, ref: { studentId: string } | null) =>
       Boolean(who && ref && (who.kind === "student" ? who.actorId === ref.studentId : reviewers.has(who.actorId))),
     canReviewTask: async (who: { kind: string; actorId: string } | null, taskId: string) =>
@@ -45,7 +46,7 @@ const reads: string[] = [];
 
 const teacher = { kind: "teacher" as const, actorId: "teacher", email: "t@example.test", name: "Ustadh Kareem", cohorts: ["batch"] };
 const other = { kind: "teacher" as const, actorId: "other", email: "o@example.test", name: "Other teacher", cohorts: ["batch"] };
-const manager = { kind: "staff" as const, role: "MANAGER" as const, actorId: "manager", name: "Manager" };
+const manager = { kind: "staff" as const, role: "MANAGER" as const, actorId: "manager", name: "Manager", scope: { students: null, self: { id: "manager" } } };
 const amina = { kind: "student" as const, actorId: "amina", name: "Amina" };
 const bilal = { kind: "student" as const, actorId: "bilal", name: "Bilal" };
 

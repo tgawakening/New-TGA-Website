@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { StaffActor } from "@/lib/auth/admin-actor";
+import { hasActiveReviewLeadGrant } from "@/lib/auth/review-lead";
+import { REVIEW_LEAD_GRANT, REVIEW_LEAD_LABEL } from "@/lib/auth/review-lead-config";
 import { recordAdminAction } from "@/lib/audit/admin-log";
 import {
   SIRAH_TEAM_ROLES,
@@ -93,10 +95,12 @@ export async function listSirahTeam() {
     select: { id: true, email: true, fullName: true, role: true, status: true, createdAt: true },
     orderBy: [{ status: "asc" }, { role: "desc" }, { fullName: "asc" }],
   });
-  return rows.map((row) => ({
-    ...row,
-    roleLabel: row.role === "SIRAH_REVIEWER" ? "Manager" : "Community Lead",
-  }));
+  const grants = await prisma.roleGrant.findMany({ where: { userId: { in: rows.map((row) => row.id) }, role: REVIEW_LEAD_GRANT, revokedAt: null }, select: { userId: true } });
+  const leads = new Set(grants.map((grant) => grant.userId));
+  return rows.map((row) => {
+    const isReviewLead = row.role === "SIRAH_REVIEWER" && leads.has(row.id);
+    return { ...row, isReviewLead, roleLabel: isReviewLead ? REVIEW_LEAD_LABEL : row.role === "SIRAH_REVIEWER" ? "Manager" : "Community Lead" };
+  });
 }
 
 async function teamTarget(userId: string) {
@@ -123,18 +127,53 @@ export async function promoteSirahTeamMember(userId: string, actor: string, staf
   return grantSirahScholarshipApproval(user.email, actor, staff);
 }
 
-/** Manager → Community Lead. Role is read per request, so it applies at once. */
+/** End any Review Lead grant, in the transaction that changes the account. */
+const endReviewLead = (tx: Prisma.TransactionClient, userId: string, by: string) =>
+  tx.roleGrant.updateMany({ where: { userId, role: REVIEW_LEAD_GRANT, revokedAt: null }, data: { revokedAt: new Date(), revokedBy: by.slice(0, 191) } });
+
+/** Manager → Review Lead. The account stays a Manager and gains the grant, so
+ * it loses nothing. Read per request, so it applies at once. */
+export async function grantReviewLead(userId: string, actor: string, staff: StaffActor) {
+  const user = await teamTarget(userId);
+  const refusal = teamChangeRefusal("GRANT_REVIEW_LEAD", user);
+  if (refusal) throw new Error(refusal);
+  return prisma.$transaction(async (tx) => {
+    // Lock the account, so two grants cannot both find none, and re-check it.
+    await tx.$queryRaw`SELECT id FROM User WHERE id = ${user.id} FOR UPDATE`;
+    if (!(await tx.user.findFirst({ where: { id: user.id, role: "SIRAH_REVIEWER", status: "ACTIVE" }, select: { id: true } }))) throw new Error("Account changed; reload and try again.");
+    if (await tx.roleGrant.findFirst({ where: { userId: user.id, role: REVIEW_LEAD_GRANT, revokedAt: null }, select: { id: true } })) return { granted: true, changed: false };
+    await tx.roleGrant.create({ data: { userId: user.id, role: REVIEW_LEAD_GRANT, grantedBy: staff.id } });
+    await recordAccessChange(tx, { actor, action: "PROMOTE", targetUserId: user.id, targetEmail: user.email, fromRole: "SIRAH_REVIEWER", toRole: REVIEW_LEAD_GRANT, fromStatus: "ACTIVE", toStatus: "ACTIVE" }, staff);
+    return { granted: true, changed: true };
+  });
+}
+
+/** Review Lead → Manager. */
+export async function revokeReviewLead(userId: string, actor: string, staff: StaffActor) {
+  const user = await teamTarget(userId);
+  const refusal = teamChangeRefusal("REVOKE_REVIEW_LEAD", user);
+  if (refusal) throw new Error(refusal);
+  return prisma.$transaction(async (tx) => {
+    if (!(await endReviewLead(tx, user.id, staff.id)).count) throw new Error(`This account is not a ${REVIEW_LEAD_LABEL}.`);
+    await recordAccessChange(tx, { actor, action: "DEMOTE", targetUserId: user.id, targetEmail: user.email, fromRole: REVIEW_LEAD_GRANT, toRole: "SIRAH_REVIEWER", fromStatus: "ACTIVE", toStatus: "ACTIVE" }, staff);
+    return { removed: true };
+  });
+}
+
+/** Manager → Community Lead (ending any Review Lead grant). Role is read per request, so it applies at once. */
 export async function demoteSirahManager(userId: string, actor: string, staff?: StaffActor) {
   const user = await teamTarget(userId);
   const refusal = teamChangeRefusal("DEMOTE", user);
   if (refusal) throw new Error(refusal);
+  const lead = await hasActiveReviewLeadGrant(user.id);
   return prisma.$transaction(async (tx) => {
     const result = await tx.user.updateMany({
       where: { id: user.id, role: "SIRAH_REVIEWER", status: "ACTIVE" },
       data: { role: "SIRAH_VIEWER" },
     });
     if (result.count !== 1) throw new Error("Account changed; reload and try again.");
-    await recordAccessChange(tx, { actor, action: "DEMOTE", targetUserId: user.id, targetEmail: user.email, fromRole: "SIRAH_REVIEWER", toRole: "SIRAH_VIEWER", fromStatus: "ACTIVE", toStatus: "ACTIVE" }, staff);
+    await endReviewLead(tx, user.id, staff?.id ?? actor);
+    await recordAccessChange(tx, { actor, action: "DEMOTE", targetUserId: user.id, targetEmail: user.email, fromRole: lead ? REVIEW_LEAD_GRANT : "SIRAH_REVIEWER", toRole: "SIRAH_VIEWER", fromStatus: "ACTIVE", toStatus: "ACTIVE" }, staff);
     return { demoted: true };
   });
 }
@@ -151,6 +190,8 @@ export async function revokeSirahTeamAccess(userId: string, actor: string, staff
     });
     if (result.count !== 1) throw new Error("Account changed; reload and try again.");
     const sessions = await tx.session.deleteMany({ where: { userId: user.id } });
+    // Re-added later, they come back without it.
+    await endReviewLead(tx, user.id, staff?.id ?? actor);
     await recordAccessChange(tx, { actor, action: "REVOKE", targetUserId: user.id, targetEmail: user.email, fromRole: user.role, toRole: user.role, fromStatus: "ACTIVE", toStatus: "SUSPENDED" }, staff);
     return { revoked: true, sessionsEnded: sessions.count };
   });

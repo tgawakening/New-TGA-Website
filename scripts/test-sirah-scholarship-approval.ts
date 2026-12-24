@@ -28,7 +28,7 @@ test("a viewer cannot approve, and an explicit grant preserves the shared passwo
   const row = await application(); assert.equal((await approve(req({ applicationId: row.id, approve: true }))).status, 403);
   const previous = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   assert.deepEqual(await grantSirahScholarshipApproval(email), { granted: true, changed: true });
-  assert.deepEqual(await getSirahWorkspaceAccess(new Request(base, { headers: { cookie: `ga_session=${token}` } })), { role: "MANAGER", actor: { role: "MANAGER", id: userId, email, userId, label: `reviewer:${email}` }, superAdmin: false, canManageAdmins: false, readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false });
+  assert.deepEqual(await getSirahWorkspaceAccess(new Request(base, { headers: { cookie: `ga_session=${token}` } })), { role: "MANAGER", actor: { role: "MANAGER", id: userId, email, userId, label: `reviewer:${email}` }, superAdmin: false, canManageAdmins: false, readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false, canAssignReviewers: false });
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).passwordHash, previous.passwordHash); assert.ok(await authenticateSirahViewer(email, password));
   assert.deepEqual(await grantSirahScholarshipApproval(email), { granted: true, changed: false });
 });

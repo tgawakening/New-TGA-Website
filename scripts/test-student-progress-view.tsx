@@ -13,7 +13,8 @@ const data = { cohort: "A", students: [{ id: "u1", fullName: "A Student", email:
 mock.module(pathToFileURL(path.resolve(__dirname, "../lib/lms/student-progress.ts")).href, { namedExports: { cohortProgress: async (cohort: string) => { reads.push(cohort); return data; } } });
 const scope = { kind: "teacher" as const, cohorts: ["A"] };
 const scope2 = { kind: "admin" as const, cohorts: ["A"] };
-const render = async (params: { cohort?: string; student?: string; task?: string; sort?: string }, as: typeof scope | typeof scope2 = scope) => { const { StudentProgress } = await import("../components/sirah/progress/student-progress"); return renderToStaticMarkup(await StudentProgress({ scope: as, base: "/progress", params })); };
+let review: { students: string[] | null; self: null } = { students: null, self: null };
+const render = async (params: { cohort?: string; student?: string; task?: string; sort?: string }, as: typeof scope | typeof scope2 = scope) => { const { StudentProgress } = await import("../components/sirah/progress/student-progress"); return renderToStaticMarkup(await StudentProgress({ scope: as, review: as === scope2 ? review : undefined, base: "/progress", params })); };
 test("matrix and drilldowns render progress and only the selected cohort's submissions", async () => {
   const matrix = await render({ cohort: "A" });
   assert.doesNotMatch(matrix, /Old task/); assert.match(matrix, /50%/); assert.match(matrix, /Not submitted/); assert.match(matrix, /Submitted/);
@@ -40,6 +41,11 @@ test("the roster shows score, band and band filters; a late joiner with nothing 
 test("only staff get the 0-3 control, with its anchors; everyone here sees the saved score", async () => {
   const staff = await render({ cohort: "A", task: "t1" }, scope2);
   for (const text of ["0 Missing", "1 Attempted", "2 Solid", "3 Distinction", "Nothing submitted", "Real insight"]) assert.ok(staff.includes(text), text);
+  // A Manager gets it only for students assigned to them.
+  review = { students: ["u2"], self: null };
+  assert.doesNotMatch(await render({ cohort: "A", student: "u1" }, scope2), /Quality score/);
+  review = { students: ["u1"], self: null };
+  assert.match(await render({ cohort: "A", student: "u1" }, scope2), /Quality score/);
   const teacher = await render({ cohort: "A", task: "t1" });
   assert.doesNotMatch(teacher, /Quality score/); assert.match(teacher, /Real insight/);
 });

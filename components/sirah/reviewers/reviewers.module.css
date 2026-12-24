@@ -1,0 +1,46 @@
+/* My students to review, and the Reviewers overview: the workspace's quiet
+ * tables, on the same tokens as Student progress. */
+.page { container: reviewers / inline-size; display: grid; gap: 1.5rem; min-width: 0; padding: clamp(1rem, 3vw, 2rem); color: var(--adm-ink, #173659); background: #fff; border-radius: 1rem; font-family: var(--body, sans-serif); }
+.page * { box-sizing: border-box; }
+.head, .sectionHead { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem 1.5rem; }
+.head h1 { margin: 0; font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.2; letter-spacing: -.02em; }
+.head p { margin: .35rem 0 0; color: var(--adm-muted, #526477); }
+.head a, .table a { color: #086c62; font-weight: 700; }
+.section { display: grid; gap: .85rem; min-width: 0; }
+.sectionHead h2 { margin: 0; font-size: 1.15rem; }
+.sectionHead button { min-height: 2.75rem; border: 0; border-radius: .55rem; padding: .6rem 1rem; background: #087a70; color: #fff; font: inherit; font-size: .875rem; font-weight: 700; cursor: pointer; }
+.sectionHead button:disabled { background: #e8eef3; color: #526477; cursor: not-allowed; }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; border: 1px solid #dbe4ef; border-radius: 1rem; }
+.stats > div { padding: 1rem 1.25rem; border-right: 1px solid #dbe4ef; }
+.stats > div:last-child { border-right: 0; }
+.stats dt { color: #526477; font-size: .8rem; font-weight: 700; }
+.stats dd { margin: .2rem 0 0; font-size: 1.75rem; font-weight: 700; line-height: 1.1; }
+.filters { display: flex; flex-wrap: wrap; gap: .75rem; }
+.filters label { display: grid; gap: .3rem; color: #526477; font-size: .78rem; font-weight: 700; }
+.filters input, .page select { min-height: 2.75rem; max-width: 100%; border: 1px solid #cbd7e3; border-radius: .5rem; padding: .4rem .7rem; background: #fff; color: #173659; font: inherit; font-size: .875rem; font-weight: 500; }
+.tableWrap { overflow-x: auto; border: 1px solid #dbe4ef; border-radius: .8rem; }
+.table { width: 100%; border-collapse: collapse; font-size: .875rem; text-align: left; }
+.table th { padding: .75rem 1rem; background: #f5f8fc; color: #526477; font-size: .75rem; }
+.table td { padding: .75rem 1rem; border-top: 1px solid #e5ebf1; vertical-align: middle; }
+.table small { display: block; color: #526477; overflow-wrap: anywhere; }
+.table input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: #087a70; }
+.tag { margin-left: .5rem; padding: .15rem .5rem; border-radius: 999px; background: #e3eefb; color: #1d4f8a; font-size: .72rem; font-weight: 700; white-space: nowrap; }
+.waiting { display: inline-block; min-width: 1.9rem; padding: .15rem .5rem; border-radius: 999px; background: #fff0de; color: #795027; font-weight: 700; text-align: center; }
+.clear { display: inline-block; min-width: 1.9rem; padding: .15rem .5rem; color: #526477; text-align: center; }
+.notice, .error, .empty { margin: 0; padding: .8rem 1rem; border-radius: .6rem; }
+.notice { background: #d8f1e9; color: #075e50; }
+.error { background: #fde7e5; color: #9a2a24; }
+.empty { background: #f5f8fc; color: #526477; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.page :focus-visible { outline: 2px solid #087a70; outline-offset: 2px; }
+@container reviewers (max-width: 42rem) {
+  .stats > div { padding: .75rem; }
+  .filters, .filters label { width: 100%; }
+  .tableWrap { overflow: visible; border: 0; }
+  .table, .table tbody { display: grid; gap: .75rem; }
+  .table thead { display: none; }
+  .table tr { display: grid; gap: .5rem; padding: 1rem; border: 1px solid #dbe4ef; border-radius: .8rem; }
+  .table td { padding: 0; border: 0; }
+  .table td[data-label] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem 1rem; }
+  .table td[data-label]::before { content: attr(data-label); color: #526477; font-size: .78rem; font-weight: 700; }
+}

@@ -144,17 +144,17 @@ test("workspace roles map onto the existing access flags (no new auth)", async (
     return rest;
   };
   const sup = await getSirahWorkspaceAccess(req("/", { superAdmin: true }));
-  assert.deepEqual(flags(sup), { role: "SUPER_ADMIN", readOnly: false, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: true, canMarkGroupAdded: true, fullStudentAccess: true });
+  assert.deepEqual(flags(sup), { role: "SUPER_ADMIN", readOnly: false, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: true, canMarkGroupAdded: true, fullStudentAccess: true, canAssignReviewers: true });
   assert.equal(sup?.actor.role, "SUPER_ADMIN");
   assert.equal(sup?.superAdmin, true);
   assert.equal(sup?.canManageAdmins, true);
   const manager = await sessionFor("SIRAH_REVIEWER");
   const managerAccess = await getSirahWorkspaceAccess(req("/", manager));
-  assert.deepEqual(flags(managerAccess), { role: "MANAGER", readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false });
+  assert.deepEqual(flags(managerAccess), { role: "MANAGER", readOnly: true, canApproveScholarships: true, canCreateDiscountCodes: true, canManageEnrolments: true, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false, canAssignReviewers: false });
   assert.deepEqual([managerAccess?.actor.role, managerAccess?.actor.label, managerAccess?.superAdmin], ["MANAGER", `reviewer:${manager.user.email}`, false]);
   const lead = await sessionFor("SIRAH_VIEWER");
   const leadAccess = await getSirahWorkspaceAccess(req("/", lead));
-  assert.deepEqual(flags(leadAccess), { role: "COMMUNITY_LEAD", readOnly: true, canApproveScholarships: false, canCreateDiscountCodes: false, canManageEnrolments: false, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false });
+  assert.deepEqual(flags(leadAccess), { role: "COMMUNITY_LEAD", readOnly: true, canApproveScholarships: false, canCreateDiscountCodes: false, canManageEnrolments: false, canManageAccess: false, canMarkGroupAdded: false, fullStudentAccess: false, canAssignReviewers: false });
   assert.equal(leadAccess?.actor.role, "COMMUNITY_LEAD");
   const student = await sessionFor("STUDENT");
   assert.equal(await getSirahWorkspaceAccess(req("/", student)), null);
@@ -526,4 +526,35 @@ test("Super Admin actions are logged as SUPER_ADMIN, distinct from Admin", async
   assert.equal(approved.status, 200, await approved.clone().text());
   const row = auditRows().find((r) => r.action === "ENROLMENT_APPROVE")!;
   assert.deepEqual([row.actorRole, row.actorPrincipalId], ["SUPER_ADMIN", "env:admin-api"]);
+});
+
+test("Review Lead is given on Access and roles, keeps every Manager ability, and adds assigning", async () => {
+  const sup = { superAdmin: true };
+  const post = (as: As, action: string, userId: string) => accessPost(req("/api/admin/sirah/access", as, { action, userId }));
+  const { user: target, session } = await sessionFor("SIRAH_REVIEWER");
+  const access = async () => (await getSirahWorkspaceAccess(req("/", { session })))!;
+  const before = await access();
+  assert.equal((await post(sup, "GRANT_REVIEW_LEAD", target.id)).status, 200);
+  const after = await access();
+  assert.equal(after.actor.role, "REVIEW_LEAD");
+  assert.deepEqual({ ...after, actor: null }, { ...before, actor: null, canAssignReviewers: true }, "nothing lost");
+  const list = await (await accessGet(req("/api/admin/sirah/access", sup))).json();
+  assert.equal(list.rows.find((r: Row) => r.id === target.id).roleLabel, "Review Lead");
+  // Not for Community Leads or students, and never given by a Manager or a Review Lead.
+  assert.equal((await post(sup, "GRANT_REVIEW_LEAD", user("SIRAH_VIEWER").id)).status, 409);
+  assert.equal((await post(sup, "GRANT_REVIEW_LEAD", user("STUDENT").id)).status, 409);
+  assert.equal((await post({ session }, "GRANT_REVIEW_LEAD", user("SIRAH_REVIEWER").id)).status, 401);
+  // Back to Manager; a second removal is refused.
+  assert.equal((await post(sup, "REVOKE_REVIEW_LEAD", target.id)).status, 200);
+  assert.equal((await access()).actor.role, "MANAGER");
+  assert.equal((await post(sup, "REVOKE_REVIEW_LEAD", target.id)).status, 409);
+  // Demoted outright, the role does not come back with a later promotion.
+  await post(sup, "GRANT_REVIEW_LEAD", target.id);
+  assert.equal((await post(sup, "DEMOTE", target.id)).status, 200);
+  assert.equal((await post(sup, "PROMOTE", target.id)).status, 200);
+  assert.equal((await access()).actor.role, "MANAGER");
+  assert.deepEqual(table("sirahAccessAudit").map((r) => [r.action, r.fromRole, r.toRole]), [
+    ["PROMOTE", "SIRAH_REVIEWER", "REVIEW_LEAD"], ["DEMOTE", "REVIEW_LEAD", "SIRAH_REVIEWER"], ["PROMOTE", "SIRAH_REVIEWER", "REVIEW_LEAD"],
+    ["DEMOTE", "REVIEW_LEAD", "SIRAH_VIEWER"], ["PROMOTE", "SIRAH_VIEWER", "SIRAH_REVIEWER"],
+  ]);
 });

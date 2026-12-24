@@ -5,7 +5,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { fileStore } from "@/lib/files/storage";
 import { dedupeKey } from "@/lib/lms/notifications";
-import { canReviewSubmission, canReviewTask, canViewSubmission, isId, loadSubmissionRef, type Reviewer, type Viewer } from "./policy";
+import { canReviewSubmission, canReviewTask, canViewSubmission, isId, loadSubmissionRef, viewerOf, type Reviewer, type Viewer } from "./policy";
 import {
   AnnotationType,
   DEFAULT_COMMENT_BANK,
@@ -327,11 +327,12 @@ export async function addVoiceNote(reviewer: Reviewer | null, submissionId: stri
 }
 
 /** A signed link to a voice note, after the same visibility rules as the thread. */
-export async function voiceNoteUrl(viewer: Viewer | null, commentId: string) {
+export async function voiceNoteUrl(signedIn: Viewer | null, commentId: string) {
   if (!isId(commentId)) return null;
   const comment = await prisma.submissionComment.findUnique({ where: { id: commentId } });
   if (!comment?.audioKey) return null;
   const ref = await loadSubmissionRef(comment.submissionId);
+  const viewer = viewerOf(signedIn, ref);
   if (!viewer || !ref || !(await canViewSubmission(viewer, ref))) return null;
   if (viewer.kind === "student" && (comment.isPrivate || !comment.visibleAt || comment.visibleAt > new Date())) return null;
   return fileStore("attachment").sign({ key: comment.audioKey, contentType: comment.audioContentType, filename: "voice-note", inline: true, expiresIn: 600 });

@@ -55,9 +55,39 @@ const asTeacher = async (email: string, cohorts: string[]) => {
 };
 const ref = (id: string) => policy.loadSubmissionRef(id);
 
-test("staff (Super Admin or Manager) may review and view any submission", async () => {
+test("a Manager may review and view only the students assigned to them", async () => {
   adminRole = "MANAGER";
   identity = { id: "mgr", email: "m@example.test", fullName: "Manager" };
+  assert.equal(await policy.canReviewSubmission(await policy.currentReviewer(), await ref("sub-amina")), false, "nobody assigned yet");
+  table("reviewerAssignment").push({ id: "a", studentUserId: "amina", managerUserId: "mgr" }, { id: "b", studentUserId: "bilal", managerUserId: "someone-else" });
+  const reviewer = await policy.currentReviewer();
+  for (const [id, allowed] of [["sub-amina", true], ["sub-bilal", false], ["sub-other", false]] as const) {
+    assert.equal(await policy.canReviewSubmission(reviewer, await ref(id)), allowed);
+    assert.equal(await policy.canViewSubmission(reviewer, await ref(id)), allowed);
+  }
+});
+
+test("staff who are also students never review their own work, and open it as a student", async () => {
+  adminRole = "MANAGER";
+  identity = { id: "amina", email: "amina@example.test", fullName: "Amina" };
+  // As a Review Lead: any student but themselves, even if a row says otherwise.
+  table("roleGrant").push({ id: "g", userId: "amina", role: "REVIEW_LEAD", revokedAt: null });
+  table("reviewerAssignment").push({ id: "a", studentUserId: "amina", managerUserId: "amina" });
+  const viewer = await policy.currentViewer();
+  assert.equal(await policy.canReviewSubmission(viewer, await ref("sub-bilal")), true);
+  assert.equal(await policy.canReviewSubmission(viewer, await ref("sub-amina")), false);
+  assert.equal(policy.viewerOf(viewer, await ref("sub-bilal")), viewer);
+  const own = policy.viewerOf(viewer, await ref("sub-amina"));
+  assert.equal(own?.kind, "student");
+  assert.equal(await policy.canViewSubmission(own, await ref("sub-amina")), true);
+});
+
+test("a Review Lead and the Super Admin may review and view any submission", async () => {
+  adminRole = "SUPER_ADMIN";
+  assert.equal(await policy.canReviewSubmission(await policy.currentReviewer(), await ref("sub-amina")), true);
+  adminRole = "MANAGER";
+  identity = { id: "mgr", email: "m@example.test", fullName: "Manager" };
+  table("roleGrant").push({ id: "g", userId: "mgr", role: "REVIEW_LEAD", revokedAt: null });
   const reviewer = await policy.currentReviewer();
   assert.equal(reviewer?.kind, "staff");
   for (const id of ["sub-amina", "sub-other", "sub-standalone"]) {

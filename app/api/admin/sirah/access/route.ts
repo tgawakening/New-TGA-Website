@@ -10,9 +10,11 @@ import {
 import {
   addSirahCommunityLead,
   demoteSirahManager,
+  grantReviewLead,
   listSirahAccessAudit,
   listSirahTeam,
   promoteSirahTeamMember,
+  revokeReviewLead,
   revokeSirahTeamAccess,
 } from "@/services/sirah-team.service";
 import {
@@ -24,7 +26,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { SirahError } from "@/services/sirah-registration.service";
 
-// Access & roles. Managers and Community Leads: the env Super Admin or a
+// Access & roles. Review Leads, Managers and Community Leads: the env Super Admin or a
 // delegated Admin (sirahFullAdmin). The Admin role itself: the env Super
 // Admin only (sirahSuperAdmin). Managers, Community Leads, students and
 // anonymous callers are refused. An Admin cannot change their own account,
@@ -40,6 +42,8 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("PROMOTE"), userId: z.string().min(1).max(64) }).strict(),
   z.object({ action: z.literal("DEMOTE"), userId: z.string().min(1).max(64) }).strict(),
   z.object({ action: z.literal("REVOKE"), userId: z.string().min(1).max(64) }).strict(),
+  z.object({ action: z.literal("GRANT_REVIEW_LEAD"), userId: z.string().min(1).max(64) }).strict(),
+  z.object({ action: z.literal("REVOKE_REVIEW_LEAD"), userId: z.string().min(1).max(64) }).strict(),
   z.object({ action: z.literal("GRANT_ADMIN"), email: z.string().trim().toLowerCase().email().max(254) }).strict(),
   z.object({ action: z.literal("REVOKE_ADMIN"), userId: z.string().min(1).max(64) }).strict(),
 ]);
@@ -93,6 +97,10 @@ export async function POST(request: Request) {
       }
       if (input.action === "PROMOTE")
         return privateJson(await promoteSirahTeamMember(input.userId, actor.label, actor));
+      if (input.action === "GRANT_REVIEW_LEAD")
+        return privateJson(await grantReviewLead(input.userId, actor.label, actor));
+      if (input.action === "REVOKE_REVIEW_LEAD")
+        return privateJson(await revokeReviewLead(input.userId, actor.label, actor));
       if (input.action === "DEMOTE")
         return privateJson(await demoteSirahManager(input.userId, actor.label, actor));
       return privateJson(await revokeSirahTeamAccess(input.userId, actor.label, actor));

@@ -22,6 +22,7 @@ mock.module(file("../lib/classwork/policy.ts"), {
       return row ? { id: row.id, taskId: row.taskId, studentId: row.studentId } : null;
     },
     canReviewSubmission: async (who: { kind: string; actorId: string } | null) => Boolean(who && who.kind !== "student" && reviewers.has(who.actorId)),
+    viewerOf: (who: unknown) => who,
     canViewSubmission: async (who: { kind: string; actorId: string } | null, ref: { studentId: string } | null) =>
       Boolean(who && ref && (who.kind === "student" ? who.actorId === ref.studentId : reviewers.has(who.actorId))),
     canReviewTask: async (who: { kind: string; actorId: string } | null) => Boolean(who && reviewers.has(who.actorId)),

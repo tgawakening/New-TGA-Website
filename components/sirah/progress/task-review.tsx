@@ -9,6 +9,8 @@ import { Reviews, scoreText, SubmissionBody, type ProgressReview, type ProgressS
 export type TaskReviewEntry = {
   student: { id: string; fullName: string; email: string };
   submission?: ProgressSubmission;
+  /** Whether the viewer may review this student. */
+  canReview: boolean;
 };
 
 /** One task's submissions as a review workspace: a rail of the task's students
@@ -18,12 +20,10 @@ export type TaskReviewEntry = {
 export function TaskReview({
   entries,
   zone,
-  canReview,
   studentHref,
 }: {
   entries: TaskReviewEntry[];
   zone: string;
-  canReview: boolean;
   /** Student id -> that student's all-tasks page. */
   studentHref: Record<string, string>;
 }) {
@@ -139,7 +139,7 @@ export function TaskReview({
                     submissionId={submission.id}
                     initial={marks[submission.id] ?? []}
                     zone={zone}
-                    canReview={canReview}
+                    canReview={selected.canReview}
                     onAdded={(review) => setMarks((current) => ({ ...current, [submission.id]: [...(current[submission.id] ?? []), review] }))}
                   />
                 </div>

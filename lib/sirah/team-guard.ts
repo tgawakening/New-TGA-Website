@@ -1,4 +1,5 @@
 /** Server-side guards for Sīrah access management (pure; no I/O). */
+import { REVIEW_LEAD_LABEL } from "@/lib/auth/review-lead-config";
 
 export const SIRAH_TEAM_ROLES = ["SIRAH_VIEWER", "SIRAH_REVIEWER"] as const;
 type GuardEnv = Record<string, string | undefined>;
@@ -27,7 +28,7 @@ export type TeamTarget = { email: string; role: string; status: string };
 
 /** Returns a refusal message, or null when the change is allowed. */
 export function teamChangeRefusal(
-  action: "DEMOTE" | "REVOKE" | "PROMOTE",
+  action: "DEMOTE" | "REVOKE" | "PROMOTE" | "GRANT_REVIEW_LEAD" | "REVOKE_REVIEW_LEAD",
   target: TeamTarget,
   env: GuardEnv = process.env,
 ) {
@@ -37,6 +38,8 @@ export function teamChangeRefusal(
     return "Only Sīrah team accounts (Manager or Community Lead) can be changed here.";
   if (action === "DEMOTE" && target.role !== "SIRAH_REVIEWER")
     return "Only a Manager can be demoted to Community Lead.";
+  if (action === "GRANT_REVIEW_LEAD" && target.role !== "SIRAH_REVIEWER")
+    return `Only a Manager can be made a ${REVIEW_LEAD_LABEL}.`;
   if (action === "PROMOTE" && target.role !== "SIRAH_VIEWER")
     return "Only a Community Lead can be promoted to Manager.";
   if (action !== "REVOKE" && target.status !== "ACTIVE")

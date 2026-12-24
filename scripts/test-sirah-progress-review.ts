@@ -73,7 +73,7 @@ const sessionFor = async (role: string) => {
 function submission() {
   const row: Row = { id: randomUUID(), taskId: randomUUID(), studentId: user("STUDENT").id, answer: "My answer", link: null, submittedAt: new Date(), updatedAt: new Date() };
   table("lmsTaskSubmission").push(row);
-  return row as Row & { id: string };
+  return row as Row & { id: string; studentId: string };
 }
 type As = { session?: string; superAdmin?: boolean; origin?: string };
 function call(as: As, body: unknown) {
@@ -89,6 +89,7 @@ test("a Community Lead and a Manager can mark a submission reviewed; marks form 
   const s = submission();
   const lead = await sessionFor("SIRAH_VIEWER");
   const manager = await sessionFor("SIRAH_REVIEWER");
+  table("reviewerAssignment").push({ id: "a", studentUserId: s.studentId, managerUserId: manager.user.id });
   const first = await call(lead, { submissionId: s.id, comment: "  Clear and thoughtful.  " });
   assert.equal(first.status, 200, await first.clone().text());
   const body = await first.json();
@@ -154,4 +155,21 @@ test("course access starts at the current order's activation or grace grant, not
   enrol("legacy", "r5", at(3)); enrol("otherCourse", "r6", at(3), "other");
   const starts = await courseAccessStarts(["linked", "earlierBatch", "grace", "rejoined", "legacy", "otherCourse"]);
   assert.deepEqual(Object.fromEntries(starts), { linked: at(4), earlierBatch: at(6), grace: at(2), rejoined: at(8), legacy: at(3) });
+});
+
+test("a Manager scores only assigned students; a Review Lead anyone but themselves", async () => {
+  const s = submission();
+  const manager = await sessionFor("SIRAH_REVIEWER");
+  const score = (as: As, id = s.id) => call(as, { submissionId: id, qualityScore: 2 });
+  assert.equal((await score(manager)).status, 403, "not assigned to them");
+  table("roleGrant").push({ id: "g", userId: manager.user.id, role: "REVIEW_LEAD", revokedAt: null });
+  assert.equal((await score(manager)).status, 200);
+  assert.equal(reviews()[0].reviewerRole, "REVIEW_LEAD");
+  // Their own work, as a student: refused as a Review Lead and as an assigned Manager.
+  const own = submission();
+  table("lmsTaskSubmission").find((r) => r.id === own.id)!.studentId = manager.user.id;
+  assert.equal((await score(manager, own.id)).status, 403);
+  table("roleGrant")[0].revokedAt = new Date();
+  table("reviewerAssignment").push({ id: "a", studentUserId: manager.user.id, managerUserId: manager.user.id });
+  assert.equal((await score(manager, own.id)).status, 403);
 });

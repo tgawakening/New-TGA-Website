@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { checkSirahOrigin, privateJson, sirahResponseError } from "@/lib/sirah/http";
 import { recordAdminAction } from "@/lib/audit/admin-log";
-import { addSubmissionReview, progressReviewer, REVIEW_COMMENT_MAX } from "@/lib/lms/submission-reviews";
+import { addSubmissionReview, mayReviewSubmission, progressReviewer, REVIEW_COMMENT_MAX } from "@/lib/lms/submission-reviews";
 import { MAX_QUALITY_SCORE, SCORE_NEEDING_NOTE, SCORE_NOTE_MAX } from "@/lib/scoring/config";
 import { SirahError } from "@/services/sirah-registration.service";
 
@@ -20,7 +20,8 @@ const schema = z
   });
 
 /** Mark a student's task submission "Reviewed", with an optional 0-3 score
- * and short comment. Super Admin, Admin, Manager or Community Lead. Append-only: each
+ * and short comment. A Manager only for students
+ * assigned to them; nobody but the Super Admin for their own account. Append-only: each
  * mark adds a row, so the submission keeps a running list. */
 export async function POST(request: Request) {
   try {
@@ -35,6 +36,9 @@ export async function POST(request: Request) {
       );
     const { submissionId, comment, scoreNote } = parsed.data;
     const qualityScore = parsed.data.qualityScore ?? null;
+    const allowed = await mayReviewSubmission(actor, submissionId);
+    if (allowed === null) throw new SirahError("Submission not found.", 404);
+    if (!allowed) throw new SirahError("You can only review students assigned to you, and never your own work.", 403);
     const review = await addSubmissionReview(actor, submissionId, {
       comment: comment || null,
       qualityScore,

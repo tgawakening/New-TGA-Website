@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
+import { REVIEW_LEAD_LABEL } from "@/lib/auth/review-lead-config";
 import { ACTIVITY_ROLES, listAdminActivity, type ActivityRoleFilter } from "@/lib/audit/admin-log";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic";
 const ROLE_LABEL: Record<string, string> = {
   SUPER_ADMIN: "Super Admin",
   ADMIN: "Admin",
+  REVIEW_LEAD: REVIEW_LEAD_LABEL,
   MANAGER: "Manager",
   COMMUNITY_LEAD: "Community Lead",
   LEGACY: "Not recorded (older entries)",
@@ -15,6 +17,7 @@ const ROLE_LABEL: Record<string, string> = {
 const ROLE_TONE: Record<string, string> = {
   SUPER_ADMIN: "completed",
   ADMIN: "pending",
+  REVIEW_LEAD: "pending",
   MANAGER: "pending",
   COMMUNITY_LEAD: "pending",
 };

@@ -2,13 +2,13 @@
 
 import { Fragment, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import type { cohortProgress } from "@/lib/lms/student-progress";
+import type { ReviewableProgress } from "./student-progress";
 import s from "./progress.module.css";
 import { SCORE_BANDS, type ScoreBand } from "@/lib/scoring/config";
 import { studentScore } from "@/lib/scoring/score";
 import { TaskCard, type ProgressReview } from "./task-card";
 
-type Data = NonNullable<Awaited<ReturnType<typeof cohortProgress>>>;
+type Data = ReviewableProgress;
 type Segment = "all" | ScoreBand;
 // Lowest band first: the students who need attention.
 const segments: [Segment, string][] = [["all", "All students"], ...[...SCORE_BANDS].reverse().map((band): [Segment, string] => [band.id, band.label])];
@@ -24,7 +24,7 @@ function bandRange(id: ScoreBand) {
 const byScore = (a: number | null, b: number | null, highFirst: boolean) => a === null || b === null ? Number(a === null) - Number(b === null) : highFirst ? b - a : a - b;
 const href = (base: string, cohort: string, key: string, id: string) => `${base}?${new URLSearchParams({ cohort, [key]: id })}`;
 
-export function ProgressDashboard({ data, cohorts, base, initialCohort, zone, canReview }: { data: Data[]; cohorts: string[]; base: string; initialCohort: string; zone: string; canReview: boolean }) {
+export function ProgressDashboard({ data, cohorts, base, initialCohort, zone }: { data: Data[]; cohorts: string[]; base: string; initialCohort: string; zone: string }) {
   const [cohort, setCohort] = useState(initialCohort);
   const [task, setTask] = useState("");
   const [status, setStatus] = useState("all");
@@ -140,7 +140,7 @@ export function ProgressDashboard({ data, cohorts, base, initialCohort, zone, ca
         </tr>
         {open && <tr className={s.expandRow}><td colSpan={10}><div id={panelId} className={s.expandPanel} role="region" aria-label={`Tasks for ${r.student.fullName}`}>
           <div className={s.expandHead}><p><strong>{r.student.fullName}</strong> · {r.done} of {r.tasks.length} submitted · {reviewed} of {mine.length} reviewed</p><Link href={href(base, r.cohort, "student", r.student.id)}>Open full review page →</Link></div>
-          {r.shown.length ? <div className={s.taskStack}>{r.shown.map(t => <TaskCard key={t.id} title={t.title} href={href(base, r.cohort, "task", t.id)} subtitle={`${t.classTitle}${t.available ? "" : " · No longer available to students"}`} submission={r.byKey.get(`${r.student.id}:${t.id}`)} zone={zone} canReview={canReview} onReviewed={(submissionId, review) => setMarks(current => ({ ...current, [submissionId]: [...(current[submissionId] ?? []), review] }))} />)}</div> : <p className={s.reviewNone}>No available tasks.</p>}
+          {r.shown.length ? <div className={s.taskStack}>{r.shown.map(t => <TaskCard key={t.id} title={t.title} href={href(base, r.cohort, "task", t.id)} subtitle={`${t.classTitle}${t.available ? "" : " · No longer available to students"}`} submission={r.byKey.get(`${r.student.id}:${t.id}`)} zone={zone} canReview={r.student.canReview} onReviewed={(submissionId, review) => setMarks(current => ({ ...current, [submissionId]: [...(current[submissionId] ?? []), review] }))} />)}</div> : <p className={s.reviewNone}>No available tasks.</p>}
         </div></td></tr>}
         </Fragment>; })}</tbody></table>{!filtered.length && <div className={s.noResults}><strong>No students found</strong><p>Try adjusting your filters or search.</p><button onClick={clear}>Clear filters</button></div>}</div>
     </section>

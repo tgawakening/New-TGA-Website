@@ -3,11 +3,14 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { StaffActor } from "@/lib/auth/admin-actor";
 import { getSirahWorkspaceAccess, STAFF_ACTOR_LABELS } from "@/lib/auth/sirah-workspace";
+import { NO_REVIEWS, mayReviewStudent, type ReviewScope } from "@/lib/lms/review-rules";
+import { reviewScope } from "@/lib/lms/review-scope";
 import { taskAdminRole } from "@/lib/lms/task-admin-access";
 
 /**
  * Staff "Reviewed" marks on task submissions (Student progress). Any Sīrah
- * workspace role may mark: Super Admin, Admin, Manager and Community Lead.
+ * workspace role may mark: Super Admin, Admin, Review Lead, Manager and
+ * Community Lead, each for the students lib/lms/review-scope allows them.
  * Teachers see the marks on their own progress view but cannot add one.
  */
 
@@ -38,6 +41,21 @@ export async function progressReviewer(request?: Request): Promise<StaffActor | 
   if (!access) return null;
   if (access.role === "COMMUNITY_LEAD") return access.actor;
   return (await taskAdminRole()) === access.role ? access.actor : null;
+}
+
+/** Whose work the signed-in staff member may review on Student progress. */
+export async function currentReviewScope(request?: Request): Promise<ReviewScope> {
+  const actor = await progressReviewer(request);
+  return actor ? reviewScope(actor) : NO_REVIEWS;
+}
+
+/** Whether this staff member may review this submission: false also when the
+ * student is not assigned to them, or is themselves. Null: no such submission. */
+export async function mayReviewSubmission(actor: StaffActor, submissionId: string) {
+  const submission = await prisma.lmsTaskSubmission.findUnique({ where: { id: submissionId }, select: { studentId: true } });
+  if (!submission) return null;
+  const student = await prisma.user.findUnique({ where: { id: submission.studentId }, select: { id: true, email: true } });
+  return mayReviewStudent(await reviewScope(actor), student ?? { id: submission.studentId });
 }
 
 /** The table arrives with migration 202612170001_lms_submission_staff_review;

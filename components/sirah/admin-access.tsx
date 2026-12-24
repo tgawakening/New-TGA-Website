@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { REVIEW_LEAD_GRANT, REVIEW_LEAD_LABEL } from "@/lib/auth/review-lead-config";
 import { confirmDialog } from "@/components/confirm-dialog";
 
 type TeamRow = {
@@ -8,6 +9,8 @@ type TeamRow = {
   fullName: string;
   role: "SIRAH_VIEWER" | "SIRAH_REVIEWER";
   roleLabel: string;
+  /** A Manager who also holds the Review Lead role. */
+  isReviewLead?: boolean;
   status: string;
   createdAt: string;
   /** Holds the Admin role (ADMIN_FULL grant). */
@@ -16,7 +19,7 @@ type TeamRow = {
   isSelf?: boolean;
 };
 type AdminRow = { userId: string; email: string; fullName: string; status: string; grantedAt: string };
-type Change = "PROMOTE" | "DEMOTE" | "REVOKE";
+type Change = "PROMOTE" | "DEMOTE" | "REVOKE" | "GRANT_REVIEW_LEAD" | "REVOKE_REVIEW_LEAD";
 type AccessLogRow = {
   id: string;
   actor: string;
@@ -29,14 +32,14 @@ type AccessLogRow = {
   createdAt: string;
 };
 const roleName = (role: string | null) =>
-  role === "SIRAH_REVIEWER" ? "Manager" : role === "SIRAH_VIEWER" ? "Community Lead" : role || "none";
+  role === REVIEW_LEAD_GRANT ? REVIEW_LEAD_LABEL : role === "SIRAH_REVIEWER" ? "Manager" : role === "SIRAH_VIEWER" ? "Community Lead" : role || "none";
 function describeChange(row: AccessLogRow) {
   if (row.action === "ADD_LEAD")
     return row.fromRole
       ? `Re-added (${roleName(row.toRole)}, ${row.fromStatus === "ACTIVE" ? "password reset" : "access restored"})`
       : "Added as Community Lead";
-  if (row.action === "PROMOTE") return "Promoted: Community Lead → Manager";
-  if (row.action === "DEMOTE") return "Demoted: Manager → Community Lead";
+  if (row.action === "PROMOTE") return `Promoted: ${roleName(row.fromRole)} → ${roleName(row.toRole)}`;
+  if (row.action === "DEMOTE") return `Demoted: ${roleName(row.fromRole)} → ${roleName(row.toRole)}`;
   return `Access revoked (${roleName(row.fromRole)})`;
 }
 
@@ -52,9 +55,14 @@ const ROLE_SUMMARY = [
     can: "The same as the Super Admin across the admin panel, including managing Managers and Community Leads, except: granting or removing Admin, refunds, permanent record deletion and removing recorded payments. Cannot change their own access or another Admin's. Every action is recorded in the Activity log as Admin.",
   },
   {
+    role: REVIEW_LEAD_LABEL,
+    who: "A Manager given this role below",
+    can: "Everything a Manager can do, plus: assign and reassign students to managers, see every manager's reviewing, and review any student except their own account.",
+  },
+  {
     role: "Manager",
     who: "SIRAH_REVIEWER",
-    can: "Manage students, payments and reviews, scholarships, course group, live sessions, resources, notices, discount codes and custom links. Revenue totals, session cancellation/deletion and recording deletion are restricted to the Super Admin.",
+    can: "Review and score the students assigned to them. Manage students, payments and reviews, scholarships, course group, live sessions, resources, notices, discount codes and custom links. Revenue totals, session cancellation/deletion and recording deletion are restricted to the Super Admin.",
   },
   {
     role: "Community Lead",
@@ -63,11 +71,22 @@ const ROLE_SUMMARY = [
   },
 ];
 
+const CHANGE: Record<Change, { title: string; confirm: string; done: (name: string) => string; danger: boolean }> = {
+  PROMOTE: { title: "Promote to Manager?", confirm: "Promote", done: (name) => `${name} is now a Manager.`, danger: false },
+  DEMOTE: { title: "Demote to Community Lead?", confirm: "Demote", done: (name) => `${name} is now a Community Lead.`, danger: true },
+  REVOKE: { title: "Revoke workspace access?", confirm: "Revoke access", done: (name) => `${name}'s access was revoked and their sessions ended.`, danger: true },
+  GRANT_REVIEW_LEAD: { title: `Make ${REVIEW_LEAD_LABEL}?`, confirm: `Make ${REVIEW_LEAD_LABEL}`, done: (name) => `${name} is now a ${REVIEW_LEAD_LABEL}.`, danger: false },
+  REVOKE_REVIEW_LEAD: { title: "Move to Manager?", confirm: "Move to Manager", done: (name) => `${name} is now a Manager.`, danger: true },
+};
 const confirmText: Record<Change, (row: TeamRow) => string> = {
   PROMOTE: (row) =>
     `Promote ${row.fullName} (${row.email}) to Manager? They will be able to approve payments, create discount codes and payment links.`,
   DEMOTE: (row) =>
     `Demote ${row.fullName} (${row.email}) from Manager to Community Lead? This applies immediately.`,
+  GRANT_REVIEW_LEAD: (row) =>
+    `Make ${row.fullName} (${row.email}) a ${REVIEW_LEAD_LABEL}? They keep everything they can do as a Manager, and can also assign students to managers, see every manager's reviewing and review any student but themselves.`,
+  REVOKE_REVIEW_LEAD: (row) =>
+    `Move ${row.fullName} (${row.email}) back to Manager? They can then review only the students assigned to them. This applies immediately.`,
   REVOKE: (row) =>
     `Revoke all workspace access for ${row.fullName} (${row.email})? The account is suspended and signed out everywhere.`,
 };
@@ -118,16 +137,10 @@ export function SirahAdminAccess() {
   async function change(row: TeamRow, action: Change) {
     if (
       !(await confirmDialog({
-        title:
-          action === "PROMOTE"
-            ? "Promote to Manager?"
-            : action === "DEMOTE"
-              ? "Demote to Community Lead?"
-              : "Revoke workspace access?",
+        title: CHANGE[action].title,
         message: confirmText[action](row),
-        confirmLabel:
-          action === "PROMOTE" ? "Promote" : action === "DEMOTE" ? "Demote" : "Revoke access",
-        tone: action === "PROMOTE" ? "default" : "danger",
+        confirmLabel: CHANGE[action].confirm,
+        tone: CHANGE[action].danger ? "danger" : "default",
       }))
     )
       return;
@@ -136,13 +149,7 @@ export function SirahAdminAccess() {
     setNotice("");
     try {
       await send({ action, userId: row.id });
-      setNotice(
-        action === "PROMOTE"
-          ? `${row.fullName} is now a Manager.`
-          : action === "DEMOTE"
-            ? `${row.fullName} is now a Community Lead.`
-            : `${row.fullName}'s access was revoked and their sessions ended.`,
-      );
+      setNotice(CHANGE[action].done(row.fullName));
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The access change was refused.");
@@ -313,7 +320,7 @@ export function SirahAdminAccess() {
           <div>
             <p className="ga-admin-kicker">Add a team member</p>
             <h2 style={{ fontSize: "1.2rem" }}>New Community Lead</h2>
-            <p>New logins start as Community Lead; promote to Manager below.</p>
+            <p>New logins start as Community Lead; promote to Manager, then {REVIEW_LEAD_LABEL}, below.</p>
           </div>
         </div>
         <form className="ga-admin-filter-row ga-admin-field-grid" onSubmit={add} aria-busy={busy}>
@@ -360,7 +367,7 @@ export function SirahAdminAccess() {
         <div className="ga-admin-workspace-head" style={{ marginTop: "2rem" }}>
           <div>
             <p className="ga-admin-kicker">Team accounts</p>
-            <h2 style={{ fontSize: "1.2rem" }}>Managers and Community Leads</h2>
+            <h2 style={{ fontSize: "1.2rem" }}>{REVIEW_LEAD_LABEL}s, Managers and Community Leads</h2>
           </div>
         </div>
         {rows === null && !error && <p className="ga-admin-loading" role="status">Loading team accounts…</p>}
@@ -391,6 +398,11 @@ export function SirahAdminAccess() {
                       </button>
                     )}
                     {!locked && active && row.role === "SIRAH_REVIEWER" && (
+                      <button type="button" className="ga-admin-outline-btn" disabled={!!pending} onClick={() => change(row, row.isReviewLead ? "REVOKE_REVIEW_LEAD" : "GRANT_REVIEW_LEAD")}>
+                        {pending.startsWith(`${row.id}:`) && pending.endsWith("REVIEW_LEAD") ? "Saving…" : row.isReviewLead ? "Move to Manager" : `Make ${REVIEW_LEAD_LABEL}`}
+                      </button>
+                    )}
+                    {!locked && active && row.role === "SIRAH_REVIEWER" && !row.isReviewLead && (
                       <button type="button" className="ga-admin-outline-btn" disabled={!!pending} onClick={() => change(row, "DEMOTE")}>
                         {pending === `${row.id}:DEMOTE` ? "Demoting…" : "Demote to Community Lead"}
                       </button>
@@ -413,7 +425,7 @@ export function SirahAdminAccess() {
             <p className="ga-admin-kicker">Audit log</p>
             <h2 style={{ fontSize: "1.2rem" }}>Recent access changes</h2>
             <p>
-              Who changed whose Manager or Community Lead access, and when. Newest first; this record cannot be edited. Admin grants and every other admin action are in the{" "}
+              Who changed whose {REVIEW_LEAD_LABEL}, Manager or Community Lead access, and when. Newest first; this record cannot be edited. Admin grants and every other admin action are in the{" "}
               <a href="/admin/sirah/activity">Activity log</a>.
             </p>
           </div>

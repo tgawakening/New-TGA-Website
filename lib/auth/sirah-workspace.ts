@@ -1,5 +1,7 @@
 import "server-only";
 import { getSessionIdentity } from "./session";
+import { hasActiveReviewLeadGrant } from "./review-lead";
+import { REVIEW_LEAD_LABEL } from "./review-lead-config";
 import { delegatedAdminActor, envSuperAdminActor, type StaffActor } from "./admin-actor";
 
 /** Display roles over the existing access model:
@@ -10,7 +12,11 @@ import { delegatedAdminActor, envSuperAdminActor, type StaffActor } from "./admi
  * the same for both. Who actually acted is `actor.role` (SUPER_ADMIN or
  * ADMIN); `superAdmin` is true only for the env Super Admin and gates the few
  * powers kept for it alone (granting/removing Admin, refunds, permanent
- * deletion). */
+ * deletion).
+ *
+ * A Review Lead (Manager account with an active REVIEW_LEAD grant) keeps the
+ * MANAGER tier, so every Manager ability carries over; `actor.role` is
+ * REVIEW_LEAD and canAssignReviewers is what the role adds. */
 export type SirahWorkspaceRole = "SUPER_ADMIN" | "MANAGER" | "COMMUNITY_LEAD";
 export const SIRAH_ROLE_LABELS: Record<SirahWorkspaceRole, string> = {
   SUPER_ADMIN: "Super Admin",
@@ -21,6 +27,7 @@ export const SIRAH_ROLE_LABELS: Record<SirahWorkspaceRole, string> = {
 export const STAFF_ACTOR_LABELS: Record<StaffActor["role"], string> = {
   SUPER_ADMIN: "Super Admin",
   ADMIN: "Admin",
+  REVIEW_LEAD: REVIEW_LEAD_LABEL,
   MANAGER: "Manager",
   COMMUNITY_LEAD: "Community Lead",
 };
@@ -39,6 +46,8 @@ const FULL_ADMIN = {
   // ledger, receipts, agreement, archive, group status) and the Partners
   // reports. Managers and Community Leads get the grace-access section only.
   fullStudentAccess: true,
+  // Assign students to managers and see every manager's reviewing.
+  canAssignReviewers: true,
 };
 
 export async function getSirahWorkspaceAccess(request?: Request) {
@@ -49,8 +58,9 @@ export async function getSirahWorkspaceAccess(request?: Request) {
   if (delegated) return { ...FULL_ADMIN, actor: delegated as StaffActor, superAdmin: false, canManageAdmins: false };
   if (!user || !["SIRAH_VIEWER", "SIRAH_REVIEWER"].includes(user.role)) return null;
   const manager = user.role === "SIRAH_REVIEWER";
+  const reviewLead = manager && (await hasActiveReviewLeadGrant(user.id));
   const actor: StaffActor = {
-    role: manager ? "MANAGER" : "COMMUNITY_LEAD",
+    role: reviewLead ? "REVIEW_LEAD" : manager ? "MANAGER" : "COMMUNITY_LEAD",
     id: user.id,
     email: user.email,
     userId: user.id,
@@ -74,5 +84,6 @@ export async function getSirahWorkspaceAccess(request?: Request) {
     // View Details shows only "Allow LMS access without payment" for these
     // roles; every other student-record action is refused server-side.
     fullStudentAccess: false,
+    canAssignReviewers: reviewLead,
   };
 }
