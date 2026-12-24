@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     ".hallmark/**",
     ".monthly-plan-verification/**",
     ".next/**",
+    // Copied from pdfjs-dist at build time (scripts/copy-pdf-worker.mjs), not ours.
+    "public/pdf.worker.min.mjs",
     "out/**",
     "build/**",
     "next-env.d.ts",

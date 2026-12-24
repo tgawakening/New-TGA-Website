@@ -3,7 +3,8 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import s from "./progress.module.css";
-import { Reviews, SubmissionBody, type ProgressReview, type ProgressSubmission } from "./task-card";
+import { currentQualityScore } from "@/lib/scoring/score";
+import { Reviews, scoreText, SubmissionBody, type ProgressReview, type ProgressSubmission } from "./task-card";
 
 export type TaskReviewEntry = {
   student: { id: string; fullName: string; email: string };
@@ -31,6 +32,10 @@ export function TaskReview({
     Object.fromEntries(entries.flatMap((entry) => (entry.submission ? [[entry.submission.id, entry.submission.reviews]] : []))),
   );
   const isReviewed = (entry: TaskReviewEntry) => Boolean(entry.submission && marks[entry.submission.id]?.length);
+  const scoreLabel = (entry: TaskReviewEntry) => {
+    const score = entry.submission ? currentQualityScore(marks[entry.submission.id] ?? []) : null;
+    return score === null ? "Not scored" : `Score ${scoreText(score)}`;
+  };
   const [onlyUnreviewed, setOnlyUnreviewed] = useState(false);
   const [selectedId, setSelectedId] = useState(
     () => (entries.find((entry) => entry.submission && !entry.submission.reviews.length) ?? entries.find((entry) => entry.submission) ?? entries[0])?.student.id ?? "",
@@ -99,6 +104,7 @@ export function TaskReview({
                     <span className={s.railPills}>
                       <span className={`${s.pill} ${entry.submission ? s.submitted : s.pending}`}>{entry.submission ? "Submitted" : "Not submitted"}</span>
                       {entry.submission && <span className={`${s.pill} ${done ? s.reviewed : s.neutral}`}>{done ? "Reviewed" : "Not reviewed"}</span>}
+                      {done && <span className={`${s.pill} ${s.neutral}`}>{scoreLabel(entry)}</span>}
                     </span>
                   </li>
                 );
@@ -121,6 +127,7 @@ export function TaskReview({
                   <div className={s.taskBadges}>
                     <span className={`${s.pill} ${submission ? s.submitted : s.pending}`}>{submission ? "Submitted" : "Not submitted"}</span>
                     {submission && <span className={`${s.pill} ${selectedReviewed ? s.reviewed : s.neutral}`}>{selectedReviewed ? "Reviewed" : "Not reviewed"}</span>}
+                    {selectedReviewed && <span className={`${s.pill} ${s.neutral}`}>{scoreLabel(selected)}</span>}
                   </div>
                 </header>
                 {submission ? <SubmissionBody submission={submission} zone={zone} /> : <p className={s.reviewNone}>No submission yet.</p>}

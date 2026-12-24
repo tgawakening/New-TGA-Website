@@ -3,17 +3,24 @@ import { z } from "zod";
 import { checkSirahOrigin, privateJson, sirahResponseError } from "@/lib/sirah/http";
 import { recordAdminAction } from "@/lib/audit/admin-log";
 import { addSubmissionReview, progressReviewer, REVIEW_COMMENT_MAX } from "@/lib/lms/submission-reviews";
+import { MAX_QUALITY_SCORE, SCORE_NEEDING_NOTE, SCORE_NOTE_MAX } from "@/lib/scoring/config";
 import { SirahError } from "@/services/sirah-registration.service";
 
 const schema = z
   .object({
     submissionId: z.string().min(1).max(191),
-    comment: z.string().trim().max(REVIEW_COMMENT_MAX).optional(),
+    comment: z.string().trim().max(REVIEW_COMMENT_MAX, `Keep the comment under ${REVIEW_COMMENT_MAX} characters.`).optional(),
+    qualityScore: z.number().int().min(0).max(MAX_QUALITY_SCORE).optional(),
+    scoreNote: z.string().trim().max(SCORE_NOTE_MAX, `Keep the reason under ${SCORE_NOTE_MAX} characters.`).optional(),
   })
-  .strict();
+  .strict()
+  .refine((input) => input.qualityScore !== SCORE_NEEDING_NOTE || Boolean(input.scoreNote), {
+    message: `Give a one-line reason for a score of ${SCORE_NEEDING_NOTE}.`,
+    path: ["scoreNote"],
+  });
 
-/** Mark a student's task submission "Reviewed", with an optional short
- * comment. Super Admin, Admin, Manager or Community Lead. Append-only: each
+/** Mark a student's task submission "Reviewed", with an optional 0-3 score
+ * and short comment. Super Admin, Admin, Manager or Community Lead. Append-only: each
  * mark adds a row, so the submission keeps a running list. */
 export async function POST(request: Request) {
   try {
@@ -23,16 +30,30 @@ export async function POST(request: Request) {
     const parsed = schema.safeParse(await request.json().catch(() => null));
     if (!parsed.success)
       return NextResponse.json(
-        { error: `Keep the comment under ${REVIEW_COMMENT_MAX} characters.` },
+        { error: parsed.error.issues.find((issue) => issue.path[0] === "comment" || issue.path[0] === "scoreNote")?.message ?? "Check the review and try again." },
         { status: 400, headers: { "Cache-Control": "private, no-store" } },
       );
-    const review = await addSubmissionReview(actor, parsed.data.submissionId, parsed.data.comment || null);
+    const { submissionId, comment, scoreNote } = parsed.data;
+    const qualityScore = parsed.data.qualityScore ?? null;
+    const review = await addSubmissionReview(actor, submissionId, {
+      comment: comment || null,
+      qualityScore,
+      // Only the top score carries a reason.
+      scoreNote: qualityScore === SCORE_NEEDING_NOTE ? scoreNote?.replace(/\s+/g, " ") || null : null,
+    });
     if (!review) throw new SirahError("Submission not found.", 404);
     await recordAdminAction(actor, {
       action: "TASK_SUBMISSION_REVIEWED",
       targetType: "lms_task_submission",
-      targetId: parsed.data.submissionId,
-      details: review.comment ? { comment: review.comment } : undefined,
+      targetId: submissionId,
+      details:
+        review.comment || qualityScore !== null
+          ? {
+              ...(review.comment ? { comment: review.comment } : {}),
+              ...(qualityScore !== null ? { qualityScore } : {}),
+              ...(review.scoreNote ? { scoreNote: review.scoreNote } : {}),
+            }
+          : undefined,
     });
     return privateJson({ review });
   } catch (error) {

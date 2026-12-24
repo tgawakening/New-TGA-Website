@@ -120,3 +120,38 @@ test("students, anonymous callers and other origins cannot mark; bad bodies and 
   assert.equal((await call(lead, { submissionId: "missing" })).status, 404);
   assert.equal(reviews().length, 0);
 });
+
+test("a score is saved with the mark; a 3 needs a one-line reason and other scores drop it", async () => {
+  const s = submission();
+  const lead = await sessionFor("SIRAH_VIEWER");
+  const zero = await call(lead, { submissionId: s.id, qualityScore: 0, scoreNote: "not kept" });
+  assert.equal(zero.status, 200, await zero.clone().text());
+  const { review } = await zero.json();
+  assert.equal(review.qualityScore, 0);
+  assert.equal(review.scoreNote, null);
+  for (const scoreNote of [undefined, "   "]) {
+    const refused = await call(lead, { submissionId: s.id, qualityScore: 3, scoreNote });
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json()).error, /reason/);
+  }
+  for (const qualityScore of [-1, 4, 1.5, "2"]) assert.equal((await call(lead, { submissionId: s.id, qualityScore })).status, 400);
+  assert.equal((await call(lead, { submissionId: s.id, qualityScore: 3, scoreNote: "Linked it to\nBadr" })).status, 200);
+  assert.deepEqual(reviews().map((r) => [r.qualityScore, r.scoreNote]), [[0, null], [3, "Linked it to Badr"]]);
+  assert.deepEqual((await reviewsForSubmissions([s.id])).get(s.id)?.map((r) => r.qualityScore), [0, 3]);
+});
+
+test("course access starts at the current order's activation or grace grant, not an earlier batch's", async () => {
+  const { courseAccessStarts } = await import("../lib/lms/access-start");
+  const { SIRAH_SLUG } = await import("../lib/sirah/catalog");
+  const at = (n: number) => new Date(Date.UTC(2026, 10, n));
+  table("course").push({ id: "sirah", slug: SIRAH_SLUG }, { id: "other", slug: "other" });
+  const order = (userId: string, createdAt: Date, extra: Row = {}) => table("sirahOrder").push({ id: randomUUID(), userId, courseId: "sirah", registrationId: null, graceAccessGrantedAt: null, archivedAt: null, createdAt, ...extra });
+  const enrol = (userId: string, registrationId: string, activatedAt: Date, courseId = "sirah") => table("enrollment").push({ id: randomUUID(), userId, courseId, registrationId, activatedAt });
+  order("linked", at(1), { registrationId: "r1" }); enrol("linked", "r1", at(4));
+  order("earlierBatch", at(6), { registrationId: "r2" }); enrol("earlierBatch", "r-old", at(1));
+  order("grace", at(1), { registrationId: "r3", graceAccessGrantedAt: at(2) }); enrol("grace", "r3", at(9));
+  order("rejoined", at(1)); order("rejoined", at(8));
+  enrol("legacy", "r5", at(3)); enrol("otherCourse", "r6", at(3), "other");
+  const starts = await courseAccessStarts(["linked", "earlierBatch", "grace", "rejoined", "legacy", "otherCourse"]);
+  assert.deepEqual(Object.fromEntries(starts), { linked: at(4), earlierBatch: at(6), grace: at(2), rejoined: at(8), legacy: at(3) });
+});

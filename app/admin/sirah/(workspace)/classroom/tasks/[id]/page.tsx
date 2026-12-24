@@ -12,6 +12,7 @@ import "@/app/seerah/classroom/tokens.css";
 import { currentReviewer } from "@/lib/classwork/policy";
 import { rubricOptions } from "@/lib/classwork/rubrics";
 import { BUILT_IN_RUBRIC_ID } from "@/lib/classwork/status";
+import { SCORE_TYPES, SCORE_TYPE_LABELS, SCORE_WEIGHTS } from "@/lib/scoring/config";
 import { publishTask, updateTask } from "../actions";
 import styles from "@/components/sirah/admin-classroom.module.css";
 
@@ -42,6 +43,7 @@ export default async function AdminTaskDetail({ params, searchParams }: { params
       <input type="hidden" name="id" value={task.id} />
       <label className={styles.field}>Title<input className={styles.input} name="title" defaultValue={task.title} required maxLength={191} /></label>
       <label className={styles.field}>Task type<select className={styles.input} name="type" defaultValue={task.type ?? ""}><option value="">No type</option><option value="notes">Notes</option><option value="reflection">Reflection</option><option value="worksheet">Worksheet</option><option value="drawing">Drawing</option></select></label>
+      <label className={styles.field}>Counts towards score as<select className={styles.input} name="scoreType" defaultValue={task.scoreType}>{SCORE_TYPES.map((type) => <option key={type} value={type}>{SCORE_TYPE_LABELS[type]} (weight {SCORE_WEIGHTS[type]})</option>)}</select></label>
       <label className={styles.field}>Due (UK time, optional)<input className={styles.input} type="datetime-local" name="dueAt" defaultValue={task.dueAt ? ukLocal(task.dueAt) : ""} /></label>
       <label className={styles.field}>Rubric<select className={styles.input} name="rubricTemplateId" defaultValue={rubricChoice}>{rubrics.map((r) => <option key={r.id} value={r.id === BUILT_IN_RUBRIC_ID ? "" : r.id}>{r.name} ({r.levels.length} levels)</option>)}</select></label>
       <TaskEditor initial={task.body} /><TaskResourcePicker resources={await pickableResources()} selected={taskResourceIds(task.resourceIds)} /><button className={styles.primary}>Save changes</button>

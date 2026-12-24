@@ -53,7 +53,7 @@ export async function StudentProgress({ scope, base, params }: { scope: Progress
   // Staff (admin scope) may mark submissions reviewed; teachers see the marks.
   const canReview = scope.kind === "admin";
   return <div className={s.page}>
-    <header className={s.header}><div><p className={s.eyebrow}>Sīrah classroom</p><h1>Student progress</h1><p>Review submitted work across published tasks and mark it reviewed. Progress is the share of available tasks submitted by each student.</p></div>{detail && <Link className={s.back} href={url(base, { cohort: selected })}>Back to progress</Link>}</header>
+    <header className={s.header}><div><p className={s.eyebrow}>Sīrah classroom</p><h1>Student progress</h1><p>Review submitted work across published tasks and mark it reviewed. Progress is the share of available tasks submitted by each student. Score is the points earned from reviewed work, out of the points available since the student joined.</p></div>{detail && <Link className={s.back} href={url(base, { cohort: selected })}>Back to progress</Link>}</header>
     {!detail && <ProgressDashboard data={data.filter((entry): entry is CohortData => entry !== null)} cohorts={scope.cohorts} base={base} initialCohort={selected} zone={zone} canReview={canReview} />}
     {!scope.cohorts.length && <p className={s.empty}>No cohorts are assigned to you yet.</p>}
     {data.map((entry, index) => !entry ? <p className={s.empty} key={cohorts[index]}>Tasks are not available yet.</p> : params.student ? <StudentDetail key={entry.cohort} data={entry} studentId={params.student} base={base} zone={zone} canReview={canReview} /> : params.task ? <TaskDetail key={entry.cohort} data={entry} taskId={params.task} base={base} zone={zone} canReview={canReview} /> : null)}

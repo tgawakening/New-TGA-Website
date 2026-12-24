@@ -1210,6 +1210,14 @@ model RecordingAsset {
   @@index([status, updatedAt])
 }
 
+/// What a task counts as for the student score. Weights: lib/scoring/config.ts.
+enum TaskScoreType {
+  NOTES
+  CLASS_TASK
+  WEEKLY
+  MONTHLY
+}
+
 /// A task belongs to exactly one class target, enforced by the task service.
 model LmsTask {
   id                  String    @id @default(cuid())
@@ -1230,6 +1238,8 @@ model LmsTask {
   rubricTemplateId    String?   @db.VarChar(191)
   /// LmsResource ids attached to the task (JSON array of strings).
   resourceIds         Json?
+  /// Scoring weight class. Separate from `type`, the format of the classwork.
+  scoreType           TaskScoreType @default(CLASS_TASK)
 
   session           LmsSession?  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   recording         Recording?   @relation(fields: [recordingId], references: [id], onDelete: Cascade)
@@ -1895,6 +1905,11 @@ model LmsSubmissionStaffReview {
   reviewerName String   @db.VarChar(190)
   reviewerRole String   @db.VarChar(32)
   comment      String?  @db.VarChar(1000)
+  /// 0-3, validated in app code; null = a mark without a score. The latest
+  /// scored row is the submission's score (lib/scoring/score.ts).
+  qualityScore Int?
+  /// One-line reason, required in app code when qualityScore is 3.
+  scoreNote    String?  @db.VarChar(300)
   reviewedAt   DateTime @default(now()) @db.DateTime(3)
 
   @@index([submissionId, reviewedAt])

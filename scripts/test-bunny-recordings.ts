@@ -66,8 +66,18 @@ test("refuses to sign without configuration or for a malformed stored ID", () =>
   assert.equal(bunny.bunnyConfigured(), true);
 });
 
-test("thumbnail uses the CDN hostname only", () => {
-  assert.equal(bunny.bunnyThumbnailUrl(GUID), `https://vz-test.b-cdn.net/${GUID}/thumbnail.jpg`);
+test("thumbnail goes through the app, and only when the CDN token is configured", () => {
+  const key = process.env.BUNNY_STREAM_CDN_TOKEN_KEY;
+  try {
+    delete process.env.BUNNY_STREAM_CDN_TOKEN_KEY;
+    assert.equal(bunny.bunnyThumbnailUrl(GUID), null);
+    process.env.BUNNY_STREAM_CDN_TOKEN_KEY = "test-only-cdn-key";
+    assert.equal(bunny.bunnyThumbnailUrl(GUID), `/api/classwork/recordings/${GUID}/thumbnail`);
+    assert.equal(bunny.bunnyThumbnailUrl("not-a-guid"), null);
+  } finally {
+    if (key === undefined) delete process.env.BUNNY_STREAM_CDN_TOKEN_KEY;
+    else process.env.BUNNY_STREAM_CDN_TOKEN_KEY = key;
+  }
 });
 
 test("playback is limited to enrolled students, published recordings and their cohort", async () => {

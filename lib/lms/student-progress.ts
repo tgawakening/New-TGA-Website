@@ -4,6 +4,7 @@ import { getSessionIdentity } from "@/lib/auth/session";
 import { progressStaffAllowed, reviewsForSubmissions } from "@/lib/lms/submission-reviews";
 import { hostsForIdentity } from "@/lib/lms/schedule";
 import { sirahStudentCohortAccess } from "@/lib/lms/access";
+import { courseAccessStarts } from "@/lib/lms/access-start";
 import { cohortStudents } from "@/lib/lms/cohort-students";
 import { tasksAvailable, visibleWhere } from "@/lib/lms/tasks";
 import { SIRAH_BATCH, SIRAH_SLUG } from "@/lib/sirah/catalog";
@@ -68,9 +69,10 @@ export async function cohortProgress(cohort: string, now = new Date()) {
       { recording: { is: { session: { cohortId: cohort } } } },
       { externalRecording: { is: { kind: "LINK", contentType: "video/x-external-recording", parentRecordingId: null, OR: [{ session: { is: { cohortId: cohort } } }, { sessionId: null, cohortId: null }] } } },
     ] }, orderBy: { createdAt: "asc" },
-      select: { id: true, title: true, session: { select: { title: true } }, recording: { select: { session: { select: { title: true } } } }, externalRecording: { select: { title: true, session: { select: { title: true } } } } } }),
+      select: { id: true, title: true, scoreType: true, publishedAt: true, session: { select: { title: true } }, recording: { select: { session: { select: { title: true } } } }, externalRecording: { select: { title: true, session: { select: { title: true } } } } } }),
     prisma.lmsTask.findMany({ where: visibleWhere(cohort, now), select: { id: true } }),
   ]);
+  const accessStarts = await courseAccessStarts(students.map((student) => student.id));
   const submissions = students.length && tasks.length ? await prisma.lmsTaskSubmission.findMany({
     where: { studentId: { in: students.map((student) => student.id) }, taskId: { in: tasks.map((task) => task.id) } },
     select: { id: true, studentId: true, taskId: true, answer: true, link: true, submittedAt: true, attachments: { select: { id: true, filename: true, contentType: true, sizeBytes: true }, orderBy: { createdAt: "asc" } } },
@@ -78,5 +80,5 @@ export async function cohortProgress(cohort: string, now = new Date()) {
   const reviews = await reviewsForSubmissions(submissions.map((entry) => entry.id));
   const available = new Set(visible.map((task) => task.id));
   const submitted = new Set(submissions.map((entry) => entry.taskId));
-  return { cohort, students, tasks: tasks.filter((task) => available.has(task.id) || submitted.has(task.id)).map((task) => ({ id: task.id, title: task.title, available: available.has(task.id), classTitle: task.session?.title ?? task.recording?.session.title ?? task.externalRecording?.session?.title ?? task.externalRecording?.title ?? "Class" })), submissions: submissions.map((entry) => ({ ...entry, reviews: reviews.get(entry.id) ?? [] })) };
+  return { cohort, students: students.map((student) => ({ ...student, accessStart: accessStarts.get(student.id) ?? null })), tasks: tasks.filter((task) => available.has(task.id) || submitted.has(task.id)).map((task) => ({ id: task.id, title: task.title, scoreType: task.scoreType, publishedAt: task.publishedAt, available: available.has(task.id), classTitle: task.session?.title ?? task.recording?.session.title ?? task.externalRecording?.session?.title ?? task.externalRecording?.title ?? "Class" })), submissions: submissions.map((entry) => ({ ...entry, reviews: reviews.get(entry.id) ?? [] })) };
 }
