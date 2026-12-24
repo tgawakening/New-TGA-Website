@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from "react";
 import Link from "next/link";
 import s from "./progress.module.css";
+import { REVIEW_LEAD_LABEL } from "@/lib/auth/review-lead-config";
 import { MAX_QUALITY_SCORE, SCORE_ANCHORS, SCORE_NEEDING_NOTE, SCORE_NOTE_MAX } from "@/lib/scoring/config";
 import { currentQualityScore } from "@/lib/scoring/score";
 import { AttachmentTiles, type ProgressAttachment } from "./attachment-viewer";
@@ -28,6 +29,7 @@ export type ProgressSubmission = {
 const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: "Super Admin",
   ADMIN: "Admin",
+  REVIEW_LEAD: REVIEW_LEAD_LABEL,
   MANAGER: "Manager",
   COMMUNITY_LEAD: "Community Lead",
 };

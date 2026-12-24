@@ -114,7 +114,7 @@ export async function recordOwnEmailChangeRequest(
 
 /* ---------- Reading the log (Activity page) ---------- */
 
-export const ACTIVITY_ROLES = ["SUPER_ADMIN", "ADMIN", "MANAGER", "COMMUNITY_LEAD", "LEGACY"] as const;
+export const ACTIVITY_ROLES = ["SUPER_ADMIN", "ADMIN", "REVIEW_LEAD", "MANAGER", "COMMUNITY_LEAD", "LEGACY"] as const;
 export type ActivityRoleFilter = (typeof ACTIVITY_ROLES)[number];
 
 export type ActivityFilters = {

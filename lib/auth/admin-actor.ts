@@ -29,7 +29,7 @@ export const ADMIN_FULL_GRANT = "ADMIN_FULL";
 export const SUPER_ADMIN_ACTOR_ID = "env:super-admin";
 const ADMIN_API_ACTOR_ID = "env:admin-api";
 
-export type StaffActorRole = "SUPER_ADMIN" | "ADMIN" | "MANAGER" | "COMMUNITY_LEAD";
+export type StaffActorRole = "SUPER_ADMIN" | "ADMIN" | "REVIEW_LEAD" | "MANAGER" | "COMMUNITY_LEAD";
 
 /** Who performed an action, for authorisation and for the audit log. */
 export type StaffActor = {

@@ -2,6 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { taskAdminRole } from "@/lib/lms/task-admin-access";
+import { mayReviewStudent, type ReviewScope } from "@/lib/lms/review-rules";
+import { staffReviewScope } from "@/lib/lms/review-scope";
 import { teacherMayReadSubmission, teacherProgressCohorts } from "@/lib/lms/student-progress";
 import { isAssignedHost, sirahStudentCohortAccess } from "@/lib/lms/access";
 import { studentTaskDetail } from "@/lib/lms/tasks";
@@ -9,7 +11,9 @@ import { studentTaskDetail } from "@/lib/lms/tasks";
 /* Who may see and who may review a task submission. Server-side and
  * authoritative: every classwork route and action calls these BEFORE it
  * returns data or signs a URL. Built only from the existing rules:
- *   staff    taskAdminRole(): Super Admin, or a Manager (SIRAH_REVIEWER)
+ *   staff    taskAdminRole(): Super Admin, or a Manager (SIRAH_REVIEWER), for
+ *            the students lib/lms/review-scope allows: a Manager only those
+ *            assigned to them, and never their own account
  *   teacher  the class's teacher: the host of the task's session, when the
  *            task belongs to a session (or a recording of one); otherwise the
  *            existing cohort rule (teacherMayReadSubmission). In both cases the
@@ -19,7 +23,7 @@ import { studentTaskDetail } from "@/lib/lms/tasks";
  * There is no student-to-student path anywhere. */
 
 export type Reviewer =
-  | { kind: "staff"; role: "SUPER_ADMIN" | "MANAGER"; actorId: string; name: string }
+  | { kind: "staff"; role: "SUPER_ADMIN" | "MANAGER"; actorId: string; name: string; scope: ReviewScope }
   | { kind: "teacher"; actorId: string; email: string; name: string; cohorts: string[] };
 
 export type Viewer = Reviewer | { kind: "student"; actorId: string; name: string };
@@ -30,7 +34,7 @@ export const isId = (value: unknown): value is string => typeof value === "strin
 /** The signed-in reviewer, or null. The env Super Admin has no user row: "super-admin". */
 export async function currentReviewer(): Promise<Reviewer | null> {
   const [role, identity] = await Promise.all([taskAdminRole(), getSessionIdentity()]);
-  if (role) return { kind: "staff", role, actorId: identity?.id ?? "super-admin", name: identity?.fullName ?? "Super Admin" };
+  if (role) return { kind: "staff", role, actorId: identity?.id ?? "super-admin", name: identity?.fullName ?? "Super Admin", scope: await staffReviewScope(role, identity) };
   if (!identity) return null;
   const cohorts = await teacherProgressCohorts(identity);
   return cohorts.length ? { kind: "teacher", actorId: identity.id, email: identity.email, name: identity.fullName, cohorts } : null;
@@ -41,6 +45,13 @@ export async function currentViewer(): Promise<Viewer | null> {
   if (reviewer) return reviewer;
   const identity = await getSessionIdentity();
   return identity ? { kind: "student", actorId: identity.id, name: identity.fullName } : null;
+}
+
+/** Staff who are also students open their own work as the student they are:
+ * they cannot review it, and see feedback only once it is released. */
+export function viewerOf(viewer: Viewer | null, submission: { studentId: string } | null): Viewer | null {
+  if (viewer?.kind !== "staff" || viewer.actorId !== submission?.studentId || mayReviewStudent(viewer.scope, { id: submission.studentId })) return viewer;
+  return { kind: "student", actorId: viewer.actorId, name: viewer.name };
 }
 
 type SubmissionRef = { id: string; taskId: string; studentId: string };
@@ -69,7 +80,7 @@ export async function teacherOwnsTask(reviewer: Extract<Reviewer, { kind: "teach
 
 export async function canReviewSubmission(reviewer: Reviewer | Viewer | null, submission: SubmissionRef | null): Promise<boolean> {
   if (!reviewer || !submission) return false;
-  if (reviewer.kind === "staff") return true;
+  if (reviewer.kind === "staff") return mayReviewStudent(reviewer.scope, { id: submission.studentId });
   // Only staff and teachers ever review; a student viewer is refused outright.
   if (reviewer.kind !== "teacher") return false;
   if (!(await teacherOwnsTask(reviewer, submission.taskId))) return false;

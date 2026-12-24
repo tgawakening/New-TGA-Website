@@ -4,7 +4,7 @@ import { appMarkFonts, MarkedCopyError, renderMarkedCopy } from "@/lib/files/ann
 import { fileKind } from "@/lib/files/file-kind";
 import { parsePreviewStatus } from "@/lib/files/preview-status";
 import { fileStore } from "@/lib/files/storage";
-import { canViewSubmission, isId, loadSubmissionRef, type Viewer } from "./policy";
+import { canViewSubmission, isId, loadSubmissionRef, viewerOf, type Viewer } from "./policy";
 import { loadSubmission, rubricById } from "./review";
 
 /* "Download marked copy": a submitted file with its review marks flattened on.
@@ -27,11 +27,12 @@ export function markedFilename(filename: string) {
   return `${stem} (marked).pdf`;
 }
 
-export async function markedCopy(viewer: Viewer | null, fileId: string, now = new Date()): Promise<MarkedCopyResult> {
-  if (!viewer || !isId(fileId)) return NOT_FOUND;
+export async function markedCopy(signedIn: Viewer | null, fileId: string, now = new Date()): Promise<MarkedCopyResult> {
+  if (!signedIn || !isId(fileId)) return NOT_FOUND;
   const file = await prisma.lmsTaskAttachment.findUnique({ where: { id: fileId } });
   if (!file) return NOT_FOUND;
   const ref = await loadSubmissionRef(file.submissionId);
+  const viewer = viewerOf(signedIn, ref);
   if (!(await canViewSubmission(viewer, ref))) return NOT_FOUND;
   const submission = await loadSubmission(viewer, file.submissionId);
   if (!submission) return NOT_FOUND;

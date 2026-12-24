@@ -1801,7 +1801,7 @@ model ModerationAuditLog {
 
 /// An extra role held alongside User.role (which is a MySQL enum and is left
 /// untouched). role: SPONSOR | ADMIN_FULL (delegated Admin; never the leftover
-/// User.role ADMIN enum value). Active while revokedAt is null.
+/// User.role ADMIN enum value) | REVIEW_LEAD (on top of a Manager account). Active while revokedAt is null.
 model RoleGrant {
   id              String    @id @default(cuid())
   userId          String    @db.VarChar(191)
@@ -1913,6 +1913,20 @@ model LmsSubmissionStaffReview {
   reviewedAt   DateTime @default(now()) @db.DateTime(3)
 
   @@index([submissionId, reviewedAt])
+}
+
+/// The manager who reviews a student's work: one row per student, overwritten on
+/// reassignment. No foreign keys: the ids are plain User ids. Rules, including
+/// "never your own account": services/reviewer-assignment.service.ts.
+model ReviewerAssignment {
+  id            String   @id @default(cuid())
+  studentUserId String   @unique @db.VarChar(191)
+  managerUserId String   @db.VarChar(191)
+  /// User id, or the env Super Admin's actor id.
+  assignedBy    String   @db.VarChar(191)
+  assignedAt    DateTime @default(now()) @db.DateTime(3)
+
+  @@index([managerUserId])
 }
 
 /// Units of a currency per GBP 1, for the finance page's GBP totals

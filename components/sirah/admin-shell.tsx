@@ -12,6 +12,7 @@ export type SirahShellAccess = {
   canCreateDiscountCodes: boolean;
   canManageEnrolments: boolean;
   canManageAccess: boolean;
+  canAssignReviewers: boolean;
   canViewActivity: boolean;
   canEditCourseSettings: boolean;
 };
@@ -71,6 +72,8 @@ export function SirahAdminShell({
         { href: "/admin/sirah/scholarships", label: "Scholarship reviews", icon: ICONS.scholarships, show: true, sub: true },
         { href: "/admin/sirah/classroom", label: "Classroom", icon: ICONS.classroom, show: access.canManageEnrolments },
         { href: "/admin/sirah/progress", label: "Student progress", icon: ICONS.students, show: true },
+        { href: "/admin/sirah/my-reviews", label: "My students to review", icon: ICONS.students, show: access.role === "MANAGER", sub: true },
+        { href: "/admin/sirah/reviewers", label: "Reviewers", icon: ICONS.access, show: access.canAssignReviewers, sub: true },
         { href: "/admin/sirah/messages", label: "Messages", icon: ICONS.messages, show: access.role !== "COMMUNITY_LEAD" },
         { href: "/admin/sirah/classroom/live", label: "Live sessions", icon: ICONS.classroom, show: true, sub: access.canManageEnrolments },
         { href: "/admin/sirah/classroom/content", label: "Resources and notices", icon: ICONS.classroom, show: true, sub: access.canManageEnrolments },

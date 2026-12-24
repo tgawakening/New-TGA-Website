@@ -32,7 +32,7 @@ export type TodayViewer = {
   staffRole: SirahWorkspaceRole | null;
   /** The staff role as shown: "Admin" for a delegated Admin, never "Super Admin". */
   staffLabel: string | null;
-  /** View label overrides for this viewer (an Admin's super_admin view reads "Admin"). */
+  /** View label overrides for this viewer (an Admin's super_admin view reads "Admin", a Review Lead's manager view their own role). */
   viewLabels: ViewLabels;
   views: AppView[];
   defaultView: AppView;
@@ -66,7 +66,7 @@ export async function resolveTodayViewer(): Promise<TodayViewer | null> {
 
   const name = identity?.fullName?.trim() || (access?.superAdmin ? "Super Admin" : "there");
   const staffLabel = access ? STAFF_ACTOR_LABELS[access.actor.role] : null;
-  const viewLabels: ViewLabels = access?.actor.role === "ADMIN" ? { super_admin: STAFF_ACTOR_LABELS.ADMIN } : {};
+  const viewLabels: ViewLabels = access?.actor.role === "ADMIN" ? { super_admin: STAFF_ACTOR_LABELS.ADMIN } : access?.actor.role === "REVIEW_LEAD" ? { manager: STAFF_ACTOR_LABELS.REVIEW_LEAD } : {};
   const earnings = teacher ? (await teacherEarningsAccess(identity)).allowed : false;
   const partner = identity && views.includes("student") ? await studentPartnerName(identity.id) : null;
 

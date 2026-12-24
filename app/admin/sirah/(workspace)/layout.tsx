@@ -31,6 +31,7 @@ export default async function SirahAdminLayout({ children }: { children: ReactNo
               canCreateDiscountCodes: access.canCreateDiscountCodes,
               canManageEnrolments: access.canManageEnrolments,
               canManageAccess: access.canManageAccess,
+              canAssignReviewers: access.canAssignReviewers,
               canViewActivity: access.role === "SUPER_ADMIN",
               canEditCourseSettings: !access.readOnly,
             }}
