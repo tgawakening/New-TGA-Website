@@ -874,7 +874,7 @@ describe("student schedule", () => {
 // ── Teacher ────────────────────────────────────────────────────────────────
 
 describe("teacher portal", () => {
-  test("a host-email user sees the sessions they host with Start as host links", async () => {
+  test("a host-email user sees the sessions they host with Join links, never a host start link", async () => {
     signIn(seedUser("Teacher@Example.test"));
     const up = seedSession(new Date(Date.now() + 86_400_000), { title: "Week 6" });
     seedSession(new Date(Date.now() - 86_400_000), { title: "Week 5" });
@@ -887,9 +887,21 @@ describe("teacher portal", () => {
     assert.match(html, /Week 6/);
     assert.match(html, /Week 5/);
     assert.ok(!html.includes("Not mine"));
-    assert.ok(html.includes(`href="/api/sirah/lms/sessions/${up.id}/start"`));
-    assert.ok(!html.includes(`/api/sirah/lms/sessions/${cancelled.id}/start`), "no Start for a cancelled session");
-    assert.equal((html.match(/href="\/api\/sirah\/lms\/sessions\/[^"]+\/start"/g) || []).length, 1, "only upcoming sessions can be started");
+    assert.ok(html.includes(`href="/api/sirah/lms/sessions/${up.id}/teacher-join"`));
+    assert.ok(!html.includes(`/api/sirah/lms/sessions/${cancelled.id}/`), "no Join for a cancelled session");
+    assert.equal((html.match(/href="\/api\/sirah\/lms\/sessions\/[^"]+\/teacher-join"/g) || []).length, 1, "only upcoming sessions can be joined");
+    assert.doesNotMatch(html, /\/api\/sirah\/lms\/sessions\/[^"]+\/(start|cohost)|Start as host/);
+    assertNoZoomSecrets(html);
+  });
+
+  test("live classes, the teacher's own and other teachers', use the same plain Join", async () => {
+    signIn(seedUser("teacher@example.test"));
+    table("zoomHost").push({ id: "host_2", zoomUserId: "zu2", email: "someone-else@example.test", licensed: true, active: true });
+    const own = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" });
+    const other = seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE", zoomHostId: "host_2" });
+    const html = await render(TeachingPage());
+    for (const row of [own, other]) assert.ok(html.includes(`href="/api/sirah/lms/sessions/${row.id}/teacher-join"`));
+    assert.doesNotMatch(html, /\/api\/sirah\/lms\/sessions\/[^"]+\/(start|cohost)/);
     assertNoZoomSecrets(html);
   });
 

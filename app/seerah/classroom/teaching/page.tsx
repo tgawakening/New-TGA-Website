@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSessionIdentity } from "@/lib/auth/session";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
-import { hostsForIdentity, lmsSessionsAvailable, teacherSessions, teachingCohorts, type SessionView } from "@/lib/lms/schedule";
+import { hostsForIdentity, lmsSessionsAvailable, teacherSessions, teacherJoinPath, teachingCohorts, type SessionView } from "@/lib/lms/schedule";
 import { prisma } from "@/lib/prisma";
 import { lmsContentAvailable } from "@/lib/lms/content";
 import { recordingsAvailable, recordingsForSessions, type RecordingAdminView } from "@/lib/lms/recordings";
@@ -14,7 +14,6 @@ import { loadShell, ShellPage, TEACHER_FIRST } from "@/components/app/shell-page
 import { teacherEarningsAccess, teacherEarningsOpen } from "@/services/teacher-earnings.service";
 import c from "@/components/indigo/classroom/classroom.module.css";
 import t from "@/components/indigo/classroom/teaching.module.css";
-import { cohostPath } from "@/lib/lms/cohost";
 import { scheduleTeacherSession } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -24,9 +23,10 @@ export const metadata: Metadata = {
 };
 
 /* Teacher portal. No role or schema: a teacher is a signed-in account whose
- * email is an ACTIVE ZoomHost's email (isAssignedHost, one of the rules the
- * start route /api/sirah/lms/sessions/[id]/start accepts). Anyone else gets a 404, so
- * the portal is invisible to them. */
+ * email is an ACTIVE ZoomHost's email (isAssignedHost). Anyone else gets a 404,
+ * so the portal is invisible to them. Teachers only ever join, with their own
+ * Zoom account (teacherJoinPath); a manager or admin starts the class as the
+ * licensed host from the admin Live classes page. */
 
 const PILL: Record<SessionView["phase"], { text: string; cls: string }> = {
   upcoming: { text: "Scheduled", cls: "" },
@@ -48,11 +48,11 @@ function DateBlock({ at, clock }: { at: Date; clock: Clock }) {
   );
 }
 
-function Rows({ sessions, clock, startable, resources }: { sessions: SessionView[]; clock: Clock; startable: boolean; resources: boolean }) {
+function Rows({ sessions, clock, joinable, resources }: { sessions: SessionView[]; clock: Clock; joinable: boolean; resources: boolean }) {
   return (
     <ol className={t.rows}>
       {sessions.map((session) => {
-        const canStart = startable && (session.phase === "upcoming" || session.phase === "live") && Boolean(session.zoomMeetingId);
+        const canJoin = joinable && (session.phase === "upcoming" || session.phase === "live") && Boolean(session.zoomMeetingId);
         return (
           <li key={session.id} className={`${t.row} ${session.phase === "live" ? t.rowLive : ""}`}>
             <DateBlock at={session.startsAt} clock={clock} />
@@ -70,14 +70,9 @@ function Rows({ sessions, clock, startable, resources }: { sessions: SessionView
                   Resources
                 </a>
               ) : null}
-              {canStart && session.status === "LIVE" ? (
-                // Live: join beside the host. Opening the start link again would move the host seat.
-                <a className={t.btnLive} href={cohostPath(session.id)} target="_blank" rel="noopener noreferrer">
-                  Join as co-host <span aria-hidden="true">→</span>
-                </a>
-              ) : canStart ? (
-                <a className={t.btnLive} href={session.startPath} target="_blank" rel="noopener noreferrer">
-                  Start as host <span aria-hidden="true">→</span>
+              {canJoin ? (
+                <a className={t.btnLive} href={teacherJoinPath(session.id)} target="_blank" rel="noopener noreferrer">
+                  Join class <span aria-hidden="true">→</span>
                 </a>
               ) : (
                 <span className={`${t.chip} ${PILL[session.phase].cls}`}>{PILL[session.phase].text}</span>
@@ -121,8 +116,8 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
     ...external.filter(recording => recording.sessionId === session.id && recording.url).map(recording => ({ key: recording.id, session, title: recording.title || session.title, href: recording.url! })),
   ]);
   const firstName = (identity.fullName || "").trim().split(/\s+/)[0];
-  // Other teachers' classes that are live right now: join as co-host with your
-  // own identity (never as the host).
+  // Other teachers' classes that are live right now: join with your own
+  // Zoom account (never as the host).
   const otherLive = await prisma.lmsSession.findMany({
     where: { status: "LIVE", zoomHostId: { notIn: hosts.map((h) => h.id) }, zoomMeetingId: { not: null } },
     select: { id: true, title: true, cohortId: true, startsAt: true },
@@ -138,7 +133,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
             <p className={t.eyebrow}>Teaching{firstName ? ` · ${firstName}` : ""}</p>
             <h1 id="teaching-title" className={t.title}>My sessions</h1>
             <p className={t.lede}>
-              Start as host opens Zoom as the Global Awakening host with a fresh link each time. Another team member may start a class for you if needed; it still runs as the same host. Students join directly, muted, as soon as the class starts; there is no waiting room. Once a class has started, other team members join as co-host with their own name. Times are your time ({clock.zoneName}).
+              Join class opens your Zoom app and you join under the Zoom account you are signed in to there, so check it is your own before class. A manager or admin starts the class and can make you co-host once you are in. Join opens 10 minutes before the start time, or as soon as the class starts. Students join directly, muted, once it has started; there is no waiting room. Times are your time ({clock.zoneName}).
             </p>
           </div>
           {next ? (
@@ -217,7 +212,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
           <section className={t.section} aria-labelledby="other-live">
             <div className={t.sectionHead}>
               <h2 id="other-live" className={t.sectionTitle}>Other live classes</h2>
-              <span className={t.sectionMeta}>Join with your own name; the host can make you co-host</span>
+              <span className={t.sectionMeta}>Join with your own Zoom account; the host can make you co-host</span>
             </div>
             <ol className={t.rows}>
               {otherLive.map((session) => (
@@ -231,8 +226,8 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
                     </span>
                   </span>
                   <span className={t.rowActions}>
-                    <a className={`${t.btnGhost} ${t.btnSmall}`} href={cohostPath(session.id)} target="_blank" rel="noopener noreferrer">
-                      Join as co-host <span aria-hidden="true">→</span>
+                    <a className={`${t.btnGhost} ${t.btnSmall}`} href={teacherJoinPath(session.id)} target="_blank" rel="noopener noreferrer">
+                      Join class <span aria-hidden="true">→</span>
                     </a>
                   </span>
                 </li>
@@ -246,7 +241,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
             <h2 id="upcoming" className={t.sectionTitle}>Upcoming</h2>
             <span className={t.sectionMeta}>Signed in as {identity.email}</span>
           </div>
-          {upcoming.length ? <Rows sessions={upcoming} clock={clock} startable resources={resources} /> : <p className={t.empty}>Nothing scheduled.</p>}
+          {upcoming.length ? <Rows sessions={upcoming} clock={clock} joinable resources={resources} /> : <p className={t.empty}>Nothing scheduled.</p>}
         </section>
 
         <section className={t.section} aria-labelledby="teacher-recordings">
@@ -281,7 +276,7 @@ export default async function TeacherSessionsPage({ searchParams }: { searchPara
           <div className={t.sectionHead}>
             <h2 id="past" className={t.sectionTitle}>Past</h2>
           </div>
-          {past.length ? <Rows sessions={past} clock={clock} startable={false} resources={resources} /> : <p className={t.empty}>No past sessions yet.</p>}
+          {past.length ? <Rows sessions={past} clock={clock} joinable={false} resources={resources} /> : <p className={t.empty}>No past sessions yet.</p>}
         </section>
     </div>
     </ShellPage>

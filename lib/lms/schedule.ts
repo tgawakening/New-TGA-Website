@@ -10,7 +10,8 @@ import { coveredMinutes } from "./attendance";
  * portal). Every query selects SESSION_VIEW_SELECT, which leaves out
  * joinUrlEncrypted and passcodeEncrypted: no page ever receives the Zoom join
  * URL or passcode, encrypted or not. Students reach Zoom only through
- * /api/sirah/lms/sessions/[id]/join, hosts through .../start.
+ * /api/sirah/lms/sessions/[id]/join, teachers through .../teacher-join, and
+ * whoever starts the class through .../start.
  */
 
 export const SESSION_VIEW_SELECT = {
@@ -50,6 +51,8 @@ export type SessionView = {
 };
 
 export const joinPath = (id: string) => `/api/sirah/lms/sessions/${encodeURIComponent(id)}/join`;
+/** The teacher portal's Join: the plain join link, under the teacher's own Zoom account. */
+export const teacherJoinPath = (id: string) => `/api/sirah/lms/sessions/${encodeURIComponent(id)}/teacher-join`;
 export const startPath = (id: string) => `/api/sirah/lms/sessions/${encodeURIComponent(id)}/start`;
 
 /** Zoom's own state wins over the clock: LIVE stays live past the scheduled

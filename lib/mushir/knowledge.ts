@@ -247,11 +247,11 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
   /* ── Teachers ───────────────────────────────────────────── */
   {
     id: "teacher-start-class",
-    title: "Starting and scheduling your live class",
+    title: "Joining and scheduling your live class",
     audiences: ["teacher"],
-    chip: "Start my live class",
-    keywords: "start class host zoom live session begin schedule new session my sessions teaching",
-    body: "Open Live Classes (\"My sessions\"). Your upcoming sessions are listed there, and Start opens the class on Zoom as the host. Students can join from 10 minutes before the start, or as soon as you start. You can also schedule a new session for a cohort you teach on the same page. If you have no cohort yet, ask the course administrator to assign one.",
+    chip: "Join my live class",
+    keywords: "start join class host co-host zoom live session begin schedule new session my sessions teaching",
+    body: "Open Live Classes (\"My sessions\"). Your upcoming sessions are listed there, and Join class opens the Zoom app, where you join under the Zoom account you are signed in to. Join opens 10 minutes before the start time, or as soon as the class starts. A manager or admin starts the class as the host and can make you co-host once you are in. You can also schedule a new session for a cohort you teach on the same page. If you have no cohort yet, ask the course administrator to assign one.",
     links: [{ label: "Open Live Classes", href: "/seerah/classroom/teaching" }],
   },
   {
