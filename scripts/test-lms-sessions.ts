@@ -32,6 +32,7 @@ let token: typeof import("../lib/zoom/token");
 let joinRoute: typeof import("../app/api/sirah/lms/sessions/[id]/join/route");
 let startRoute: typeof import("../app/api/sirah/lms/sessions/[id]/start/route");
 let cohostRoute: typeof import("../app/api/sirah/lms/sessions/[id]/cohost/route");
+let teacherJoinRoute: typeof import("../app/api/sirah/lms/sessions/[id]/teacher-join/route");
 let SIRAH_BATCH: string;
 let SIRAH_SLUG: string;
 before(async () => {
@@ -43,6 +44,7 @@ before(async () => {
   joinRoute = await import("../app/api/sirah/lms/sessions/[id]/join/route");
   startRoute = await import("../app/api/sirah/lms/sessions/[id]/start/route");
   cohostRoute = await import("../app/api/sirah/lms/sessions/[id]/cohost/route");
+  teacherJoinRoute = await import("../app/api/sirah/lms/sessions/[id]/teacher-join/route");
   ({ SIRAH_BATCH, SIRAH_SLUG } = await import("../lib/sirah/catalog"));
 });
 
@@ -200,6 +202,8 @@ const join = (id: string, cookie?: string) =>
   joinRoute.GET(get(`/api/sirah/lms/sessions/${id}/join`, cookie ? withCookie(cookie) : {}), { params: Promise.resolve({ id }) });
 const start = (id: string, headers: Record<string, string> = {}, query = "") =>
   startRoute.GET(get(`/api/sirah/lms/sessions/${id}/start${query}`, headers), { params: Promise.resolve({ id }) });
+const teacherJoin = (id: string, headers: Record<string, string> = {}) =>
+  teacherJoinRoute.GET(get(`/api/sirah/lms/sessions/${id}/teacher-join`, headers), { params: Promise.resolve({ id }) });
 const cohost = (id: string, headers: Record<string, string> = {}) =>
   cohostRoute.GET(get(`/api/sirah/lms/sessions/${id}/cohost`, headers), { params: Promise.resolve({ id }) });
 
@@ -796,3 +800,62 @@ describe("alternative hosts", () => {
   });
 });
 
+// ── Teacher join route ─────────────────────────────────────────────────────
+
+describe("teacher join route", () => {
+  const openNow = () => new Date(Date.now() + 5 * MIN);
+  beforeEach(() => {
+    seedHost();
+    seedCohorts();
+  });
+
+  test("the teacher gets the meeting's plain join link: no host token, start link, web client or Zoom API call", async () => {
+    seedHost({ id: "host_2", zoomUserId: "zoomuser_other", email: "teacher@example.test" });
+    // The class's own assigned host, and a teacher whose host record is another one.
+    for (const email of ["host@example.test", "teacher@example.test"]) {
+      const { cookie } = seedUser(email);
+      // Inside the window but not started, and live.
+      for (const { row, joinUrl } of [seedSession(new Date(Date.now() + 5 * MIN)), seedSession(new Date(Date.now() - 10 * MIN), { status: "LIVE" })]) {
+        const response = await teacherJoin(row.id, withCookie(cookie));
+        assert.equal(response.status, 302);
+        assert.equal(response.headers.get("location"), joinUrl);
+        const url = new URL(joinUrl);
+        assert.equal(url.pathname, "/j/555");
+        assert.deepEqual([...url.searchParams.keys()], ["pwd"], "meeting number and passcode only");
+        assert.equal(await response.text(), "");
+        assert.equal(response.headers.get("cache-control"), "private, no-store");
+      }
+    }
+    assert.equal(calls.length, 0, "Zoom is never asked for a start_url or a token");
+    assert.equal(table("sessionJoinIntent").length, 0, "not student attendance");
+  });
+
+  test("a stored link that is a start link, carries a ZAK or is not Zoom's is refused", async () => {
+    const { cookie } = seedUser("host@example.test");
+    for (const bad of ["https://us02web.zoom.us/s/555?zak=x", "https://us02web.zoom.us/s/555", "https://us02web.zoom.us/j/555?pwd=a&zak=x", "https://us02web.zoom.us/j/555?ZAK=x", "https://evil.example/j/555"]) {
+      const { row } = seedSession(openNow());
+      row.joinUrlEncrypted = crypto.encryptField(bad, crypto.sessionFieldContext(row.id, "joinUrl"));
+      const response = await teacherJoin(row.id, withCookie(cookie));
+      assert.equal(response.status, 503, bad);
+      assert.equal(response.headers.get("location"), null);
+      assert.ok(!(await response.text()).includes(bad));
+    }
+    assert.equal((await teacherJoin(seedSession(openNow(), { joinUrlEncrypted: null }).row.id, withCookie(cookie))).status, 503);
+  });
+
+  test("only teachers, and only while the class is open; an early click never offers the host start link", async () => {
+    const { row } = seedSession(openNow());
+    const { cookie: student } = seedUser("student@example.test");
+    const { cookie: host } = seedUser("host@example.test");
+    assert.equal((await teacherJoin(row.id)).status, 401);
+    assert.equal((await teacherJoin(row.id, withCookie(student))).status, 403);
+    assert.equal((await teacherJoin("missing", withCookie(host))).status, 404);
+    const early = await teacherJoin(seedSession(new Date(Date.now() + 120 * MIN)).row.id, withCookie(host));
+    assert.equal(early.status, 409);
+    assert.doesNotMatch(await early.text(), /\/start/);
+    assert.equal((await teacherJoin(seedSession(openNow(), { status: "ENDED" }).row.id, withCookie(host))).status, 409);
+    assert.equal((await teacherJoin(seedSession(openNow(), { status: "CANCELLED" }).row.id, withCookie(host))).status, 410);
+    table("zoomHost")[0].active = false;
+    assert.equal((await teacherJoin(row.id, withCookie(host))).status, 403);
+  });
+});

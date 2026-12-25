@@ -102,6 +102,14 @@ export function isZoomUrl(value: string) {
   }
 }
 
+/** An ordinary participant link (https://<zoom host>/j/<number>?pwd=...): never
+ * a start link (/s/...), and carrying no host token (zak). */
+export function isPlainJoinUrl(value: string) {
+  if (!isZoomUrl(value)) return false;
+  const url = new URL(value);
+  return /^\/j\/\d+\/?$/.test(url.pathname) && ![...url.searchParams.keys()].some((key) => key.toLowerCase() === "zak");
+}
+
 /** The name a staff member shows in Zoom: their TGA name, else the part of
  * their email before "@", else a generic label (admin-token access). */
 export function staffDisplayName(identity: { fullName?: string | null; email: string } | null) {
