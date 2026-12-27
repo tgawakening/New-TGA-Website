@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dueAfterPayments } from "../lib/sirah/billing-cycle";
-import { currentCycle, earlyPayEligible, EARLY_PAY_WINDOW_DAYS, type CurrentCycleInput, type EarlyPayInput } from "../lib/sirah/current-cycle";
+import { currentCycle, shownDueDate, earlyPayEligible, EARLY_PAY_WINDOW_DAYS, type CurrentCycleInput, type EarlyPayInput } from "../lib/sirah/current-cycle";
 import { NO_STAFF_SIGNALS, type StaffManagedSignals } from "../lib/sirah/standard-monthly";
 
 const pkt = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d) - 5 * 3600 * 1000);
@@ -39,6 +39,48 @@ test("paid manual cycle: Paid for the month, next due date, no payment offered",
   assert.equal(r.month, "December 2026");
   assert.equal(r.nextDueAt, pkt(2027, 1, 7).toISOString());
   assert.equal(r.autoCharge, false);
+});
+
+/* The PAID card shows the stored next billing date and the month before it,
+ * even when the order's first due date was stored a cycle late. */
+function paidCard(paidCount: number, nextBillingAt: Date, firstDue: Date, at: Date, over: Partial<CurrentCycleInput> = {}) {
+  const c = { ...cycle, cycleFirstDueAt: firstDue };
+  const nextDueAt = shownDueDate({ plan: "MONTHLY", paidCount, cancelled: false, nextBillingAt, cycle: c });
+  const r = currentCycle(order({ method: "STRIPE", hasBillingProfile: true, paidCount, cycle: c, nextDueAt, nextBillingAt, ...over }), at);
+  assert.ok(r?.state === "PAID");
+  return r;
+}
+
+test("paid card: joined 30 Nov, two payments, next charge 7 January reads December, not January", () => {
+  const r = paidCard(2, new Date("2027-01-06T19:00:00.000Z"), pkt(2027, 1, 7), pkt(2026, 12, 27));
+  assert.equal(r.month, "December 2026");
+  assert.equal(r.nextDueAt, pkt(2027, 1, 7).toISOString());
+  assert.equal(r.autoCharge, true);
+});
+
+test("paid card: one payment shows that month, next charge on the following 7th", () => {
+  for (const firstDue of [pkt(2027, 1, 7), pkt(2027, 2, 7)]) {
+    const r = paidCard(1, pkt(2027, 1, 7), firstDue, pkt(2026, 12, 27));
+    assert.equal(r.month, "December 2026");
+    assert.equal(r.nextDueAt, pkt(2027, 1, 7).toISOString());
+  }
+});
+
+test("paid card: paid through December on a correct anchor is unchanged", () => {
+  const r = paidCard(2, pkt(2027, 1, 7), pkt(2026, 12, 7), pkt(2026, 12, 27));
+  assert.equal(r.month, "December 2026");
+  assert.equal(r.nextDueAt, pkt(2027, 1, 7).toISOString());
+});
+
+test("paid card: a next billing date already past never shows a future month as paid", () => {
+  const r = paidCard(2, pkt(2026, 12, 7), pkt(2027, 1, 7), pkt(2026, 12, 27));
+  assert.equal(r.month, "November 2026");
+  assert.equal(r.nextDueAt, pkt(2026, 12, 7).toISOString());
+});
+
+test("a stored date moved on by a failed card renewal does not change the month owed", () => {
+  const r = currentCycle(order({ method: "STRIPE", hasBillingProfile: true, paymentState: "FAILED", nextBillingAt: pkt(2027, 1, 7) }), now);
+  assert.ok(r?.state === "DUE" && r.month === "December 2026");
 });
 
 test("unpaid manual cycle is due by receipt, with the order's own amount", () => {

@@ -86,6 +86,7 @@ export async function cyclesForOrders(orders: CycleOrder[], userId: string, now:
         amountMinor: order.amountMinor,
         currency: order.currency,
         nextDueAt: shownDueDate({ plan: order.plan, paidCount: order.paidCount, cancelled, nextBillingAt: order.nextBillingAt, cycle }),
+        nextBillingAt: order.nextBillingAt,
         accessEndsAt: order.accessEndsAt,
         cycle,
         ledger,
