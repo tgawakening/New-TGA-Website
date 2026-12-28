@@ -30,6 +30,18 @@ export function shownDueDate(order: { plan: string; paidCount: number; cancelled
   return dueAfterPayments(order.cycle, order.paidCount);
 }
 
+/** The next payment date the account page shows: "Next renewal" on Payment
+ * Status, "Next due" on the Payments tile and, through currentCycle, the
+ * "Pay this month" card. Display only. A paid order shows its stored next
+ * billing date: the one counted from cycleFirstDueAt reads a month ahead when
+ * that first due date was stored a cycle late. Any other state keeps
+ * shownDueDate, because a failed card renewal can leave the stored date a
+ * cycle ahead. Null once all monthly payments are made. */
+export function displayedDueDate(order: Parameters<typeof shownDueDate>[0] & { paymentState: string }) {
+  const counted = shownDueDate(order);
+  return order.paymentState === "PAID" && counted ? order.nextBillingAt ?? counted : counted;
+}
+
 export type EarlyPayInput = {
   plan: string;
   method: string | null;
@@ -116,12 +128,8 @@ export type CurrentCycleInput = {
   hasTerms: boolean;
   amountMinor: number;
   currency: string;
-  /** The next (or owed) due date, as the dashboard already computes it. */
+  /** The next (or owed) due date to show (displayedDueDate). */
   nextDueAt: Date | null;
-  /** The stored SirahOrder.nextBillingAt: the true next due date of a paid
-   * order (a card's next charge). The PAID card shows it as is. Not used for
-   * a due month: a failed card renewal can leave it a cycle ahead. */
-  nextBillingAt?: Date | null;
   accessEndsAt: Date | null;
   cycle: CycleFields;
   /** Ledger plan periods, when staff manage this order's months on a plan. */
@@ -240,20 +248,17 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
 
   if (order.paymentState === "PAID") {
     if (!due) return { ...base, state: "PROGRAMME_PAID" };
-    // The stored date, not the one counted from cycleFirstDueAt: an order whose
-    // first due date was stored a cycle late would otherwise read a month ahead.
-    const next = order.nextBillingAt ?? due;
     const autoCharge = CARD.includes(order.method || "") && order.hasBillingProfile;
     // Early payment is a receipt upload too, so it needs locked terms.
     const earlyPay = !autoCharge && order.hasTerms && order.early ? earlyPayEligible({ ...order, ...order.early }, now) : null;
     return {
       ...base,
       state: "PAID",
-      month: cycleMonthLabel(previousCycleStart(next, order.cycle)),
-      nextDueAt: iso(next),
+      month: cycleMonthLabel(previousCycleStart(due, order.cycle)),
+      nextDueAt: iso(due),
       autoCharge,
       // Only the cycle the card shows as next due, never a later one.
-      earlyPay: earlyPay && earlyPay.upcomingDueAt === iso(next) ? earlyPay : null,
+      earlyPay: earlyPay && earlyPay.upcomingDueAt === iso(due) ? earlyPay : null,
     };
   }
   if (order.paymentState === "AWAITING_REVIEW")

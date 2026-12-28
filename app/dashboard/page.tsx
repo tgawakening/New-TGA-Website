@@ -23,7 +23,7 @@ import { featureOpen } from "@/lib/app/launch-flags";
 import { TEACHER_ACCOUNT_HREF } from "@/lib/app/nav";
 import { resolveTodayViewer } from "@/lib/today/viewer";
 import { classroomClock } from "@/components/indigo/classroom/clock";
-import { shownDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
+import { displayedDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
 import { cyclesForOrders } from "@/lib/sirah/student-cycles";
 import {
   processDueManualSubscriptions,
@@ -205,7 +205,7 @@ export default async function DashboardPage() {
             ...order,
             createdAt: order.createdAt.toISOString(),
             cancelled: !!cancelledAt,
-            nextBillingAt: nextDue({ plan: order.plan, paidCount: order.paidCount, cancelled: !!cancelledAt, nextBillingAt, cycle: { cycleBillingDay, cycleGraceDay, cycleFirstDueAt } })?.toISOString() ?? null,
+            nextBillingAt: displayedDueDate({ plan: order.plan, paymentState: order.paymentState, paidCount: order.paidCount, cancelled: !!cancelledAt, nextBillingAt, cycle: { cycleBillingDay, cycleGraceDay, cycleFirstDueAt } })?.toISOString() ?? null,
             accessEndsAt: accessEndsAt?.toISOString() ?? null,
             renewalCycle: orderCycle({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt })
               ? { billingDay: cycleBillingDay!, graceDay: cycleGraceDay! }
@@ -279,12 +279,3 @@ export default async function DashboardPage() {
     </ShellPage>
   );
 }
-
-/** The next monthly payment date shown to the student (display only).
- * On the cohort cycle the order's own anchor decides it: the billing day
- * after its verified payments (lib/sirah/billing-cycle.ts, the same rule the
- * confirmation uses when it stores nextBillingAt). A stored date written later
- * by a provider sync can drift from that anchor, so it is not used for cycle
- * orders. Orders on the legacy anniversary schedule (no cycle) keep their
- * stored provider date. Shared with the early-payment check. */
-const nextDue = shownDueDate;

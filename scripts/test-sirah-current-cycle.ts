@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { dueAfterPayments } from "../lib/sirah/billing-cycle";
-import { currentCycle, shownDueDate, earlyPayEligible, EARLY_PAY_WINDOW_DAYS, type CurrentCycleInput, type EarlyPayInput } from "../lib/sirah/current-cycle";
+import { currentCycle, displayedDueDate, earlyPayEligible, EARLY_PAY_WINDOW_DAYS, type CurrentCycleInput, type EarlyPayInput } from "../lib/sirah/current-cycle";
 import { NO_STAFF_SIGNALS, type StaffManagedSignals } from "../lib/sirah/standard-monthly";
 
 const pkt = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d) - 5 * 3600 * 1000);
@@ -45,9 +45,11 @@ test("paid manual cycle: Paid for the month, next due date, no payment offered",
  * even when the order's first due date was stored a cycle late. */
 function paidCard(paidCount: number, nextBillingAt: Date, firstDue: Date, at: Date, over: Partial<CurrentCycleInput> = {}) {
   const c = { ...cycle, cycleFirstDueAt: firstDue };
-  const nextDueAt = shownDueDate({ plan: "MONTHLY", paidCount, cancelled: false, nextBillingAt, cycle: c });
-  const r = currentCycle(order({ method: "STRIPE", hasBillingProfile: true, paidCount, cycle: c, nextDueAt, nextBillingAt, ...over }), at);
+  const nextDueAt = displayedDueDate({ plan: "MONTHLY", paymentState: "PAID", paidCount, cancelled: false, nextBillingAt, cycle: c });
+  const r = currentCycle(order({ method: "STRIPE", hasBillingProfile: true, paidCount, cycle: c, nextDueAt, ...over }), at);
   assert.ok(r?.state === "PAID");
+  // "Next renewal" and the "Next due" tile show displayedDueDate itself.
+  assert.equal(r.nextDueAt, nextDueAt?.toISOString());
   return r;
 }
 
@@ -79,7 +81,12 @@ test("paid card: a next billing date already past never shows a future month as 
 });
 
 test("a stored date moved on by a failed card renewal does not change the month owed", () => {
-  const r = currentCycle(order({ method: "STRIPE", hasBillingProfile: true, paymentState: "FAILED", nextBillingAt: pkt(2027, 1, 7) }), now);
+  for (const paymentState of ["FAILED", "UNPAID", "REJECTED", "AWAITING_REVIEW"])
+    assert.deepEqual(displayedDueDate({ plan: "MONTHLY", paymentState, paidCount: 1, cancelled: false, nextBillingAt: pkt(2027, 1, 7), cycle }), dec7, paymentState);
+  // All twelve payments made: no next date, whatever is stored.
+  assert.equal(displayedDueDate({ plan: "MONTHLY", paymentState: "PAID", paidCount: 12, cancelled: false, nextBillingAt: pkt(2027, 1, 7), cycle }), null);
+  const nextDueAt = displayedDueDate({ plan: "MONTHLY", paymentState: "FAILED", paidCount: 1, cancelled: false, nextBillingAt: pkt(2027, 1, 7), cycle });
+  const r = currentCycle(order({ method: "STRIPE", hasBillingProfile: true, paymentState: "FAILED", nextDueAt }), now);
   assert.ok(r?.state === "DUE" && r.month === "December 2026");
 });
 

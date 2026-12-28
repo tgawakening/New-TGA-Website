@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
-import { currentCycle, shownDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
+import { currentCycle, displayedDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
 import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
 import { sirahSchemaAvailable } from "@/lib/sirah/readiness";
 import { readFlatAgreedFacts } from "@/services/sirah-bespoke-signals.service";
@@ -85,8 +85,7 @@ export async function cyclesForOrders(orders: CycleOrder[], userId: string, now:
         hasTerms: order.terms !== null,
         amountMinor: order.amountMinor,
         currency: order.currency,
-        nextDueAt: shownDueDate({ plan: order.plan, paidCount: order.paidCount, cancelled, nextBillingAt: order.nextBillingAt, cycle }),
-        nextBillingAt: order.nextBillingAt,
+        nextDueAt: displayedDueDate({ plan: order.plan, paymentState: order.paymentState, paidCount: order.paidCount, cancelled, nextBillingAt: order.nextBillingAt, cycle }),
         accessEndsAt: order.accessEndsAt,
         cycle,
         ledger,
