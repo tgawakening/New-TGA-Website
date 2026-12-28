@@ -35,6 +35,8 @@
     "test:sirah-ledger-in-app": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-sirah-ledger-in-app.ts",
     "sirah:migrate-standard-monthly": "node --conditions=react-server --import tsx scripts/migrate-standard-monthly-off-plan.ts",
     "sirah:fix-december-due": "node --conditions=react-server --import tsx scripts/sirah-fix-december-due.ts",
+    "sirah:first-due-report": "node --conditions=react-server --import tsx scripts/sirah-first-due-report.ts",
+    "test:sirah-first-due-report": "node --conditions=react-server --import tsx --test scripts/test-sirah-first-due-report.ts",
     "test:sirah-december-due": "node --conditions=react-server --import tsx --test scripts/test-sirah-december-due.ts",
     "test:sirah-december-due-notify": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test scripts/test-sirah-december-due-notify.ts",
     "sirah:credit-flat-month": "node --conditions=react-server --import tsx scripts/sirah-credit-flat-month.ts",
