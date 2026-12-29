@@ -26,6 +26,7 @@
     "test:sirah-grace-access": "node --conditions=react-server --import tsx --test scripts/test-sirah-grace-access.ts",
     "test:sirah-current-cycle": "node --conditions=react-server --import tsx --test scripts/test-sirah-current-cycle.ts",
     "test:sirah-access-paused": "node --import tsx --test scripts/test-sirah-access-paused.ts",
+    "test:sirah-legacy-registrations": "node --import tsx --test scripts/test-sirah-legacy-registrations.ts",
     "test:handin": "node --import tsx --test scripts/test-handin-link.ts",
     "test:pay-this-month-ui": "node --experimental-test-module-mocks --import tsx --test scripts/test-pay-this-month-ui.ts",
     "test:sirah-standard-monthly": "node --conditions=react-server --import tsx --test scripts/test-sirah-standard-monthly.ts",

@@ -2,6 +2,7 @@ import { sirahSchemaAvailable } from "@/lib/sirah/readiness";
 import { orderCycle } from "@/lib/sirah/billing-cycle";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_PRICING_VERSION, SIRAH_SLUG } from "@/lib/sirah/catalog";
+import { legacyRegistrationsOf, orderRegistrationIds } from "@/lib/sirah/legacy-registrations";
 import { redirect } from "next/navigation";
 import StudentDashboard from "@/components/dashboard/student-dashboard";
 import { loadShell, ShellPage, STUDENT_FIRST } from "@/components/app/shell-page";
@@ -59,9 +60,6 @@ export default async function DashboardPage() {
       )
       .map((item) => item.id),
   );
-  const legacyRegistrations = refreshedUser.registrations.filter(
-    (item) => !currentRegistrationIds.has(item.id),
-  );
   // Read-only: the student's Sīrah bookings, so an unpaid one is visible here.
   const sirahOrders = (await sirahSchemaAvailable())
     ? await prisma.sirahOrder.findMany({
@@ -95,13 +93,16 @@ export default async function DashboardPage() {
       })
     : [];
   const hasCurrent = sirahOrders.length > 0;
+  // Registration rows written by the student's own Sīrah orders. A custom-link
+  // order's row carries another pricing version, so it is matched by id.
+  const sirahRegistrationIds = orderRegistrationIds(sirahOrders);
+  const legacyRegistrations = legacyRegistrationsOf(refreshedUser.registrations, currentRegistrationIds, sirahRegistrationIds);
   // "Pay this month": the cycle each enrolled monthly order owes now, decided
   // on the server from stored state (lib/sirah/student-cycles.ts). The
   // payment endpoints keep their own checks; this only picks the screen.
   const payThisMonth: CurrentCycle[] = await cyclesForOrders(sirahOrders, refreshedUser.id, new Date());
   // Registration rows written by the Sīrah confirmation store amounts in minor
   // units, like their order (lib/money-display.ts). Display only.
-  const sirahRegistrationIds = new Set(sirahOrders.flatMap((order) => (order.registrationId ? [order.registrationId] : [])));
   const storedInMinor = (item: { id: string; pricingSnapshot: unknown }) =>
     sirahRegistrationIds.has(item.id) ||
     String((item.pricingSnapshot as { pricingVersion?: unknown } | null)?.pricingVersion ?? "").startsWith("sirah-");
