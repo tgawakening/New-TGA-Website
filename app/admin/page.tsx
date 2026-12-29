@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
+import { AdminCourseHome } from "@/components/admin/admin-course-home";
 import AdminDashboard from "@/components/admin/admin-dashboard";
 import AdminLogin from "@/components/admin/admin-login";
 import { resolveAdminActor } from "@/lib/auth/admin-actor";
-import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
+import { getSirahWorkspaceAccess, STAFF_ACTOR_LABELS } from "@/lib/auth/sirah-workspace";
 import {
   getAdminDashboardSnapshot,
   getAdminNotifications,
@@ -34,7 +35,20 @@ export default async function AdminPage({
   }
 
   const params = await searchParams;
-  if (params.workspace !== "overview") redirect("/admin/sirah");
+  if (params.workspace !== "overview") {
+    return (
+      <main className="ga-admin-page" data-frame="app">
+        <section className="ga-admin-page-section">
+          <div className="ga-admin-container">
+            <AdminCourseHome
+              roleLabel={STAFF_ACTOR_LABELS[admin.role]}
+              signedInAs={admin.email ?? STAFF_ACTOR_LABELS[admin.role]}
+            />
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   await processDueManualSubscriptions();
   await reconcileMissingStripeSubscriptions();
@@ -52,7 +66,7 @@ export default async function AdminPage({
             data={data}
             adminEmail={admin.email ?? "Super Admin"}
             initialNotifications={notifications}
-            initialTab={params.tab === "scholarships" ? "scholarships" : "home"}
+            initialTab={params.tab === "scholarships" || params.tab === "genmumin" ? params.tab : "home"}
           />
         </div>
       </section>

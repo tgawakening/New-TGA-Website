@@ -15,7 +15,7 @@ type Props = {
   data: AdminDashboardSnapshot;
   adminEmail: string;
   initialNotifications: AdminNotificationItem[];
-  initialTab?: "home" | "scholarships";
+  initialTab?: "home" | "scholarships" | "genmumin";
 };
 
 type TabKey = "home" | "orders" | "students" | "scholarships" | "mission" | "genmumin";
