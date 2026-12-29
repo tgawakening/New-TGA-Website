@@ -2,28 +2,39 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { safeNextPath } from "@/lib/auth/login-next";
 import { ArrowRight } from "../ornaments";
 import s from "./login.module.css";
 
 export function IndigoLoginForm({
   teacherEntry = false,
   registrationOpen = true,
+  initialError = null,
 }: {
   teacherEntry?: boolean;
   /** False while REGISTRATION_CLOSED is set: no "Create account" action. */
   registrationOpen?: boolean;
+  /** Why a sign-in submitted without JavaScript failed (/login?error=…). */
+  initialError?: string | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [loading, setLoading] = useState(false);
   // Presentation only: switches the field between hidden and visible text.
   const [showPassword, setShowPassword] = useState(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Read the fields themselves: text typed or autofilled before the page's
+    // JavaScript was ready may not have reached React state.
+    const fields = new FormData(event.currentTarget);
+    const email = String(fields.get("email") ?? "");
+    const password = String(fields.get("password") ?? "");
+    setEmail(email);
+    setPassword(password);
     setLoading(true);
     setError(null);
     try {
@@ -47,8 +58,7 @@ export function IndigoLoginForm({
               : "Login failed."),
         );
       }
-      const nextPath = searchParams.get("next");
-      router.push(nextPath || "/dashboard");
+      router.push(safeNextPath(searchParams.get("next")));
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login error.");
@@ -58,12 +68,16 @@ export function IndigoLoginForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className={s.form} aria-busy={loading}>
+    // method, action and the field names are what the browser uses when the form
+    // is submitted before hydration; without them it only reloads this page.
+    <form onSubmit={handleSubmit} method="post" action="/api/login" className={s.form} aria-busy={loading}>
+      {searchParams.get("next") ? <input type="hidden" name="next" value={searchParams.get("next") ?? ""} /> : null}
       <div className={s.field}>
         <label htmlFor="login-email">Email</label>
         <input
           className={s.input}
           id="login-email"
+          name="email"
           type="email"
           autoComplete="email"
           inputMode="email"
@@ -80,6 +94,7 @@ export function IndigoLoginForm({
           <input
             className={`${s.input} ${s.passwordInput}`}
             id="login-password"
+            name="password"
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
             value={password}

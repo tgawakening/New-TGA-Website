@@ -8,6 +8,7 @@ import { Experience } from "@/components/indigo/motion/experience";
 import { Mushir } from "@/components/mushir/mushir";
 import { Wordmark } from "@/components/indigo/nav";
 import { SirahNotice } from "@/components/sirah/sirah-notice";
+import { loginErrorMessage } from "@/lib/auth/login-next";
 import { getCurrentUser } from "@/lib/auth/session";
 import { isRegistrationClosed } from "@/lib/registration-status";
 import { DATABASE_UNAVAILABLE_MESSAGE, isDatabaseUnavailable } from "@/lib/db-errors";
@@ -41,7 +42,7 @@ async function currentUserOrUnavailable() {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string | string[]; reset?: string; "email-changed"?: string }>;
+  searchParams: Promise<{ next?: string | string[]; reset?: string; error?: string | string[]; "email-changed"?: string }>;
 }) {
   const { user, unavailable } = await currentUserOrUnavailable();
   const params = await searchParams;
@@ -93,7 +94,7 @@ export default async function LoginPage({
                 Your sign-in email has been changed. Sign in with the new email and your existing password.
               </p>
             ) : null}
-            <IndigoLoginForm teacherEntry={teacherEntry} registrationOpen={registrationOpen} />
+            <IndigoLoginForm teacherEntry={teacherEntry} registrationOpen={registrationOpen} initialError={unavailable ? null : loginErrorMessage(params.error)} />
             <div className={s.links}>
               <Link href="/forgot-password">Forgot password?</Link>
               {!teacherEntry && <>{registrationOpen && <span>
