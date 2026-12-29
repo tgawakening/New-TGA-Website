@@ -1,0 +1,32 @@
+/* Admin home: the Sīrah workspace's top bar and tiles, without its rail. */
+.brandLogo {
+  display: block;
+  width: 112px;
+  height: auto;
+}
+
+.grid {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1.2rem;
+}
+
+.grid > a {
+  align-content: start; /* text lines up when one title wraps */
+}
+
+.title {
+  padding-right: 1.5rem; /* clear of the tile's arrow */
+  color: var(--adm-ink);
+  font-family: var(--display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: var(--track-title);
+  line-height: 1.25;
+}
+
+@media (min-width: 700px) {
+  .grid {
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  }
+}

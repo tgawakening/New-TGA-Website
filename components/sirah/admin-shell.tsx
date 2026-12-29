@@ -92,7 +92,7 @@ export function SirahAdminShell({
         { href: "/admin/sirah/access", label: "Access and roles", icon: ICONS.access, show: access.canManageAccess },
         { href: "/admin/sirah/settings", label: "Course settings", icon: ICONS.settings, show: access.canEditCourseSettings },
         { href: "/admin/sirah/activity", label: "Activity log", icon: ICONS.activity, show: access.canViewActivity },
-        { href: "/admin?workspace=overview", label: "Main dashboard", icon: ICONS.dashboard, show: access.role === "SUPER_ADMIN" },
+        { href: "/admin", label: "All courses", icon: ICONS.dashboard, show: access.role === "SUPER_ADMIN" },
       ],
     },
   ];
