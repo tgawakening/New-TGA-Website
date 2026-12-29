@@ -7,12 +7,12 @@ import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 export default async function SirahAdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ order?: string; group?: string; payment?: string; excluded?: string; archived?: string; partner?: string }>;
+  searchParams: Promise<{ order?: string; group?: string; payment?: string; enrolment?: string; excluded?: string; archived?: string; partner?: string }>;
 }) {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
   if (access.role === "COMMUNITY_LEAD") redirect("/admin/sirah/overview");
-  const [{ order, group, payment, excluded, archived, partner }, notifications] = await Promise.all([
+  const [{ order, group, payment, enrolment, excluded, archived, partner }, notifications] = await Promise.all([
     searchParams,
     access.readOnly ? Promise.resolve([]) : getAdminNotifications(),
   ]);
@@ -25,11 +25,12 @@ export default async function SirahAdminPage({
       : "direct";
   return (
     <SirahAdminStudents
-      key={`${order}|${group}|${payment}|${excluded}|${archived}|${initialPartner}`}
+      key={`${order}|${group}|${payment}|${enrolment}|${excluded}|${archived}|${initialPartner}`}
       initialPartner={initialPartner}
       initialOrder={order}
       initialGroup={group === "NOT_ADDED" || group === "ADDED" ? group : ""}
       initialPayment={payment === "PAID" || payment === "GRACE_ACCESS" ? payment : ""}
+      initialEnrolment={enrolment === "CANCELLED" ? enrolment : ""}
       initialNotifications={notifications}
       readOnly={access.readOnly}
       canManageEnrolments={access.canManageEnrolments}

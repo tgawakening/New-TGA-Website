@@ -546,6 +546,11 @@ model SirahOrder {
   graceAccessReason      String?             @db.VarChar(500)
   graceAccessGrantedBy   String?             @db.VarChar(320)
   graceAccessGrantedAt   DateTime?           @db.DateTime(3)
+  /// Why a cancelled student left, recorded by staff. Admin only: never read
+  /// it for payment or access, and never show it to the student.
+  leftReason             String?             @db.VarChar(500)
+  leftReasonBy           String?             @db.VarChar(320)
+  leftReasonAt           DateTime?           @db.DateTime(3)
   /// A test order (e.g. the "TGA Test Student" account): left out of every
   /// finance figure (services/finance.service.ts). Reporting only.
   isTest                 Boolean             @default(false)

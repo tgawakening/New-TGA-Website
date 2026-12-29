@@ -29,6 +29,8 @@ export type SirahOverviewTileCounts = {
   pendingGraceThisMonth: number;
   scholarships: number;
   needsReview: number;
+  /** Cancelled enrolments. */
+  left: number;
 };
 
 export function sirahOverviewTiles(
@@ -44,6 +46,7 @@ export function sirahOverviewTiles(
     { label: "Paying later (granted)", value: counts.pendingGraceThisMonth, hint: `Owe ${monthName}, with LMS access granted until a set date`, href: canViewStudents ? "/admin/sirah?payment=GRACE_ACCESS" : null },
     { label: "Scholarships", value: counts.scholarships, hint: "On full scholarship", href: null },
     { label: "Needs attention", value: counts.needsReview, hint: "Receipts to review, checks or failures", href: canViewStudents ? "/admin/sirah/payments" : null },
+    { label: "Left students", value: counts.left, hint: "Cancelled enrolments", href: canViewStudents ? "/admin/sirah?enrolment=CANCELLED" : null },
   ];
 }
 

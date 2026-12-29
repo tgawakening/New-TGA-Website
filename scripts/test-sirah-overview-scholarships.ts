@@ -185,19 +185,20 @@ test("a zero-fee scholarship moves only Scholarships and Active students", async
 });
 
 test("the funnel cards are in order and the month labels follow the billing month", () => {
-  const counts = { total: 12, withAccess: 10, paidThisMonth: 4, pendingThisMonth: 3, pendingGraceThisMonth: 1, scholarships: 3, needsReview: 1 };
+  const counts = { total: 12, withAccess: 10, paidThisMonth: 4, pendingThisMonth: 3, pendingGraceThisMonth: 1, scholarships: 3, needsReview: 1, left: 2 };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
   const after = billingMonthWindow(pk("2027-01-07T00:00:00"), C);
   const decTiles = sirahOverviewTiles(counts, before.monthName, true);
   assert.deepEqual(decTiles.map((t) => t.label), [
-    "Total registered", "Active students", "December paid", "December pending", "Paying later (granted)", "Scholarships", "Needs attention",
+    "Total registered", "Active students", "December paid", "December pending", "Paying later (granted)", "Scholarships", "Needs attention", "Left students",
   ]);
-  assert.deepEqual(decTiles.map((t) => t.value), [12, 10, 4, 3, 1, 3, 1]);
+  assert.deepEqual(decTiles.map((t) => t.value), [12, 10, 4, 3, 1, 3, 1, 2]);
   assert.equal(decTiles[0].hint, "All direct registrations");
   assert.equal(decTiles[1].hint, "Enrolled with course access");
   assert.equal(decTiles[3].hint, "3 owe December - 1 with a pay-later arrangement, 2 to chase");
   assert.deepEqual(decTiles[4], { label: "Paying later (granted)", value: 1, hint: "Owe December, with LMS access granted until a set date", href: "/admin/sirah?payment=GRACE_ACCESS" });
   assert.deepEqual(decTiles[5], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
+  assert.deepEqual(decTiles[7], { label: "Left students", value: 2, hint: "Cancelled enrolments", href: "/admin/sirah?enrolment=CANCELLED" });
   assert.equal(sirahOverviewReconcileCaption(before.monthName), "Active students are those with course access = December paid + scholarships + students granted pay-later access. December pending are enrolled but locked out until they pay or are granted access.");
   const janTiles = sirahOverviewTiles(counts, after.monthName, true);
   assert.equal(janTiles[2].label, "January paid");

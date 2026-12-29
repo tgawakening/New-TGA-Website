@@ -62,6 +62,7 @@ type Handler = (request: Request) => Promise<Response>;
 let createSession: typeof import("../lib/auth/session").createSession;
 let getSirahWorkspaceAccess: typeof import("../lib/auth/sirah-workspace").getSirahWorkspaceAccess;
 let groupStatus: Handler;
+let leftReasonPost: Handler;
 let enrolmentsGet: Handler;
 let enrolmentsPost: Handler;
 let totalsGet: Handler;
@@ -82,6 +83,7 @@ before(async () => {
   ({ createSession } = await import("../lib/auth/session"));
   ({ getSirahWorkspaceAccess } = await import("../lib/auth/sirah-workspace"));
   ({ POST: groupStatus } = await import("../app/api/admin/sirah/group-status/route"));
+  ({ POST: leftReasonPost } = await import("../app/api/admin/sirah/left-reason/route"));
   ({ GET: enrolmentsGet, POST: enrolmentsPost } = await import("../app/api/admin/sirah/route"));
   ({ GET: totalsGet } = await import("../app/api/admin/sirah/totals/route"));
   ({ GET: ledgerGet } = await import("../app/api/admin/sirah/ledger/route"));
@@ -367,7 +369,77 @@ test("Students list filters not-yet-added and needs-attention; CSV and overview 
   await assert.rejects(listSirahAdmin(new URLSearchParams({ group: "MAYBE" })), /valid group status/);
   const csv = sirahCsv(yes).split("\r\n");
   assert.match(csv[1], /"Yes","2026-11-10T10:00:00\.000Z","lead:a@example\.test"$/);
-  assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 2, activePaying: 2, paidThisMonth: 2, pendingThisMonth: 0, pendingGraceThisMonth: 0, scholarships: 0, withAccess: 2 });
+  assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 2, activePaying: 2, paidThisMonth: 2, pendingThisMonth: 0, pendingGraceThisMonth: 0, scholarships: 0, withAccess: 2, left: 0 });
+});
+
+test("Left students counts cancelled enrolments and matches the Students list it links to", async () => {
+  const left = [order({ enrolmentState: "CANCELLED", partnerCode: null, cancelledAt: new Date() }), order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "UNPAID", paidCount: 0 })];
+  const partner = order({ enrolmentState: "CANCELLED", partnerCode: "muslim-identity" });
+  // Not left: excluded, archived, and a student who only stopped renewals.
+  order({ enrolmentState: "CANCELLED", partnerCode: null, excludedAt: new Date() });
+  order({ enrolmentState: "CANCELLED", partnerCode: null, archivedAt: new Date() });
+  order({ enrolmentState: "ACTIVE", partnerCode: null, cancelledAt: new Date() });
+  // The Students page opens on direct students, as the Overview counts them.
+  for (const [source, ids] of [["direct", left.map((o) => o.id)], ["muslim-identity", [partner.id]]] as const) {
+    const counts = await sirahOverviewCounts(undefined, source);
+    const list = await listSirahAdmin(new URLSearchParams({ enrolment: "CANCELLED", partner: source }));
+    assert.equal(counts.left, ids.length);
+    assert.equal(list.total, counts.left);
+    assert.deepEqual(list.rows.map((r) => r.id).sort(), [...ids].sort());
+  }
+});
+
+test("a reason for leaving is saved and edited on a cancelled order, and touches nothing else", async () => {
+  const manager = await sessionFor("SIRAH_REVIEWER");
+  const o = order({ enrolmentState: "CANCELLED", cancelledAt: new Date() });
+  const before = { ...sirahOrderRow(o.id) };
+  const save = (as: As, reason: string) => leftReasonPost(req("/api/admin/sirah/left-reason", as, { orderId: o.id, reason }));
+  const first = await save(manager, "  Exam season  ");
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).leftReason, "Exam season");
+  assert.equal(sirahOrderRow(o.id).leftReasonBy, `reviewer:${manager.user.email}`);
+  assert.ok(sirahOrderRow(o.id).leftReasonAt instanceof Date);
+  assert.equal((await save({ superAdmin: true }, "Moved abroad")).status, 200);
+  const after = { ...sirahOrderRow(o.id) };
+  assert.equal(after.leftReason, "Moved abroad");
+  assert.notEqual(after.leftReasonBy, `reviewer:${manager.user.email}`);
+  // Saving the same text again changes nothing and is not logged again.
+  assert.equal((await (await save(manager, "Moved abroad")).json()).changed, false);
+  const logged = table("moderationAuditLog").filter((a) => a.action === "LEFT_REASON_SAVED");
+  assert.deepEqual(logged.map((a) => [a.subjectId, JSON.parse(String(a.detail))]), [
+    [o.id, { reason: "Exam season", previous: null }],
+    [o.id, { reason: "Moved abroad", previous: "Exam season" }],
+  ]);
+  for (const row of [before, after]) for (const key of ["leftReason", "leftReasonBy", "leftReasonAt", "updatedAt"]) delete row[key];
+  assert.deepEqual(after, before, "every other order field is unchanged");
+  assert.equal(table("sirahNotification").length, 0, "no email is queued");
+  // Staff see it in the list; the student's own order never carries it.
+  const listed = await listSirahAdmin(new URLSearchParams({ enrolment: "CANCELLED" }));
+  assert.equal(listed.rows[0].leftReason, "Moved abroad");
+  const { publicSirahOrder } = await import("../services/sirah-registration.service");
+  const own = JSON.stringify(await publicSirahOrder(o.id, String(before.userId)));
+  assert.doesNotMatch(own, /leftReason|Moved abroad/);
+});
+
+test("the reason for leaving is refused unless cancelled, valid, authorised and same-origin", async () => {
+  const cancelled = order({ enrolmentState: "CANCELLED" });
+  const send = (as: As, body: unknown) => leftReasonPost(req("/api/admin/sirah/left-reason", as, body)).then((r) => r.status);
+  const admin = { superAdmin: true };
+  const reason = "Moved abroad";
+  for (const enrolmentState of ["PENDING", "ACTIVE", "COMPLETED"]) {
+    const other = order({ enrolmentState });
+    assert.equal(await send(admin, { orderId: other.id, reason }), 409, enrolmentState);
+    assert.equal(sirahOrderRow(other.id).leftReason, null);
+  }
+  assert.equal(await send(admin, { orderId: order({ enrolmentState: "CANCELLED", archivedAt: new Date() }).id, reason }), 404);
+  assert.equal(await send(admin, { orderId: "missing", reason }), 404);
+  for (const bad of ["", " ab ", "x".repeat(501)]) assert.equal(await send(admin, { orderId: cancelled.id, reason: bad }), 400);
+  assert.equal(await send(admin, { orderId: cancelled.id, reason, enrolmentState: "ACTIVE" }), 400, "strict");
+  for (const actor of [await sessionFor("SIRAH_VIEWER"), await sessionFor("STUDENT"), {}])
+    assert.equal(await send(actor, { orderId: cancelled.id, reason }), 401);
+  assert.equal(await send({ ...admin, origin: "https://evil.example" }, { orderId: cancelled.id, reason }), 403);
+  assert.equal(sirahOrderRow(cancelled.id).leftReason, null);
+  assert.equal(await send(admin, { orderId: cancelled.id, reason: "x".repeat(500) }), 200);
 });
 
 test("Access granted (pay later) lists only open grants, with an Enrolment filter still applied", async () => {
