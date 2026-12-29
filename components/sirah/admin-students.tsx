@@ -265,6 +265,7 @@ export function SirahAdminStudents({
   initialOrder = "",
   initialGroup = "",
   initialPayment = "",
+  initialEnrolment = "",
   initialNotifications,
   readOnly = false,
   canManageEnrolments = false,
@@ -280,6 +281,7 @@ export function SirahAdminStudents({
   initialOrder?: string;
   initialGroup?: "" | "ADDED" | "NOT_ADDED";
   initialPayment?: string;
+  initialEnrolment?: string;
   initialNotifications: AdminNotificationItem[];
   readOnly?: boolean;
   canManageEnrolments?: boolean;
@@ -308,7 +310,9 @@ export function SirahAdminStudents({
   const [groupBusy, setGroupBusy] = useState("");
   const [graceBusy, setGraceBusy] = useState(false);
   const [graceNote, setGraceNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
-  const [enrolment, setEnrolment] = useState("");
+  const [leftBusy, setLeftBusy] = useState(false);
+  const [leftNote, setLeftNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
+  const [enrolment, setEnrolment] = useState(initialEnrolment);
   const [country, setCountry] = useState("");
   const [method, setMethod] = useState("");
   const [partner, setPartner] = useState(
@@ -826,6 +830,31 @@ export function SirahAdminStudents({
       return false;
     } finally {
       setGraceBusy(false);
+    }
+  }
+
+  /** Why a cancelled student left: a staff note, nothing else changes. */
+  async function saveLeftReason(student: Student, reason: string) {
+    setLeftBusy(true);
+    setLeftNote(null);
+    try {
+      const response = await fetch("/api/admin/sirah/left-reason", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: student.id, reason }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || "Could not save the reason.");
+      const { leftReason, leftReasonBy, leftReasonAt } = result;
+      setSelected((current) =>
+        current?.id === student.id ? { ...current, leftReason, leftReasonBy, leftReasonAt } : current,
+      );
+      setLeftNote({ id: student.id, ok: true, text: "Reason saved." });
+      setReload((key) => key + 1);
+    } catch (cause) {
+      setLeftNote({ id: student.id, ok: false, text: cause instanceof Error ? cause.message : "Could not save the reason." });
+    } finally {
+      setLeftBusy(false);
     }
   }
 
@@ -1388,6 +1417,9 @@ export function SirahAdminStudents({
                     <div className={`${styles.cAccess} ${styles.pillCell}`}>
                       <span className={styles.cellLabel}>Course access</span>
                       <Status value={student.enrolmentState} />
+                      {student.enrolmentState === "CANCELLED" && student.leftReason && (
+                        <p>{student.leftReason}</p>
+                      )}
                       {student.cancelledAt &&
                         student.enrolmentState === "ACTIVE" && (
                           <p>Future payments cancelled</p>
@@ -1750,6 +1782,57 @@ export function SirahAdminStudents({
               </div>
             </section>
             </>)}
+
+            {selected.enrolmentState === "CANCELLED" && (
+              <section className="ga-admin-modal-section">
+                <h4>Reason for leaving</h4>
+                {canManageEnrolments && !selected.archivedAt ? (
+                  <form
+                    key={selected.id + String(selected.leftReasonAt ?? "")}
+                    className={styles.form}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const values = new FormData(event.currentTarget);
+                      void saveLeftReason(selected, String(values.get("leftReason") || "").trim());
+                    }}
+                  >
+                    <fieldset disabled={leftBusy || detailStale}>
+                      <legend className="sr-only">Reason for leaving</legend>
+                      <label>
+                        Why did this student leave?
+                        <textarea
+                          name="leftReason"
+                          required
+                          minLength={3}
+                          maxLength={500}
+                          rows={3}
+                          defaultValue={selected.leftReason ?? ""}
+                        />
+                      </label>
+                      <button type="submit" className="ga-admin-primary-btn">
+                        {leftBusy ? "Saving…" : "Save"}
+                      </button>
+                    </fieldset>
+                  </form>
+                ) : (
+                  <p>{selected.leftReason || "No reason recorded."}</p>
+                )}
+                {selected.leftReason && (
+                  <p className={styles.groupMeta}>
+                    Saved by {selected.leftReasonBy ?? "staff"}
+                    {selected.leftReasonAt ? `, ${date(selected.leftReasonAt)}` : ""}
+                  </p>
+                )}
+                {leftNote?.id === selected.id && (
+                  <p
+                    className={leftNote.ok ? "ga-admin-success-banner" : "ga-admin-error-banner"}
+                    role={leftNote.ok ? "status" : "alert"}
+                  >
+                    {leftNote.text}
+                  </p>
+                )}
+              </section>
+            )}
 
             {(canManageEnrolments || sirahGraceAccessActive(selected, data?.now ?? new Date())) && (
               <section className="ga-admin-modal-section">
