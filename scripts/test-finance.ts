@@ -108,7 +108,7 @@ test("a never-paid registration with no billing date awaits its first payment an
   const prospect: RegisterOrder = {
     createdAt: now, countryName: "Pakistan", phoneE164: "+920000000000", plan: "MONTHLY", method: "JAZZCASH", currency: "PKR",
     amountMinor: 300000, paidMinor: 0, refundedMinor: 0, paidCount: 0, pricingVersion: "v1", paymentState: "UNPAID", enrolmentState: "PENDING",
-    nextBillingAt: null, cancelledAt: null, accessEndsAt: null, leftType: null, hasMonthlyPlan: false, user: { fullName: "Test", email: "test@example.test" }, events: [],
+    nextBillingAt: null, cancelledAt: null, accessEndsAt: null, leftType: null, leftReason: null, hasMonthlyPlan: false, user: { fullName: "Test", email: "test@example.test" }, events: [],
   };
   const bucket = (over: Partial<RegisterOrder> = {}) => feeStatusBucket(registerFeeStatus({ ...prospect, ...over }, now));
   assert.equal(registerFeeStatus(prospect, now), "Awaiting first payment");

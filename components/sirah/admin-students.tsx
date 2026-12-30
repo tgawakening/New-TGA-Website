@@ -24,7 +24,7 @@ import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
 import { sirahMonthPill } from "@/lib/sirah/month-owing";
 import { sirahGraceAccessActive, sirahGraceAccessDate, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
-import { SIRAH_CANCELLED_GROUPS, SIRAH_CLOSED_FILTERS, SIRAH_LEFT_BUCKET_GROUPS, SIRAH_LEFT_LABELS, sirahEndedStatus, sirahIsClosed, sirahLeftNothingOwed, type SirahLeftChoice } from "@/lib/sirah/left-students";
+import { SIRAH_LEFT_GROUPS, SIRAH_LEFT_LABELS, SIRAH_STANDING_FILTERS, sirahClosedStatus, sirahIsClosed, sirahLeftNothingOwed, type SirahLeftChoice } from "@/lib/sirah/left-students";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
@@ -319,10 +319,8 @@ export function SirahAdminStudents({
   const [leftBusy, setLeftBusy] = useState(false);
   const [leftNote, setLeftNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [enrolment, setEnrolment] = useState(initialEnrolment);
-  // Why they left: offered (and sent) only with the Left and Cancelled (payment
-  // kept failing) enrolment filters, each with its own reasons.
+  // Why they left: offered (and sent) only with the Left enrolment filter.
   const [leftType, setLeftType] = useState("");
-  const closedGroups = enrolment === "LEFT" ? SIRAH_LEFT_BUCKET_GROUPS : enrolment === "CARD_CANCELLED" ? SIRAH_CANCELLED_GROUPS : null;
   const [country, setCountry] = useState("");
   const [method, setMethod] = useState("");
   const [partner, setPartner] = useState(
@@ -382,7 +380,7 @@ export function SirahAdminStudents({
     q,
     payment,
     enrolment,
-    leftType: closedGroups ? leftType : "",
+    leftType: enrolment === "LEFT" ? leftType : "",
     country,
     method,
     group,
@@ -1133,7 +1131,7 @@ export function SirahAdminStudents({
                 }}
               >
                 <option value="">All enrolments</option>
-                {Object.entries(SIRAH_CLOSED_FILTERS).map(([value, text]) => (
+                {Object.entries(SIRAH_STANDING_FILTERS).map(([value, text]) => (
                   <option key={value} value={value}>
                     {text}
                   </option>
@@ -1145,7 +1143,7 @@ export function SirahAdminStudents({
                 ))}
               </select>
             </label>
-            {closedGroups && (
+            {enrolment === "LEFT" && (
               <label>
                 Reason
                 <select
@@ -1157,7 +1155,7 @@ export function SirahAdminStudents({
                   }}
                 >
                   <option value="">All</option>
-                  {closedGroups.map((group) => (
+                  {SIRAH_LEFT_GROUPS.map((group) => (
                     <option key={group} value={group}>
                       {SIRAH_LEFT_LABELS[group]}
                     </option>
@@ -1464,7 +1462,7 @@ export function SirahAdminStudents({
                     <div className={`${styles.cAccess} ${styles.pillCell}`}>
                       <span className={styles.cellLabel}>Course access</span>
                       <Status value={student.enrolmentState} />
-                      {sirahIsClosed(student) && <LeftSummary order={student} />}
+                      {sirahIsClosed(student) && <LeftSummary order={student} now={data.now} />}
                       {student.cancelledAt &&
                         student.enrolmentState === "ACTIVE" && (
                           <p>Future payments cancelled</p>
@@ -1841,7 +1839,7 @@ export function SirahAdminStudents({
                   />
                 ) : (
                   <>
-                    <p><strong>Type:</strong> {SIRAH_LEFT_LABELS[sirahEndedStatus(selected)]}</p>
+                    <p><strong>Type:</strong> {SIRAH_LEFT_LABELS[sirahClosedStatus(selected)]}</p>
                     <p>{selected.leftReason || "No reason recorded."}</p>
                   </>
                 )}

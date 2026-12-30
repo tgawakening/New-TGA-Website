@@ -165,7 +165,7 @@ export async function financePendingExpected(now = new Date()) {
       select: {
         createdAt: true, countryName: true, phoneE164: true, plan: true, method: true, currency: true, amountMinor: true,
         paidMinor: true, refundedMinor: true, paidCount: true, pricingVersion: true, paymentState: true, enrolmentState: true,
-        nextBillingAt: true, graceAccessUntil: true, graceAccessReason: true, cancelledAt: true, accessEndsAt: true, leftType: true,
+        nextBillingAt: true, graceAccessUntil: true, graceAccessReason: true, cancelledAt: true, accessEndsAt: true, leftType: true, leftReason: true,
         user: { select: { fullName: true, email: true } },
         events: { where: { kind: "REFUND_PENDING" }, select: { kind: true, amountMinor: true } },
         paymentPlan: { select: { monthlyMinor: true } },

@@ -47,6 +47,7 @@ export type RegisterOrder = {
   cancelledAt: Date | null;
   accessEndsAt: Date | null;
   leftType: string | null;
+  leftReason: string | null;
   /** Staff "pay later" grace; shown as a suffix on column M while open. */
   graceAccessUntil?: Date | null;
   graceAccessReason?: string | null;
@@ -142,7 +143,7 @@ export function registerRow(order: RegisterOrder, now: Date): RegisterCell[] {
 
 /** One order per email. A student with several orders is represented by a
  * live (not left, sirahHasLeft) one first, then the most recent. */
-export function registerOrdersByEmail<T extends Pick<RegisterOrder, "createdAt" | "enrolmentState" | "cancelledAt" | "accessEndsAt" | "leftType" | "user">>(orders: T[], now: Date) {
+export function registerOrdersByEmail<T extends Pick<RegisterOrder, "createdAt" | "enrolmentState" | "cancelledAt" | "accessEndsAt" | "leftType" | "leftReason" | "method" | "paymentState" | "user">>(orders: T[], now: Date) {
   const ranked = [...orders].sort(
     (a, b) =>
       Number(sirahHasLeft(a, now)) - Number(sirahHasLeft(b, now)) ||

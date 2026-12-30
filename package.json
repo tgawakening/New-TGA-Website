@@ -38,6 +38,7 @@
     "sirah:migrate-standard-monthly": "node --conditions=react-server --import tsx scripts/migrate-standard-monthly-off-plan.ts",
     "sirah:fix-december-due": "node --conditions=react-server --import tsx scripts/sirah-fix-december-due.ts",
     "sirah:first-due-report": "node --conditions=react-server --import tsx scripts/sirah-first-due-report.ts",
+    "sirah:classify-check": "node --conditions=react-server --import tsx scripts/sirah-classify-check.ts",
     "sirah:overview-debug": "node --conditions=react-server --import tsx scripts/sirah-overview-debug.ts",
     "test:sirah-first-due-report": "node --conditions=react-server --import tsx --test scripts/test-sirah-first-due-report.ts",
     "test:sirah-december-due": "node --conditions=react-server --import tsx --test scripts/test-sirah-december-due.ts",

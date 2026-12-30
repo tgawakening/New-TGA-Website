@@ -66,7 +66,7 @@ const LEFT: Record<string, Row> = {
 const OWING: Row[] = [
   { paymentState: "UNPAID" },
   { paymentState: "PROCESSING" },
-  { paymentState: "FAILED", method: "STRIPE" },
+  { paymentState: "FAILED", method: "STRIPE", leftType: "LEFT_BY_CHOICE" }, // without a reason, a failed card owes
   { paymentState: "UNPAID", nextBillingAt: null },
   { paymentState: "UNPAID", graceAccessUntil: new Date("2099-01-01T00:00:00Z") },
 ];
@@ -120,10 +120,14 @@ for (const [name, left] of Object.entries(LEFT)) {
   });
 }
 
-test("a still-continuing student has not left, so what they owe counts again", async () => {
+test("a cancelled card that failed is owed money until staff record that the student left", async () => {
   const [cancelled, lapsed] = Object.values(LEFT).map((state) => student({ paymentState: "FAILED", method: "STRIPE", nextBillingAt: null, ...state }));
+  cancelled.leftType = lapsed.leftType = "LEFT_BY_CHOICE";
   assert.equal((await finance.financePendingExpected(NOW)).pending.students, 0);
-  cancelled.leftType = lapsed.leftType = "STILL_CONTINUING";
+  for (const leftType of [null, "CARD_FAILED", "STILL_CONTINUING"]) {
+    cancelled.leftType = lapsed.leftType = leftType;
+    assert.equal((await finance.financePendingExpected(NOW)).pending.students, 2);
+  }
   assert.equal((await finance.financePendingExpected(NOW)).pending.students, 2);
   assert.equal((await finance.financeMonthOwed(await finance.financePeriod(undefined, NOW), NOW)).pending.students, 2);
   const counts = await group.sirahOverviewCounts(DEC_7, "direct", NOW);
@@ -155,7 +159,7 @@ test("finance Coming later is the Overview's pay-later count; a passed date is p
   assert.deepEqual(await both(pk("2027-01-01T12:00:00")), [0, 6]);
 });
 
-test("the month pending card counts a still-continuing student only while their card payment has failed", async () => {
+test("month pending counts an ended student only while their card payment has failed and they have not left", async () => {
   const [cancelled, lapsed] = Object.values(LEFT);
   const marked = { leftType: "STILL_CONTINUING", method: "STRIPE", paymentState: "FAILED", nextBillingAt: null };
   student({ enrolmentState: "ACTIVE" }); // owes December
@@ -169,12 +173,12 @@ test("the month pending card counts a still-continuing student only while their 
     return [counts.pendingThisMonth, counts.pendingGraceThisMonth];
   };
   // Not counted: already paid (either ended shape), no failed payment, no
-  // marker, a full scholarship, excluded, archived, another partner's student.
+  // but left, a full scholarship, excluded, archived, another partner's student.
   for (const ended of [cancelled, lapsed]) {
     student({ ...marked, ...ended, paymentState: "PAID" });
     student({ ...marked, ...ended, paymentState: "UNPAID" });
-    student({ ...marked, ...ended, leftType: null });
-    student({ ...marked, ...ended, leftType: "CARD_FAILED" });
+    student({ ...marked, ...ended, leftType: "LEFT_BY_CHOICE" });
+    student({ ...marked, ...ended, leftType: null, leftReason: "Moved abroad" });
     student({ ...marked, ...ended, pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0 });
     student({ ...marked, ...ended, excludedAt: new Date() });
     student({ ...marked, ...ended, archivedAt: new Date() });
@@ -198,7 +202,7 @@ test("the month pending card, filter and pill agree on every shape of order", as
   const future = new Date("2099-01-07T00:00:00Z");
   const states: Row[] = [{ enrolmentState: "ACTIVE" }, { enrolmentState: "COMPLETED" }, { enrolmentState: "PENDING" }, ...Object.values(LEFT), { enrolmentState: "ACTIVE", cancelledAt: new Date(), accessEndsAt: future }];
   for (const state of states) for (const paymentState of ["PAID", "UNPAID", "FAILED", "PROCESSING", "AWAITING_REVIEW"])
-    for (const leftType of [null, "CARD_FAILED", "STILL_CONTINUING"]) for (const nextBillingAt of [null, DEC_7, future])
+    for (const leftType of [null, "LEFT_BY_CHOICE", "CARD_FAILED", "STILL_CONTINUING"]) for (const nextBillingAt of [null, DEC_7, future])
       for (const method of ["STRIPE", "JAZZCASH"]) student({ ...state, paymentState, leftType, nextBillingAt, method });
   student({ enrolmentState: "ACTIVE", pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0 });
 
@@ -219,13 +223,13 @@ test("the month pending card, filter and pill agree on every shape of order", as
     const pill = sirahMonthPill(row, billingMonth, now);
     assert.equal(pill?.paid === false, owes, shape);
   }
-  const continuing = { enrolmentState: "CANCELLED", cancelledAt: DEC_7, accessEndsAt: null, leftType: "STILL_CONTINUING", method: "STRIPE", paymentState: "FAILED", nextBillingAt: null, paidCount: 1, pricingVersion: "v", amountMinor: 1 };
+  const continuing = { enrolmentState: "CANCELLED", cancelledAt: DEC_7, accessEndsAt: null, leftType: "STILL_CONTINUING", leftReason: null, method: "STRIPE", paymentState: "FAILED", nextBillingAt: null, paidCount: 1, pricingVersion: "v", amountMinor: 1 };
   const december = { name: "December", start: DEC_7 };
   assert.deepEqual(sirahMonthPill(continuing, december, NOW), { paid: false, label: "December pending", state: "FAILED" });
   assert.equal(sirahMonthPill({ ...continuing, paymentState: "PAID" }, december, NOW), null);
 });
 
-test("the to-chase filter is month pending without open pay-later grants, and equals the Overview number", async () => {
+test("the to-chase filter leaves out open pay-later grants, and equals the Overview number", async () => {
   const future = new Date("2099-01-01T00:00:00Z"), past = new Date("2020-01-01T00:00:00Z");
   const [cancelled] = Object.values(LEFT);
   const continuing = { ...cancelled, leftType: "STILL_CONTINUING", method: "STRIPE", paymentState: "FAILED", nextBillingAt: null };
@@ -248,7 +252,7 @@ test("the to-chase filter is month pending without open pay-later grants, and eq
   assert.equal(counts.pendingThisMonth, 7, "the card still counts everyone owing");
   assert.equal(list.total, counts.pendingThisMonth - counts.pendingGraceThisMonth);
   assert.equal(counts.toChase, list.total);
-  assert.deepEqual(counts.toChaseSplit, { manual: 3, stripeRetrying: 0, stripeStopped: 2 }, "a cancelled card subscription is not retrying");
+  assert.deepEqual(counts.toChaseSplit, { manual: 3, stripe: 2 });
 
   // The in-memory client has no SQL NULL: check that empty dates are asked for by name.
   const { sirahNoActiveGraceWhere } = await import("../lib/sirah/fee-status");
@@ -265,6 +269,8 @@ test("the pill of a student who has left reads 'Left, nothing owed', unless a re
     const unpaid = order(left); // still has its December due date
     assert.equal(sirahMonthPill(unpaid, december, NOW), null, "no month pending pill");
     assert.equal(sirahLeftNothingOwed(unpaid, NOW), true);
+    // Marked as left with a failed card: no month owed, and the row shows "Left".
+    assert.equal(sirahMonthPill(order({ ...left, method: "STRIPE", paymentState: "FAILED", leftType: "LEFT_BY_CHOICE" }), december, NOW), null);
     for (const paymentState of ["AWAITING_REVIEW", "FAILED", "PAID", "REFUNDED"])
       assert.equal(sirahLeftNothingOwed(order({ ...left, paymentState }), NOW), false, paymentState);
     assert.equal(sirahLeftNothingOwed(order({ ...left, leftType: "STILL_CONTINUING" }), NOW), false);

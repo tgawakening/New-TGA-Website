@@ -65,8 +65,9 @@ import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.servic
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { FULL_SCHOLARSHIP_ORDERS, SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
 import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
-import { SIRAH_RECEIPTS_TO_APPROVE, sirahToChaseWhere, sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
-import { SIRAH_CLOSED, SIRAH_CLOSED_GROUPS, sirahClosedFilter, sirahClosedWhere, sirahLeftGroupWhere, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
+import { SIRAH_RECEIPTS_TO_APPROVE, sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
+import { SIRAH_LEFT_GROUPS, sirahLeftWhere, sirahNeedsAttentionWhere, sirahStandingFilter } from "@/lib/sirah/left-students";
+import { sirahStandingIds } from "./sirah-group.service";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
 import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
 import { planSnapshot } from "./sirah-payment-plan.service";
@@ -127,11 +128,11 @@ export async function sirahAdminOrderWhere(
   const q = (search.get("q") || "").slice(0, 150);
   const payment = search.get("payment") || "";
   const enrolment = search.get("enrolment") || "";
-  // Why a place was closed (a SIRAH_CLOSED_GROUPS value): only ever lists
-  // closed students. LEFT and CARD_CANCELLED are the Overview's two buckets.
-  const closedFilter = sirahClosedFilter(enrolment);
+  // Why a student left (a SIRAH_LEFT_GROUPS value): only ever lists students
+  // who have left. The other values here are the Overview's own cards.
+  const standingFilter = sirahStandingFilter(enrolment);
   const leftParam = search.get("leftType") || "";
-  const leftGroup = SIRAH_CLOSED_GROUPS.find((value) => value === leftParam);
+  const leftGroup = SIRAH_LEFT_GROUPS.find((value) => value === leftParam);
   if (leftParam && !leftGroup) throw new SirahError("Choose a valid leaving type.");
   const now = new Date();
   const batch = search.get("batch") || "";
@@ -169,7 +170,7 @@ export async function sirahAdminOrderWhere(
     all.push(sirahMonthOwingWhere((await currentSirahBillingMonth(now)).start, partner, now));
   // "To chase (<Month>)" and "Receipts to approve": the Overview cards' own rules.
   if (payment === "MONTH_TO_CHASE")
-    all.push(sirahToChaseWhere((await currentSirahBillingMonth(now)).start, partner, now));
+    all.push({ id: { in: await sirahStandingIds("TO_CHASE", partner, now) } });
   if (payment === "RECEIPTS_TO_APPROVE") all.push(SIRAH_RECEIPTS_TO_APPROVE);
   // Open "pay later" grants only; an expired one is not listed.
   if (payment === "GRACE_ACCESS") all.push(sirahActiveGraceWhere(now), { NOT: sirahLeftWhere(now) });
@@ -178,12 +179,11 @@ export async function sirahAdminOrderWhere(
   // received-money totals ("counted") are never narrowed by this.
   if (
     scope === "view" && !leftGroup &&
-    (enrolment === "PENDING" || (payment === "UNPAID" && !closedFilter && enrolment !== "CANCELLED"))
+    (enrolment === "PENDING" || (payment === "UNPAID" && !standingFilter && enrolment !== "CANCELLED"))
   )
     all.push({ NOT: sirahLeftWhere(now) });
-  if (leftGroup)
-    all.push(SIRAH_CLOSED, leftGroup === "STILL_CONTINUING" ? { leftType: leftGroup } : sirahLeftGroupWhere(leftGroup));
-  else if (closedFilter) all.push(sirahClosedWhere(closedFilter));
+  if (leftGroup || standingFilter)
+    all.push({ id: { in: await sirahStandingIds(leftGroup ? { left: leftGroup } : standingFilter!, partner, now) } });
   const where: Prisma.SirahOrderWhereInput = {
     course: { slug: SIRAH_SLUG },
     ...(all.length ? { AND: all } : {}),
@@ -209,7 +209,7 @@ export async function sirahAdminOrderWhere(
         ? { groupAddedAt: null }
         : {}),
     ...partnerOrderWhere(partner),
-    ...(enrolment && !closedFilter ? { enrolmentState: enrolment } : {}),
+    ...(enrolment && !standingFilter ? { enrolmentState: enrolment } : {}),
     ...(batch ? { batchCode: batch } : {}),
     ...(country ? { countryCode: country } : {}),
     ...(method === "CUSTOM_LINK"
