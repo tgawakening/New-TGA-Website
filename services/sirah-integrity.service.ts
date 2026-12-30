@@ -1,27 +1,42 @@
 /**
- * The check behind `npm run sirah:overview-debug` (scripts/sirah-overview-debug.ts).
- * READ ONLY. It sorts every direct student into Active / Pending / Left itself,
- * from the stored fields, and compares that with the Overview, student by
- * student. The rules are written out again here on purpose: do not import them
- * from lib/sirah/left-students, lib/sirah/month-owing or sirahStanding, or the
- * check would only prove that the Overview agrees with itself. Only "can open
- * the course" is shared, because the classroom's own rule is the definition.
+ * The Sīrah record check: `npm run sirah:overview-debug` by hand, and once a
+ * day through app/api/internal/sirah/integrity (.github/workflows/
+ * sirah-integrity.yml). READ ONLY. It sorts every direct student into Active /
+ * Pending / Left itself, from the stored fields, and compares that with the
+ * Overview, student by student. The rules are written out again here on
+ * purpose: do not import them from lib/sirah/left-students, lib/sirah/
+ * month-owing or sirahStanding, or the check would only prove that the Overview
+ * agrees with itself. Only "can open the course" is shared, because the
+ * classroom's own rule is the definition.
+ *
+ * A PROBLEM or MISMATCH must only ever mean a record or a rule is wrong. What
+ * is merely worth knowing is a "note", and never fails the check.
+ *
+ * Where conversions belong: no screen or script moves an existing order between
+ * paying and full scholarship (reviewApplication in
+ * services/sirah-scholarship-application.service.ts refuses a student who
+ * already has an order), so it has been done by editing the record. If one is
+ * added, it should be a single audited action beside reviewApplication that
+ * cancels any card subscription first, then in one transaction sets the fee and
+ * pricingVersion together and clears method, nextBillingAt, accessEndsAt, the
+ * cycle fields, the discount and the ledger plan. paidCount, paidMinor and the
+ * payment events are history and must stay.
  */
 import "server-only";
 import type { Prisma } from "@prisma/client";
-import { prisma } from "../lib/prisma";
-import { cycleDateLabel, dueAfterPayments } from "../lib/sirah/billing-cycle";
-import { SIRAH_SLUG } from "../lib/sirah/catalog";
-import { sirahOverviewTiers } from "../lib/sirah/overview-tiles";
-import { paymentPlanPeriods } from "../lib/sirah/payment-plan";
-import { SCHOLARSHIP_ORDER_VERSION } from "../lib/sirah/scholarship-application";
-import { currentSirahBillingMonth } from "../services/sirah-cohort.service";
-import { sirahAdminOrderWhere } from "../services/sirah-admin.service";
-import { canAccessSirah } from "../services/sirah-confirmation.service";
-import { sirahOverviewCounts, sirahStanding, type SirahStanding } from "../services/sirah-group.service";
-import { canAccessSirahWithPlan } from "../services/sirah-plan-access.service";
+import { prisma } from "@/lib/prisma";
+import { cycleDateLabel, dueAfterPayments } from "@/lib/sirah/billing-cycle";
+import { SIRAH_SLUG } from "@/lib/sirah/catalog";
+import { sirahOverviewTiers } from "@/lib/sirah/overview-tiles";
+import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
+import { SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
+import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
+import { sirahAdminOrderWhere } from "@/services/sirah-admin.service";
+import { canAccessSirah } from "@/services/sirah-confirmation.service";
+import { sirahOverviewCounts, sirahStanding, type SirahStanding } from "@/services/sirah-group.service";
+import { canAccessSirahWithPlan } from "@/services/sirah-plan-access.service";
 
-const include = { events: true, scholarshipApplications: { select: { status: true, approvedFeeMinor: true } }, paymentPlan: { include: { periods: { include: { payments: true } } } } } satisfies Prisma.SirahOrderInclude;
+const include = { events: true, ledgerPayments: { select: { id: true } }, paymentPlan: { include: { periods: { include: { payments: true } } } } } satisfies Prisma.SirahOrderInclude;
 type Order = Prisma.SirahOrderGetPayload<{ include: typeof include }>;
 type Bucket = "Active" | "Pending" | "Left";
 const BUCKETS: Bucket[] = ["Active", "Pending", "Left"];
@@ -34,13 +49,14 @@ const isStopped = (o: Order) => o.enrolmentState === "CANCELLED" || o.cancelledA
 /** Staff recorded that they left: a leaving type, or a written reason alone. */
 const recordedLeft = (o: Order) => isStopped(o) && (o.leftType ? !PAYMENT_REASONS.includes(o.leftType) : Boolean(o.leftReason));
 
-/** Payments stopped because the card failed: staff said so, or the last thing
- * Stripe reported for this student was a failed charge. */
+/** Payments stopped because the card failed: staff said so, the payment is still
+ * marked failed, or a renewal failed and nothing was paid since. (A first
+ * checkout that failed and was then abandoned is not a card that failed.) */
 function stoppedByFailedCard(o: Order) {
   if (!isStopped(o) || recordedLeft(o)) return false;
   if (o.leftType) return true;
   const last = [...o.events].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()).at(-1);
-  return o.method === "STRIPE" && (o.paymentState === "FAILED" || last?.kind === "FAILED");
+  return o.method === "STRIPE" && (o.paymentState === "FAILED" || (o.paidCount > 0 && last?.kind === "FAILED"));
 }
 
 /** Why a student whose payments are not stopped owes a fee; null = nothing in
@@ -69,12 +85,23 @@ function coveredBy(o: Order, monthStart: Date, now: Date): SirahStanding {
   return o.graceAccessUntil && o.graceAccessUntil > now && o.enrolmentState !== "CANCELLED" ? "PAY_LATER" : "DUE";
 }
 
+/** Verified payments on record. */
+const received = (o: Order) => o.events.filter((event) => event.kind === "FIRST" || event.kind === "RENEWAL").length;
+
 const tally = <T extends string>(keys: readonly T[], values: T[]) =>
   Object.fromEntries(keys.map((key) => [key, values.filter((value) => value === key).length])) as Record<T, number>;
 
-/** Prints the report. True only when every check passed. */
-export async function checkSirahOverview(now: Date, print: (line: string) => void = console.log) {
+/** The report, and whether every check passed. A payment or an approval landing
+ * while it reads would look like a mismatch, so a failure counts only if a
+ * second reading fails too. */
+export async function checkSirahOverview(now?: Date) {
+  const first = await readOnce(now ?? new Date());
+  return first.ok ? first : readOnce(now ?? new Date());
+}
+
+async function readOnce(now: Date) {
   let failed = 0;
+  const lines: string[] = [], print = (text: string) => { lines.push(text); };
   const line = (label: string, value: number | string) => print(`  ${label.padEnd(52)}${String(value).padStart(6)}`);
   const check = (label: string, mine: number, shown: number) => {
     if (mine !== shown) failed++;
@@ -98,10 +125,11 @@ export async function checkSirahOverview(now: Date, print: (line: string) => voi
     const buckets: Bucket[] = [], cardFailed = stoppedByFailedCard(o);
     const owes = isStopped(o) ? (cardFailed ? "Stripe cancelled, or stopped, after a failed card" : null) : owesBecause(o, now);
     // Each question is asked on its own, so a student can land in two or none.
-    if (access) buckets.push("Active");
+    // A recorded reason for leaving wins over paid access that is still running.
+    if (access && !recordedLeft(o)) buckets.push("Active");
     if (!access && !recordedLeft(o) && owes) buckets.push("Pending");
     if (recordedLeft(o) || (isStopped(o) && !access && !cardFailed)) buckets.push("Left");
-    return { o, buckets, owes, planOnly: access && !canAccessSirah(o, now), standing: await sirahStanding(o, month.start, now) };
+    return { o, access, buckets, owes, planOnly: access && !canAccessSirah(o, now), standing: await sirahStanding(o, month.start, now) };
   }));
   type RowOf = (typeof rows)[number];
   const inBucket = (bucket: Bucket) => rows.filter((row) => row.buckets.includes(bucket));
@@ -115,17 +143,20 @@ export async function checkSirahOverview(now: Date, print: (line: string) => voi
 
   print("\n1. Every student sorted from the stored fields");
   line("Students", rows.length);
-  line("Active: can open the course now", active.length);
+  line("Active: can open the course, and has not left", active.length);
   if (active.some((row) => row.planOnly)) line("  of these, through a paid period on a payment plan", active.filter((row) => row.planOnly).length);
   line("Pending: owes, cannot open the course", pending.length);
   for (const cause of [...new Set(pending.map((row) => row.owes!))].sort()) line(`  ${cause}`, pending.filter((row) => row.owes === cause).length);
   line("Left: genuine departure", left.length);
   line("  reason recorded by staff", left.filter((row) => recordedLeft(row.o)).length);
   line("  payments stopped, no failed card, access over", left.filter((row) => !recordedLeft(row.o)).length);
+  const stillOpen = left.filter((row) => row.access);
+  if (stillOpen.length) print("  note: left, but the access they paid for has not run out yet:");
+  for (const reference of references(stillOpen, fields)) print(`    ${reference}`);
 
   print("\n2. Each student in exactly one group");
   problem("In two groups", references(rows.filter((row) => row.buckets.length > 1), (row) => `  ${row.buckets.join(" and ")}`),
-    "Recorded as left, but can still open the course. The Overview shows them as Left.");
+    "The rules above contradict each other for these students.");
   problem("In no group", references(rows.filter((row) => !row.buckets.length), fields),
     "Cannot open the course, has not left, and nothing in the record says they owe.");
 
@@ -176,22 +207,37 @@ export async function checkSirahOverview(now: Date, print: (line: string) => voi
   adds("Left = its reasons", LEFT_REASONS.map((reason) => c.leftBreakdown[reason]), card("Left"));
   adds("Total = Active + Pending + Left", BUCKETS.map(card), card("Total registered"));
 
-  // Moved to a free place from a paying plan: what is left on the order.
-  print("\n6. Full scholarships that still carry an earlier paying plan");
-  const leftovers = rows.filter(({ o }) => isFree(o) && (o.method || o.paidCount || o.nextBillingAt || o.paymentPlan || o.providerSubscriptionId));
-  line("Students", leftovers.length);
-  for (const row of leftovers) print(`  ${row.o.reference}  ${row.buckets.join(" and ") || "no group"}${fields(row)}${row.o.paymentPlan ? ", old payment plan" : ""}${row.o.providerSubscriptionId ? ", old card subscription" : ""}`);
-  problem("Free place, not cancelled, but shut out", references(rows.filter(({ o, buckets }) => isFree(o) && !isStopped(o) && (!o.programmeEnd || o.programmeEnd > now) && !buckets.includes("Active"))), "A full scholarship always has access.");
-  const stopped = rows.filter(({ o, buckets }) => isFree(o) && isStopped(o) && !recordedLeft(o) && !buckets.includes("Active"));
-  if (stopped.length) print("  note: cancelled free places with no leaving reason. If the cancellation was only their old payments, they need their place back:");
-  for (const reference of references(stopped)) print(`    ${reference}`);
-  const unmarked = rows.filter(({ o }) => !isFree(o) && (o.amountMinor === 0 || o.scholarshipApplications.some((a) => a.status === "APPROVED" && a.approvedFeeMinor === 0)));
-  if (unmarked.length) print("  note: approved free, or no fee, but not stored as a full scholarship, so still treated as paying:");
-  for (const row of unmarked) print(`    ${row.o.reference}  ${row.buckets.join(" and ") || "no group"}${fields(row)}`);
+  print("\n6. Full scholarships");
+  const programmeOn = ({ o }: RowOf) => !isStopped(o) && (!o.programmeEnd || o.programmeEnd > now);
+  problem("Shut out of the course", references(rows.filter((row) => isFree(row.o) && programmeOn(row) && !row.access), fields),
+    "A full scholarship always has access.");
+  // Stripe or PayPal would go on charging, and the end of that subscription would close the free place.
+  problem("Old card subscription still attached", references(rows.filter((row) => isFree(row.o) && programmeOn(row) && row.o.providerSubscriptionId), fields),
+    "Cancel it with the provider and clear it from the record.");
+  // No fee, never paid anything, and not stored as a scholarship: locked out as if they owed.
+  problem("No fee, but not stored as a full scholarship", references(rows.filter((row) => row.o.amountMinor <= 0 && !isFree(row.o) && programmeOn(row) && !received(row.o) && !row.o.ledgerPayments.length), fields),
+    "Store it as a full scholarship, or set the fee.");
+  // Harmless: neither access, the daily job nor the counts read these for a free place.
+  const leftovers = rows.filter((row) => isFree(row.o) && programmeOn(row) && (row.o.method || row.o.nextBillingAt || row.o.paymentPlan));
+  if (leftovers.length) print("  note: has access, with details of an earlier paying plan that can be tidied:");
+  for (const row of leftovers) print(`    ${row.o.reference}${fields(row)}${row.o.paymentPlan ? ", old payment plan" : ""}`);
+  // Their old card subscription ending may be all that closed the place.
+  const closedByCard = rows.filter(({ o, access }) => isFree(o) && isStopped(o) && !recordedLeft(o) && !access && o.providerSubscriptionId);
+  if (closedByCard.length) print("  note: closed with no leaving reason, after an old card subscription. Check they really left:");
+  for (const reference of references(closedByCard)) print(`    ${reference}`);
 
-  print("\n7. Who is in Pending, and why");
+  // Every verified payment adds one event and one to paidCount, together. A
+  // student approved from a payment plan has theirs in the ledger instead, and a
+  // free place owes no history.
+  print("\n7. Payments recorded");
+  problem("Marked paid, with no payment on record", references(rows.filter(({ o }) => !isFree(o) && o.paymentState === "PAID" && !received(o) && !o.ledgerPayments.length), fields),
+    "Find the payment and record it, or correct the status.");
+  problem("Paid count differs from the payments recorded", references(rows.filter(({ o }) => !isFree(o) && o.paidCount !== received(o)), (row) => `  paid count ${row.o.paidCount}, payments recorded ${received(row.o)}`),
+    "The paid count decides access and the next due month.");
+
+  print("\n8. Who is in Pending, and why");
   for (const row of pending) print(`  ${row.o.reference}  ${row.owes}${fields(row)}`);
 
   print(failed ? `\nNOT all agree: ${failed} check${failed === 1 ? "" : "s"} failed, listed above.` : "\nAll agree.");
-  return failed === 0;
+  return { ok: failed === 0, failed, report: lines.join("\n") };
 }

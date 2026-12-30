@@ -87,6 +87,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:sirah-records
 
+      - name: test:sirah-overview-check
+        # In-memory database; the daily record check passes healthy records and
+        # catches each kind of bad one.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-overview-check
+
       - name: test:dashboard-admin-link
         # Pure check: the dashboard Admin Panel link follows the signed-in account.
         if: ${{ !cancelled() }}

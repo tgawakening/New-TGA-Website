@@ -11,12 +11,13 @@ installFakePrisma();
 const pk = (iso: string) => new Date(`${iso}+05:00`);
 const NOW = pk("2026-12-31T12:00:00"), DEC_7 = pk("2026-12-07T00:00:00"), JAN_7 = pk("2027-01-07T00:00:00");
 
-let check: typeof import("./sirah-overview-check").checkSirahOverview;
-before(async () => { ({ checkSirahOverview: check } = await import("./sirah-overview-check")); });
+let check: typeof import("../services/sirah-integrity.service").checkSirahOverview;
+before(async () => { ({ checkSirahOverview: check } = await import("../services/sirah-integrity.service")); });
 
 let courseId = "", next = 0;
-/** A manual monthly student who has paid December, unless overridden. */
-function student(overrides: Row = {}, lastEvent = "FIRST") {
+/** A manual monthly student who has paid December, unless overridden, with one
+ * payment event for each month in paidCount, then `lastEvent` if it is not one. */
+function student(overrides: Row = {}, lastEvent = "") {
   const user = { id: randomUUID(), fullName: "Private Name", email: "private@example.test" };
   table("user").push(user);
   const row: Row = {
@@ -27,7 +28,9 @@ function student(overrides: Row = {}, lastEvent = "FIRST") {
     createdAt: pk("2026-11-01T00:00:00"), updatedAt: NOW, ...overrides,
   };
   table("sirahOrder").push(row);
-  table("sirahPaymentEvent").push({ id: randomUUID(), orderId: row.id, kind: lastEvent, provider: row.method, amountMinor: 0, currency: "PKR", createdAt: pk("2026-12-07T12:00:00") });
+  const event = (kind: string, createdAt: Date) => table("sirahPaymentEvent").push({ id: randomUUID(), orderId: row.id, kind, provider: row.method, amountMinor: 0, currency: "PKR", createdAt });
+  for (let i = 0; i < Number(row.paidCount); i++) event(i ? "RENEWAL" : "FIRST", new Date(pk("2026-11-07T12:00:00").getTime() + i * 86400000));
+  if (lastEvent) event(lastEvent, pk("2026-12-07T12:00:00"));
   return row.reference as string;
 }
 const stopped = { cancelledAt: pk("2026-12-20T00:00:00"), nextBillingAt: null };
@@ -60,9 +63,9 @@ beforeEach(() => {
 const snapshot = () => JSON.stringify([...tables].filter(([, rows]) => rows.length));
 
 async function run() {
-  const lines: string[] = [], stored = snapshot();
-  const ok = await check(NOW, (line) => lines.push(line));
-  const text = lines.join("\n");
+  const stored = snapshot();
+  const { ok, failed, report: text } = await check(NOW);
+  assert.equal(ok, failed === 0);
   assert.equal(snapshot(), stored, "nothing is written");
   assert.ok(!/Private Name|private@/.test(text), "no names or emails");
   assert.equal(ok, text.endsWith("\nAll agree."));
@@ -76,12 +79,59 @@ test("every ordinary shape agrees, and the groups add up", async () => {
   assert.match(text, /Pending = manual \+ Stripe: 2 \+ 2 = 4/);
 });
 
-test("recorded as left but still able to open the course: in two groups", async () => {
-  const reference = student({ ...stopped, accessEndsAt: JAN_7, leftType: "LEFT_BY_CHOICE" });
+test("healthy records never fail a check", async () => {
+  const cycle = { cycleBillingDay: 7, cycleGraceDay: 15, cycleFirstDueAt: DEC_7 };
+  // Left by choice while the month they paid for is still running.
+  const leaving = student({ ...stopped, accessEndsAt: JAN_7, leftType: "LEFT_BY_CHOICE" });
+  // Approved as free once, now paying a real fee with three real payments.
+  const paying = student({ paidCount: 3, amountMinor: 350000, nextBillingAt: pk("2027-02-07T00:00:00") });
+  table("sirahScholarshipApplication").push({ id: "app", orderId: table("sirahOrder").at(-1)!.id, status: "APPROVED", approvedFeeMinor: 0 });
+  // Approved from a payment plan: the money is in the ledger, so no event and no count.
+  student({ paidCount: 0, nextBillingAt: null, enrolmentState: "ACTIVE", graceAccessUntil: JAN_7 });
+  table("sirahLedgerPayment").push({ id: "ledger", orderId: table("sirahOrder").at(-1)!.id, currency: "PKR", amountMinor: 300000, method: "JAZZCASH", receivedAt: NOW });
+  // A free place whose paid count was cleared, or whose status reads paid.
+  const free = { pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0, plan: "ANNUAL", method: null, nextBillingAt: null };
+  student({ ...free, paidCount: 0 }, "FIRST");
+  // A first checkout failed, was abandoned, and staff then cancelled the sign-up.
+  student({ method: "STRIPE", ...stopped, enrolmentState: "CANCELLED", paymentState: "UNPAID", paidCount: 0 }, "FAILED");
+  // Partly refunded, all twelve months paid, payments stopped after paying December.
+  student({ refundedMinor: 1000 }, "REFUND");
+  student({ paidCount: 12, nextBillingAt: null, ...cycle });
+  student({ method: "STRIPE", ...stopped, ...cycle, paidCount: 2, accessEndsAt: JAN_7 });
+  const { ok, text } = await run();
+  assert.ok(ok, text);
+  assert.match(text, new RegExp(`has not run out yet:\\n    ${leaving}  `));
+  assert.ok(!text.includes(paying), "a paying student is not mentioned at all");
+});
+
+test("each kind of bad record is named", async () => {
+  const expected: [string, string][] = [
+    ["Marked paid, with no payment on record", student({ paidCount: 0 })],
+    ["No fee, but not stored as a full scholarship", student({ ...unpaid, paidCount: 0, amountMinor: 0, nextBillingAt: null })],
+    ["Old card subscription still attached", student({ pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0, method: "STRIPE", providerSubscriptionId: "sub_1" })],
+  ];
+  const wrongCount = student();
+  table("sirahOrder").at(-1)!.paidCount = 3;
   const { ok, text } = await run();
   assert.equal(ok, false);
-  assert.match(text, new RegExp(`In two groups: 1[^]*${reference}  Active and Left`));
-  assert.match(text, /MISMATCH  Active: independent 6, Overview 5/);
+  for (const [title, reference] of [...expected, ["Paid count differs from the payments recorded", wrongCount]])
+    assert.match(text, new RegExp(`PROBLEM   ${title}: 1\\. [^\\n]*\\n +${reference}  `));
+});
+
+test("the daily endpoint needs the secret, and answers without naming a record", async () => {
+  process.env.ADMIN_API_TOKEN = "test-token";
+  const { POST } = await import("../app/api/internal/sirah/integrity/route");
+  const call = (token?: string) => POST(new Request("https://example.test/api", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {} }));
+  assert.equal((await call()).status, 401);
+  assert.equal((await call("wrong")).status, 401);
+  const reference = student({ paidCount: 0 });
+  const logged: string[] = [], original = console.error;
+  console.error = (text: string) => { logged.push(text); };
+  const response = await call("test-token").finally(() => { console.error = original; });
+  assert.equal(response.status, 409);
+  const body = await response.text();
+  assert.ok(!body.includes("REF-"), body);
+  assert.ok(logged.join().includes(reference));
 });
 
 test("paid up but shut out: in no group, shown as To check, never as Pending", async () => {
@@ -100,14 +150,15 @@ test("moved from a paying plan to a full scholarship: Active, owes nothing, and 
   const { ok, text } = await run();
   assert.ok(ok, text);
   assert.match(text, /Total = Active \+ Pending \+ Left: 6 \+ 4 \+ 4 = 14/);
-  assert.match(text, new RegExp(`earlier paying plan\\n  Students +1\\n  ${moved}  Active`));
+  assert.match(text, new RegExp(`earlier paying plan that can be tidied:\\n    ${moved}  MONTHLY`));
 });
 
-test("a cancelled free place stays closed, and is pointed out", async () => {
-  const reference = student({ ...stopped, enrolmentState: "CANCELLED", pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0 });
+test("a free place closed after an old card subscription is pointed out, one staff cancelled is not", async () => {
+  const free = { ...stopped, enrolmentState: "CANCELLED", pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0 };
+  const card = student({ ...free, method: "STRIPE", providerSubscriptionId: "sub_1" }), staff = student(free);
   const { ok, text } = await run();
   assert.ok(ok, text);
-  assert.match(text, new RegExp(`cancelled free places with no leaving reason[^]*${reference}`));
+  assert.ok(text.includes(card) && !text.includes(staff));
 });
 
 test("the Pending card opens exactly the students it counts, never a paid one on a plan", async () => {

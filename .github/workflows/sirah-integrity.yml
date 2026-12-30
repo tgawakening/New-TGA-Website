@@ -1,0 +1,52 @@
+name: Sīrah record check
+
+# Once a day, asks the site to check every student record against the Overview
+# (the same read-only check as `npm run sirah:overview-debug`). The run fails
+# when a record needs attention, so GitHub notifies the owner. This log is
+# public: it only ever says passed or failed. To see which records, run
+# `npm run sirah:overview-debug` in the production console, or read the
+# server log ("[sirah-integrity]"). Reuses the ADMIN_API_TOKEN secret.
+
+on:
+  schedule:
+    # 03:40 UTC, 08:40 in Pakistan. Scheduled runs only fire from main.
+    - cron: "40 3 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: sirah-integrity
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: POST sirah/integrity
+        env:
+          ADMIN_API_TOKEN: ${{ secrets.ADMIN_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ADMIN_API_TOKEN:-}" ]; then
+            echo "::error::ADMIN_API_TOKEN secret is not set."
+            exit 1
+          fi
+          code=$(curl -sS \
+            --max-time 120 \
+            -o /dev/null \
+            -w "%{http_code}" \
+            -X POST \
+            -H "Authorization: Bearer ${ADMIN_API_TOKEN}" \
+            https://tga-awakening.com/api/internal/sirah/integrity)
+          if [ "${code}" = "200" ]; then
+            echo "All student records agree."
+          elif [ "${code}" = "409" ]; then
+            echo "::error::A student record needs attention. Run 'npm run sirah:overview-debug' in the production console."
+            exit 1
+          else
+            echo "::error::The check could not run (HTTP ${code})."
+            exit 1
+          fi

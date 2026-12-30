@@ -102,7 +102,7 @@ function attach(row: Row, shape?: Row) {
     } else if (key === "periods" && "orderId" in row) {
       out[key] = table("sirahPaymentPeriod").filter((period) => period.planId === row.id).map((period) => ({ ...period, payments: table("sirahLedgerPayment").filter((payment) => payment.periodId === period.id).map((payment) => ({ ...payment })) }));
     } else if (!(key in row)) {
-      const child = key === "audits" ? "sirahAudit" : key === "events" ? "sirahPaymentEvent" : key === "notifications" ? "sirahNotification" : key === "receipts" ? "sirahReceipt" : "";
+      const child = key === "audits" ? "sirahAudit" : key === "events" ? "sirahPaymentEvent" : key === "notifications" ? "sirahNotification" : key === "receipts" ? "sirahReceipt" : key === "ledgerPayments" ? "sirahLedgerPayment" : "";
       out[key] = child ? table(child).filter((r) => r.orderId === row.id).map((r) => ({ ...r })) : [];
     }
   }
