@@ -110,7 +110,7 @@ export async function sirahStanding(order: SirahOrder, monthStart: Date, now: Da
  * needs a payment on record, since its fee is booked as this month's
  * revenue. The two sets never overlap. The "<month> paid" card is wider
  * (every active payer who does not owe, annual payers included), and so is
- * the "<month> pending" card (lapsed access included, sirahMonthOwingWhere):
+ * the "To chase" card (lapsed access included, sirahMonthOwingWhere):
  * see sirahOverviewCounts.
  */
 export function sirahBillingMonthSets(monthStart: Date, partner = "all") {

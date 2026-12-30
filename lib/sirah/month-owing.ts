@@ -5,7 +5,7 @@ import { sirahContinuingOwes, sirahContinuingOwesWhere, sirahHasEnded } from "./
 import { partnerOrderWhere } from "./partners";
 import { FULL_SCHOLARSHIP_ORDERS } from "./scholarship-application";
 
-/* Who owes the current billing month: the Overview "<Month> pending" card, the
+/* Who owes the current billing month: the Overview "To chase" card (less pay-later), the
  * Students list filter and the pill, from one rule. Pure and client-safe. */
 
 /**
@@ -25,7 +25,7 @@ const ENROLLED = [
 
 /**
  * Every paying student who owes the billing month, whether or not their
- * course access has lapsed: the Overview "<month> pending" card. The same
+ * course access has lapsed: the Overview "To chase" card, before pay-later grants are taken off. The same
  * month-aware rule as the "<Month> pending" pill in the Students list
  * (lib/sirah/fee-status.ts): a next billing date on or before the month's
  * billing day. Full scholarships, cancelled, excluded and archived orders

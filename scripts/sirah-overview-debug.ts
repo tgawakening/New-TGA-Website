@@ -17,7 +17,7 @@ import { INCLUDED_ORDERS } from "../lib/sirah/admin-records";
 import { cycleAccessCeiling, cycleDateLabel, orderCycle } from "../lib/sirah/billing-cycle";
 import { SIRAH_SLUG } from "../lib/sirah/catalog";
 import { sirahGraceAccessActive, sirahIsFullScholarship } from "../lib/sirah/fee-status";
-import { sirahOverviewReconcileCaption } from "../lib/sirah/overview-tiles";
+import { sirahOverviewTiers } from "../lib/sirah/overview-tiles";
 import { partnerOrderWhere } from "../lib/sirah/partners";
 import { SCHOLARSHIP_ORDER_VERSION } from "../lib/sirah/scholarship-application";
 import { isManualMonthlyMethod } from "../lib/sirah/standard-monthly";
@@ -57,8 +57,8 @@ async function main() {
   console.log(JSON.stringify(c, null, 2));
   line("activeOwing (activePaying - paidThisMonth)", c.activePaying - c.paidThisMonth);
 
-  console.log("\n1. The line on the Overview");
-  console.log(`  ${sirahOverviewReconcileCaption(c, month.monthName)}`);
+  console.log("\n1. The lines on the Overview");
+  for (const { title, caption } of Object.values(sirahOverviewTiers(c, month.monthName, true))) console.log(`  ${title}: ${caption}`);
   const active = c.accessPaid + c.accessScholarships + c.accessPayLater + c.accessDue;
   const total = c.withAccess + c.left + c.lockedOut + c.cancelledNotLeft;
   console.log(active === c.withAccess && total === c.total ? "  Both sums add up." : `  DOES NOT ADD UP: active ${active} / ${c.withAccess}, total ${total} / ${c.total}`);

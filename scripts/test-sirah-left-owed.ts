@@ -223,8 +223,8 @@ test("the to-chase filter is month pending without open pay-later grants, and eq
   const counts = await group.sirahOverviewCounts(undefined, "direct", new Date());
   assert.equal(counts.pendingThisMonth, 7, "the card still counts everyone owing");
   assert.equal(list.total, counts.pendingThisMonth - counts.pendingGraceThisMonth);
-  const { sirahPendingSplitHint } = await import("../lib/sirah/overview-tiles");
-  assert.ok(sirahPendingSplitHint(counts, "December").endsWith(`, ${list.total} to chase`));
+  const { sirahToChase } = await import("../lib/sirah/overview-tiles");
+  assert.equal(sirahToChase(counts), list.total);
 
   // The in-memory client has no SQL NULL: check that empty dates are asked for by name.
   const { sirahNoActiveGraceWhere } = await import("../lib/sirah/fee-status");

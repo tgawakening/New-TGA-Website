@@ -1,7 +1,68 @@
+/* The Overview's three tiers: standing (with coverage nested in it) and action. */
+.tier {
+  margin-top: 1.6rem;
+}
+
+.tier h3,
+.nested h4 {
+  margin: 0;
+  color: var(--ai-fg-102844, #102844);
+  font-family: var(--display, inherit);
+  font-weight: 600;
+}
+
+.tier h3 {
+  font-size: 1.125rem;
+}
+
+.nested h4 {
+  font-size: 1rem;
+}
+
 .grid {
   display: grid;
   gap: 0.9rem;
-  margin-top: 1.2rem;
+  margin-top: 0.8rem;
+}
+
+/* Label, number and subtitle line up across a row, however far they wrap. */
+.grid > .tile {
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+}
+
+/* Active, and the panel of its parts below, share one accent. */
+.standing > .tile:nth-child(2) {
+  border-color: var(--ai-bg-2f8a5b, #2f8a5b);
+}
+
+.nested {
+  margin: 1rem 0 0 1rem;
+  padding: 0.9rem 1rem;
+  border-left: 3px solid var(--ai-bg-2f8a5b, #2f8a5b);
+  border-radius: 0 var(--r-lg, 1.1rem) var(--r-lg, 1.1rem) 0;
+  background: var(--ai-bg-f4f8fc, #f4f8fc);
+}
+
+.parts > .tile {
+  padding: 0.7rem 0.85rem;
+  box-shadow: none;
+}
+
+.parts > a.tile::after {
+  top: 0.6rem;
+  right: 0.85rem;
+}
+
+.parts .value {
+  font-size: 1.35rem;
+}
+
+.action {
+  padding: 1.1rem 1.15rem;
+  border: 1px solid var(--adm-warn-line, #f0d29b);
+  border-radius: var(--r-lg, 1.1rem);
+  background: var(--ai-bg-fff4e0, #fff4e0);
 }
 
 .tile {
@@ -62,9 +123,9 @@ a.tile:focus-visible {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-.reconcile {
+.caption {
   margin: 0.75rem 0 0;
-  color: var(--ai-fg-667c92, #667c92);
+  color: var(--ai-fg-36526f, #36526f);
   font-size: 0.8125rem;
 }
 
@@ -137,14 +198,36 @@ a.tile:focus-visible {
   background: var(--ai-bg-c3cfdd, #c3cfdd);
 }
 
+/* Linked tiles keep their label clear of the arrow. */
+a.tile .label {
+  padding-right: 1.2rem;
+}
+
 @media (min-width: 700px) {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .standing > .tile:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .parts {
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  }
 }
 
-@media (min-width: 1100px) {
-  .grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+@media (min-width: 1200px) {
+  .standing {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .standing > .tile:first-child {
+    grid-column: auto;
+  }
+
+  /* Starts under Active, the second of the five columns. */
+  .nested {
+    margin-left: calc((100% + 0.9rem) / 5);
   }
 }

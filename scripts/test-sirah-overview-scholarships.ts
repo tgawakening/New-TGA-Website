@@ -11,7 +11,7 @@ import test, { before, beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { installFakePrisma, table, tables, defaults, type Row } from "./fixtures/fake-prisma";
 import { DEFAULT_SIRAH_CYCLE as C, billingMonthWindow } from "../lib/sirah/billing-cycle";
-import { sirahOverviewReconcileCaption, sirahOverviewTiles, sirahPendingSplitHint } from "../lib/sirah/overview-tiles";
+import { sirahOverviewTiers, sirahToChase } from "../lib/sirah/overview-tiles";
 import { SCHOLARSHIP_ORDER_VERSION } from "../lib/sirah/scholarship-application";
 
 installFakePrisma();
@@ -184,30 +184,28 @@ test("a zero-fee scholarship moves only Scholarships and Active students", async
   assertReconciles(withOne);
 });
 
-test("the funnel cards are in order and the month labels follow the billing month", () => {
+test("the three tiers are in order, add up, and follow the billing month", () => {
   const counts = { total: 26, withAccess: 8, accessPaid: 4, accessScholarships: 3, accessPayLater: 1, accessDue: 0, lockedOut: 5, cancelledNotLeft: 2, pendingThisMonth: 3, pendingGraceThisMonth: 1, needsReview: 1, left: 11, leftBreakdown: { LEFT_BY_CHOICE: 6, CARD_FAILED: 3, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 2 } };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
   const after = billingMonthWindow(pk("2027-01-07T00:00:00"), C);
-  const decTiles = sirahOverviewTiles(counts, before.monthName, true);
-  assert.deepEqual(decTiles.map((t) => t.label), [
-    "Total registered", "Active students", "December paid", "December pending", "Paying later (granted)", "Scholarships", "Needs attention", "Left students",
-  ]);
-  assert.deepEqual(decTiles.map((t) => t.value), [26, 8, 4, 3, 1, 3, 1, 11]);
-  assert.equal(decTiles[0].hint, "All direct registrations");
-  assert.equal(decTiles[1].hint, "Can open the course now");
-  assert.equal(decTiles[3].hint, "3 owe December - 1 with a pay-later arrangement, 2 to chase");
-  assert.equal(decTiles[3].href, "/admin/sirah?payment=MONTH_TO_CHASE");
-  assert.deepEqual(decTiles[4], { label: "Paying later (granted)", value: 1, hint: "Not paid yet, with LMS access granted until a set date", href: "/admin/sirah?payment=GRACE_ACCESS" });
-  assert.deepEqual(decTiles[5], { label: "Scholarships", value: 3, hint: "On full scholarship, with course access", href: null });
-  assert.deepEqual(decTiles[7], { label: "Left students", value: 11, hint: "6 by choice, 3 card failed, 2 not marked", href: "/admin/sirah?enrolment=LEFT" });
-  assert.equal(sirahOverviewReconcileCaption(counts, before.monthName), "Total 26 = Active 8 + Left 11 + Locked out or cancelled 7 (5 locked out, 2 cancelled but not counted as left). Active 8 = December paid 4 + scholarships 3 + pay later 1.");
-  assert.equal(sirahOverviewReconcileCaption({ ...counts, total: 26, withAccess: 10, accessDue: 2, cancelledNotLeft: 0 }, "January"), "Total 26 = Active 10 + Left 11 + Locked out 5. Active 10 = January paid 4 + scholarships 3 + pay later 1 + January due but access still open 2.");
-  const janTiles = sirahOverviewTiles(counts, after.monthName, true);
-  assert.equal(janTiles[2].label, "January paid");
-  assert.equal(janTiles[3].label, "January pending");
-  assert.equal(janTiles[3].hint, "3 owe January - 1 with a pay-later arrangement, 2 to chase");
+  const cards = (tier: { tiles: { label: string; value: number }[] }) => tier.tiles.map((t) => [t.label, t.value]);
+  const { standing, coverage, action } = sirahOverviewTiers(counts, before.monthName, true);
+  assert.equal(standing.title, "Where our 26 students stand");
+  assert.deepEqual(cards(standing), [["Total registered", 26], ["Active", 8], ["Locked out", 5], ["Left", 11], ["Cancelled, still in a paid period", 2]]);
+  assert.equal(standing.caption, "Every student is in exactly one group: 8 + 11 + 5 + 2 = 26.");
+  assert.equal(standing.tiles[3].hint, "No longer on the course: 6 by choice, 3 card failed, 2 not marked");
+  assert.equal(coverage.title, "How the 8 active are covered");
+  assert.deepEqual(cards(coverage), [["December paid", 4], ["Scholarships", 3], ["Pay-later granted", 1]]);
+  assert.equal(coverage.caption, "These three make up the 8 active: 4 + 3 + 1 = 8.");
+  assert.deepEqual(cards(action), [["To chase", 2], ["Receipts to review", 1]]);
+  assert.deepEqual(action.tiles.map((t) => t.href), ["/admin/sirah?payment=MONTH_TO_CHASE", "/admin/sirah/payments"]);
+  // From the billing day to the grace day some are due with access still open:
+  // they get a card of their own, so the parts still add up to Active.
+  const january = sirahOverviewTiers({ ...counts, total: 28, withAccess: 10, accessDue: 2 }, after.monthName, true);
+  assert.deepEqual(cards(january.coverage), [["January paid", 4], ["Scholarships", 3], ["Pay-later granted", 1], ["January due", 2]]);
+  assert.equal(january.coverage.caption, "These four make up the 10 active: 4 + 3 + 1 + 2 = 10.");
   // Community leads get no student links.
-  assert.ok(sirahOverviewTiles(counts, "December", false).every((t) => t.href === null));
+  assert.ok(Object.values(sirahOverviewTiers(counts, "December", false)).every((tier) => tier.tiles.every((t) => t.href === null)));
 });
 
 test("December pending splits into pay-later (open grant, PENDING included) and to chase; an expired grant is to chase", async () => {
@@ -226,7 +224,7 @@ test("December pending splits into pay-later (open grant, PENDING included) and 
   const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-01T00:00:00"));
   assert.equal(later.pendingThisMonth, 4);
   assert.equal(later.pendingGraceThisMonth, 0);
-  assert.equal(sirahPendingSplitHint(counts, "December"), "4 owe December - 2 with a pay-later arrangement, 2 to chase");
+  assert.equal(sirahToChase(counts), 2);
 });
 
 test("Active students counts course access (the classroom rule), not an ACTIVE enrolment", async () => {
@@ -254,9 +252,8 @@ test("Active students counts course access (the classroom rule), not an ACTIVE e
   assert.equal(counts.pendingThisMonth, 5);
   assert.equal(counts.pendingGraceThisMonth, 1);
   assert.equal(counts.scholarships, 1);
-  const tiles = sirahOverviewTiles({ ...counts, needsReview: 0 }, "December", true);
-  assert.equal(tiles[1].label, "Active students");
-  assert.equal(tiles[1].value, 4);
+  const active = sirahOverviewTiers(counts, "December", true).standing.tiles[1];
+  assert.deepEqual([active.label, active.value], ["Active", 4]);
   // Once the grant passes, that student drops out of Active students too.
   const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-01T00:00:00"));
   assert.equal(later.withAccess, 3);

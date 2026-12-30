@@ -4,12 +4,37 @@ import { sirahOverviewCounts } from "@/services/sirah-group.service";
 import { SirahFeeMonthCard } from "@/components/sirah/admin-fee-month";
 import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
 import { sirahFeeMonthTotals } from "@/services/sirah-fee-month.service";
-import { sirahOverviewReconcileCaption, sirahOverviewTiles } from "@/lib/sirah/overview-tiles";
+import { sirahOverviewTiers, type SirahOverviewTile } from "@/lib/sirah/overview-tiles";
 import styles from "@/components/sirah/admin-overview.module.css";
 
 export const dynamic = "force-dynamic";
 
 const number = (value: number) => value.toLocaleString("en-GB");
+
+function Tiles({ tiles, className }: { tiles: SirahOverviewTile[]; className: string }) {
+  return (
+    <div className={className}>
+      {tiles.map((tile) => {
+        const body = (
+          <>
+            <span className={styles.label}>{tile.label}</span>
+            <span className={styles.value}>{number(tile.value)}</span>
+            <span className={styles.hint}>{tile.hint}</span>
+          </>
+        );
+        return tile.href ? (
+          <a key={tile.label} href={tile.href} className={styles.tile}>
+            {body}
+          </a>
+        ) : (
+          <div key={tile.label} className={styles.tile}>
+            {body}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 /** TGA's own (direct) students only: referral-partner students, their
  * counts and their revenue split are on the Partners page. */
@@ -17,7 +42,7 @@ export default async function SirahOverviewPage() {
   const access = await getSirahWorkspaceAccess();
   if (!access) redirect("/admin/sirah/login");
   // One billing month (the cohort billing day to the next, Pakistan time)
-  // for "<month> pending" and the revenue card, so both name the same month
+  // for the month cards and the revenue card, so both name the same month
   // and turn over together on the billing day.
   const now = new Date();
   const billing = await currentSirahBillingMonth(now);
@@ -34,7 +59,7 @@ export default async function SirahOverviewPage() {
   const canViewStudents = access.role !== "COMMUNITY_LEAD";
   const groupTotal = counts.groupAdded + counts.groupNotAdded;
   const addedShare = groupTotal ? Math.round((counts.groupAdded / groupTotal) * 100) : 0;
-  const tiles = sirahOverviewTiles(counts, billing.monthName, canViewStudents);
+  const { standing, coverage, action } = sirahOverviewTiers(counts, billing.monthName, canViewStudents);
   return (
     <>
       <section className="ga-admin-workspace-card">
@@ -75,27 +100,21 @@ export default async function SirahOverviewPage() {
             </p>
           </div>
         </div>
-        <div className={styles.grid}>
-          {tiles.map((tile) => {
-            const body = (
-              <>
-                <span className={styles.label}>{tile.label}</span>
-                <span className={styles.value}>{number(tile.value)}</span>
-                <span className={styles.hint}>{tile.hint}</span>
-              </>
-            );
-            return tile.href ? (
-              <a key={tile.label} href={tile.href} className={styles.tile}>
-                {body}
-              </a>
-            ) : (
-              <div key={tile.label} className={styles.tile}>
-                {body}
-              </div>
-            );
-          })}
-        </div>
-        <p className={styles.reconcile}>{sirahOverviewReconcileCaption(counts, billing.monthName)}</p>
+        <section className={styles.tier} aria-labelledby="overview-standing">
+          <h3 id="overview-standing">{standing.title}</h3>
+          <Tiles tiles={standing.tiles} className={`${styles.grid} ${styles.standing}`} />
+          <p className={styles.caption}>{standing.caption}</p>
+          <section className={styles.nested} aria-labelledby="overview-coverage">
+            <h4 id="overview-coverage">{coverage.title}</h4>
+            <Tiles tiles={coverage.tiles} className={`${styles.grid} ${styles.parts}`} />
+            <p className={styles.caption}>{coverage.caption}</p>
+          </section>
+        </section>
+        <section className={`${styles.tier} ${styles.action}`} aria-labelledby="overview-action">
+          <h3 id="overview-action">{action.title}</h3>
+          <Tiles tiles={action.tiles} className={styles.grid} />
+          <p className={styles.caption}>{action.caption}</p>
+        </section>
         <div className={styles.groupCard}>
           <div className={styles.groupHead}>
             <h3>Course group (paid, active students)</h3>
