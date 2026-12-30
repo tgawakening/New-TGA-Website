@@ -63,7 +63,8 @@ export function sirahMonthOwingWhere(monthStart: Date, partner: string, now: Dat
 
 /**
  * "To chase": everyone who owes the month (sirahMonthOwingWhere), plus a first
- * payment that failed or is stuck, all without an open "pay later" grant. The
+ * payment that failed or is stuck, all without an open "pay later" grant and
+ * without a receipt waiting for approval (staff act on that one first). The
  * Overview card and the MONTH_TO_CHASE filter both use it.
  */
 export function sirahToChaseWhere(monthStart: Date, partner: string, now: Date) {
@@ -74,6 +75,7 @@ export function sirahToChaseWhere(monthStart: Date, partner: string, now: Date) 
     NOT: FULL_SCHOLARSHIP_ORDERS,
     AND: [
       sirahNoActiveGraceWhere(now),
+      { NOT: SIRAH_RECEIPTS_TO_APPROVE },
       {
         OR: [
           sirahMonthOwingWhere(monthStart, partner, now),

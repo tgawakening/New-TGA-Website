@@ -222,6 +222,7 @@ test("Receipts to approve is manual proofs only; unpaid Stripe is in To chase, s
   const stripe = { method: "STRIPE", providerSubscriptionId: "sub_1", paymentState: "FAILED" };
   const first = { enrolmentState: "PENDING", paidCount: 0, nextBillingAt: null };
   student({ ...first, paymentState: "AWAITING_REVIEW" }); // first receipt: to approve only
+  const sent = student({ paymentState: "AWAITING_REVIEW" }); // owes, receipt sent: to approve, not to chase
   student({ ...stripe, ...first, paymentState: "AWAITING_REVIEW" }); // never a receipt
   student(); // manual, owes
   student({ ...stripe, nextBillingAt: JAN_7 }); // failed renewal, retrying
@@ -232,11 +233,15 @@ test("Receipts to approve is manual proofs only; unpaid Stripe is in To chase, s
   student({ ...stripe, enrolmentState: "CANCELLED", cancelledAt: new Date(), leftType: "CARD_FAILED" }); // closed, owes nothing
   student({ ...stripe, paymentState: "PAID", nextBillingAt: JAN_7 }); // paid
   const c = await sirahOverviewCounts(dec.start, "direct", now);
-  assert.equal(c.receiptsToApprove, 1);
+  assert.equal(c.receiptsToApprove, 2);
   assert.equal(c.toChase, 6);
   assert.deepEqual(c.toChaseSplit, { manual: 1, stripeRetrying: 2, stripeStopped: 3 });
   assert.equal(c.lockedOutSplit.manual + c.lockedOutSplit.stripeRetrying + c.lockedOutSplit.stripeStopped, c.lockedOut);
   assertAccessAddsUp(c);
+  // Rejected: nothing left to approve, so back to chasing.
+  sent.paymentState = "REJECTED";
+  const rejected = await sirahOverviewCounts(dec.start, "direct", now);
+  assert.deepEqual([rejected.receiptsToApprove, rejected.toChase], [1, 7]);
 });
 
 test("December pending splits into pay-later (open grant, PENDING included) and to chase; an expired grant is to chase", async () => {
