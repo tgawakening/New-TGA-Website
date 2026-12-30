@@ -11,7 +11,7 @@ import test, { before, beforeEach } from "node:test";
 import { randomUUID } from "node:crypto";
 import { installFakePrisma, table, tables, defaults, type Row } from "./fixtures/fake-prisma";
 import { DEFAULT_SIRAH_CYCLE as C, billingMonthWindow } from "../lib/sirah/billing-cycle";
-import { sirahOverviewTiers, sirahToChase } from "../lib/sirah/overview-tiles";
+import { sirahOverviewTiers } from "../lib/sirah/overview-tiles";
 import { SCHOLARSHIP_ORDER_VERSION } from "../lib/sirah/scholarship-application";
 
 installFakePrisma();
@@ -184,28 +184,59 @@ test("a zero-fee scholarship moves only Scholarships and Active students", async
   assertReconciles(withOne);
 });
 
-test("the three tiers are in order, add up, and follow the billing month", () => {
-  const counts = { total: 26, withAccess: 8, accessPaid: 4, accessScholarships: 3, accessPayLater: 1, accessDue: 0, lockedOut: 5, cancelledNotLeft: 2, pendingThisMonth: 3, pendingGraceThisMonth: 1, needsReview: 1, left: 11, leftBreakdown: { LEFT_BY_CHOICE: 6, CARD_FAILED: 3, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 2 } };
+test("the three sections are in order, add up, and follow the billing month", () => {
+  const counts = {
+    total: 26, withAccess: 8, accessPaid: 4, accessScholarships: 3, accessPayLater: 1, accessDue: 0,
+    lockedOut: 5, lockedOutSplit: { manual: 3, stripeRetrying: 2, stripeStopped: 0 }, left: 8, cancelled: 5,
+    closedBreakdown: { LEFT_BY_CHOICE: 6, CARD_FAILED: 3, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 1, NOT_MARKED: 2, STILL_CONTINUING: 1 },
+    toChase: 4, toChaseSplit: { manual: 2, stripeRetrying: 1, stripeStopped: 1 }, receiptsToApprove: 1,
+  };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
   const after = billingMonthWindow(pk("2027-01-07T00:00:00"), C);
   const cards = (tier: { tiles: { label: string; value: number }[] }) => tier.tiles.map((t) => [t.label, t.value]);
   const { standing, coverage, action } = sirahOverviewTiers(counts, before.monthName, true);
   assert.equal(standing.title, "Where our 26 students stand");
-  assert.deepEqual(cards(standing), [["Total registered", 26], ["Active", 8], ["Locked out", 5], ["Left", 11], ["Cancelled, still in a paid period", 2]]);
-  assert.equal(standing.caption, "Every student is in exactly one group: 8 + 11 + 5 + 2 = 26.");
-  assert.equal(standing.tiles[3].hint, "No longer on the course: 6 by choice, 3 card failed, 2 not marked");
-  assert.equal(coverage.title, "How the 8 active are covered");
-  assert.deepEqual(cards(coverage), [["December paid", 4], ["Scholarships", 3], ["Pay-later granted", 1]]);
-  assert.equal(coverage.caption, "These three make up the 8 active: 4 + 3 + 1 = 8.");
-  assert.deepEqual(cards(action), [["To chase", 2], ["Receipts to review", 1]]);
-  assert.deepEqual(action.tiles.map((t) => t.href), ["/admin/sirah?payment=MONTH_TO_CHASE", "/admin/sirah/payments"]);
+  assert.deepEqual(cards(standing), [["Total registered", 26], ["Active", 8], ["Access paused", 5], ["Left", 8], ["Cancelled", 5]]);
+  assert.match(standing.caption, /: 8 \+ 5 \+ 8 \+ 5 = 26\.$/);
+  assert.deepEqual(standing.tiles.map((t) => t.detail), ["", "", "3 manual (you chase), 2 Stripe (auto-retrying)", "6 by choice, 2 not marked", "3 card failed, 1 card failed (not confirmed), 1 still continuing"]);
+  assert.deepEqual(cards(coverage), [["December paid", 4], ["Scholarship", 3], ["Pay-later", 1]]);
+  assert.match(coverage.caption, /: 4 \+ 3 \+ 1 = 8\.$/);
+  assert.deepEqual(cards(action), [["To chase", 4], ["Receipts to approve", 1], ["Reasons to set", 3]]);
+  assert.equal(action.tiles[0].hint, "owe December");
+  assert.equal(action.tiles[0].detail, "2 manual (you chase), 1 Stripe (auto-retrying), 1 Stripe (not retrying, you chase)");
+  assert.deepEqual(action.tiles.map((t) => t.href), ["/admin/sirah?payment=MONTH_TO_CHASE", "/admin/sirah?payment=RECEIPTS_TO_APPROVE", "/admin/sirah?enrolment=REASON_TO_SET"]);
+  // Every reason recorded: nothing to set, so no card.
+  const allSet = { ...counts.closedBreakdown, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 0 };
+  assert.equal(sirahOverviewTiers({ ...counts, closedBreakdown: allSet }, "December", true).action.tiles.length, 2);
   // From the billing day to the grace day some are due with access still open:
   // they get a card of their own, so the parts still add up to Active.
   const january = sirahOverviewTiers({ ...counts, total: 28, withAccess: 10, accessDue: 2 }, after.monthName, true);
-  assert.deepEqual(cards(january.coverage), [["January paid", 4], ["Scholarships", 3], ["Pay-later granted", 1], ["January due", 2]]);
-  assert.equal(january.coverage.caption, "These four make up the 10 active: 4 + 3 + 1 + 2 = 10.");
+  assert.deepEqual(cards(january.coverage), [["January paid", 4], ["Scholarship", 3], ["Pay-later", 1], ["January due", 2]]);
+  assert.match(january.coverage.caption, /: 4 \+ 3 \+ 1 \+ 2 = 10\.$/);
   // Community leads get no student links.
   assert.ok(Object.values(sirahOverviewTiers(counts, "December", false)).every((tier) => tier.tiles.every((t) => t.href === null)));
+});
+
+test("Receipts to approve is manual proofs only; unpaid Stripe is in To chase, split by whether Stripe is retrying", async () => {
+  const now = pk("2026-12-16T12:00:00");
+  const stripe = { method: "STRIPE", providerSubscriptionId: "sub_1", paymentState: "FAILED" };
+  const first = { enrolmentState: "PENDING", paidCount: 0, nextBillingAt: null };
+  student({ ...first, paymentState: "AWAITING_REVIEW" }); // first receipt: to approve only
+  student({ ...stripe, ...first, paymentState: "AWAITING_REVIEW" }); // never a receipt
+  student(); // manual, owes
+  student({ ...stripe, nextBillingAt: JAN_7 }); // failed renewal, retrying
+  student({ ...stripe, enrolmentState: "PENDING" }); // paused, still retrying
+  student({ ...stripe, ...first }); // first payment failed: nothing retries it
+  student({ ...stripe, ...first, paymentState: "PROCESSING" });
+  student({ ...stripe, enrolmentState: "CANCELLED", cancelledAt: new Date(), leftType: "STILL_CONTINUING" }); // subscription gone
+  student({ ...stripe, enrolmentState: "CANCELLED", cancelledAt: new Date(), leftType: "CARD_FAILED" }); // closed, owes nothing
+  student({ ...stripe, paymentState: "PAID", nextBillingAt: JAN_7 }); // paid
+  const c = await sirahOverviewCounts(dec.start, "direct", now);
+  assert.equal(c.receiptsToApprove, 1);
+  assert.equal(c.toChase, 6);
+  assert.deepEqual(c.toChaseSplit, { manual: 1, stripeRetrying: 2, stripeStopped: 3 });
+  assert.equal(c.lockedOutSplit.manual + c.lockedOutSplit.stripeRetrying + c.lockedOutSplit.stripeStopped, c.lockedOut);
+  assertAccessAddsUp(c);
 });
 
 test("December pending splits into pay-later (open grant, PENDING included) and to chase; an expired grant is to chase", async () => {
@@ -224,7 +255,7 @@ test("December pending splits into pay-later (open grant, PENDING included) and 
   const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-01T00:00:00"));
   assert.equal(later.pendingThisMonth, 4);
   assert.equal(later.pendingGraceThisMonth, 0);
-  assert.equal(sirahToChase(counts), 2);
+  assert.equal(counts.toChase, 2);
 });
 
 test("Active students counts course access (the classroom rule), not an ACTIVE enrolment", async () => {
@@ -262,7 +293,8 @@ test("Active students counts course access (the classroom rule), not an ACTIVE e
 /** Both on-screen sums, for any set of orders. */
 function assertAccessAddsUp(c: Awaited<ReturnType<typeof sirahOverviewCounts>>) {
   assert.equal(c.accessPaid + c.accessScholarships + c.accessPayLater + c.accessDue, c.withAccess);
-  assert.equal(c.withAccess + c.left + c.lockedOut + c.cancelledNotLeft, c.total);
+  assert.equal(c.withAccess + c.lockedOut + c.left + c.cancelled, c.total);
+  assert.equal(Object.values(c.closedBreakdown).reduce((a, b) => a + b, 0), c.left + c.cancelled);
 }
 
 test("a pay-later student paused to PENDING has access, so is in Active; lapsed ones are in no access card", async () => {
@@ -282,8 +314,8 @@ test("a pay-later student paused to PENDING has access, so is in Active; lapsed 
   student({ ...paused, cancelledAt: lapsed, leftType: "STILL_CONTINUING", method: "STRIPE", paymentState: "FAILED", graceAccessUntil: until });
   const c = await sirahOverviewCounts(dec.start, "direct", now);
   assert.deepEqual(
-    [c.total, c.withAccess, c.accessPaid, c.accessScholarships, c.accessPayLater, c.accessDue, c.left, c.lockedOut, c.cancelledNotLeft],
-    [11, 4, 1, 1, 2, 0, 1, 4, 2],
+    [c.total, c.withAccess, c.accessPaid, c.accessScholarships, c.accessPayLater, c.accessDue, c.left, c.lockedOut, c.cancelled],
+    [11, 4, 1, 1, 2, 0, 2, 4, 1],
   );
   assert.deepEqual([c.paidThisMonth, c.scholarships], [2, 2], "the month figures revenue and Partners use are unchanged");
   assertAccessAddsUp(c);

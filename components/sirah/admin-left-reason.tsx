@@ -18,13 +18,14 @@ type LeftOrder = {
   paymentState: string;
 };
 
-/** Under the course access pill once an enrolment has ended: still continuing,
- * or the leaving type (or the unconfirmed card failure), and staff's written reason. */
+/** Under the course access pill once a place is closed: still continuing, the
+ * leaving type (or the unconfirmed card failure), or that no reason is set yet,
+ * and staff's written reason. */
 export function LeftSummary({ order }: { order: LeftOrder }) {
   const status = sirahEndedStatus(order);
   return (
     <>
-      {status !== "NOT_MARKED" && <p>{SIRAH_LEFT_LABELS[status]}</p>}
+      <p>{status === "NOT_MARKED" ? "Reason not set" : SIRAH_LEFT_LABELS[status]}</p>
       {order.leftReason && <p>{order.leftReason}</p>}
     </>
   );

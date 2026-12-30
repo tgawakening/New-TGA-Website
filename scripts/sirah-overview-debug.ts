@@ -60,7 +60,7 @@ async function main() {
   console.log("\n1. The lines on the Overview");
   for (const { title, caption } of Object.values(sirahOverviewTiers(c, month.monthName, true))) console.log(`  ${title}: ${caption}`);
   const active = c.accessPaid + c.accessScholarships + c.accessPayLater + c.accessDue;
-  const total = c.withAccess + c.left + c.lockedOut + c.cancelledNotLeft;
+  const total = c.withAccess + c.lockedOut + c.left + c.cancelled;
   console.log(active === c.withAccess && total === c.total ? "  Both sums add up." : `  DOES NOT ADD UP: active ${active} / ${c.withAccess}, total ${total} / ${c.total}`);
 
   const orders = await prisma.sirahOrder.findMany({

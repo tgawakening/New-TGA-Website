@@ -19,7 +19,10 @@ function Tiles({ tiles, className }: { tiles: SirahOverviewTile[]; className: st
           <>
             <span className={styles.label}>{tile.label}</span>
             <span className={styles.value}>{number(tile.value)}</span>
-            <span className={styles.hint}>{tile.hint}</span>
+            <span className={styles.hint}>
+              {tile.hint}
+              {tile.detail && <span className={styles.detail}>{tile.detail}</span>}
+            </span>
           </>
         );
         return tile.href ? (
@@ -112,7 +115,7 @@ export default async function SirahOverviewPage() {
         </section>
         <section className={`${styles.tier} ${styles.action}`} aria-labelledby="overview-action">
           <h3 id="overview-action">{action.title}</h3>
-          <Tiles tiles={action.tiles} className={styles.grid} />
+          <Tiles tiles={action.tiles} className={`${styles.grid} ${styles.todo}`} />
           <p className={styles.caption}>{action.caption}</p>
         </section>
         <div className={styles.groupCard}>

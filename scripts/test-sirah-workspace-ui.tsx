@@ -14,7 +14,7 @@ let role: Role = "SUPER_ADMIN";
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: { usePathname: () => "/admin/sirah/overview", redirect: (url: string) => { throw Error(`redirect:${url}`); } } });
 mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN", fullStudentAccess: role === "SUPER_ADMIN" }) } });
-mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 11, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 6, accessPaid: 1, accessScholarships: 3, accessPayLater: 2, accessDue: 0, lockedOut: 3, cancelledNotLeft: 0, left: 2, leftBreakdown: { LEFT_BY_CHOICE: 0, CARD_FAILED: 0, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 2 } }) } });
+mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 11, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 6, accessPaid: 1, accessScholarships: 3, accessPayLater: 2, accessDue: 0, lockedOut: 3, lockedOutSplit: { manual: 3, stripeRetrying: 0, stripeStopped: 0 }, left: 2, cancelled: 0, closedBreakdown: { LEFT_BY_CHOICE: 0, CARD_FAILED: 0, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 2, STILL_CONTINUING: 0 }, toChase: 1, toChaseSplit: { manual: 0, stripeRetrying: 1, stripeStopped: 0 }, receiptsToApprove: 1 }) } });
 mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { SirahAdminCohort: () => React.createElement("span", null, "Cohort settings") } });
 const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
 mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { currentSirahBillingMonth: async () => window } });
@@ -52,14 +52,15 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     role = current;
     const html = renderToStaticMarkup(await Overview());
     assert.match(html, /Total registered/);
-    // The revenue card (Super Admin only) and the pending card name the same billing month.
+    // The revenue card (Super Admin only) and the month cards name the same billing month.
     assert.equal(html.includes("December revenue"), current === "SUPER_ADMIN");
-    assert.match(html, /December pending/);
-    assert.match(html, /Scholarships/);
-    assert.match(html, /On full scholarship/);
-    assert.match(html, /Active students/);
+    assert.match(html, /owe December/);
+    assert.match(html, />Scholarship</);
+    assert.match(html, /free place/);
+    assert.match(html, />Access paused</);
     assert.match(html, /December paid/);
-    assert.match(html, /Total 11 = Active 6 \+ Left 2 \+ Locked out 3\. Active 6 = December paid 1 \+ scholarships 3 \+ pay later 2\./);
+    assert.match(html, /add up to the total: 6 \+ 3 \+ 2 \+ 0 = 11\./);
+    assert.match(html, /add up to Active: 1 \+ 3 \+ 2 = 6\./);
     // TGA only: no referral-partner rows, no partner filter, no partner split.
     assert.ok(!html.includes('id="sirah-partners-title"'));
     assert.doesNotMatch(html, /Muslim Identity/);
@@ -190,7 +191,7 @@ test("the leaving form offers the guess only as the empty option; the summary sh
   const summary = (o: typeof failed) => renderToStaticMarkup(React.createElement(LeftSummary, { order: o }));
   assert.equal(summary(failed), "<p>Card failed (not confirmed)</p>");
   assert.equal(summary({ ...failed, leftType: "REMOVED_BY_TGA", leftReason: "Repeated absence" }), "<p>Removed by TGA</p><p>Repeated absence</p>");
-  assert.equal(summary({ ...failed, paymentState: "PAID" }), "");
+  assert.equal(summary({ ...failed, paymentState: "PAID" }), "<p>Reason not set</p>");
   // Still continuing: selected in the form (so it can be changed back), and shown under the status.
   const continuing = form({ ...failed, leftType: "STILL_CONTINUING" });
   assert.match(continuing, /<option value="STILL_CONTINUING" selected="">Still continuing \(card failed\)</);

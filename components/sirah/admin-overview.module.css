@@ -134,6 +134,14 @@ a.tile:focus-visible {
   font-size: 0.8125rem;
 }
 
+/* The split under a card's subtitle. */
+.detail {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--ai-fg-36526f, #36526f);
+  font-weight: 600;
+}
+
 .groupCard {
   display: grid;
   gap: 0.8rem;
@@ -214,6 +222,10 @@ a.tile .label {
 
   .parts {
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  }
+
+  .todo {
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   }
 }
 

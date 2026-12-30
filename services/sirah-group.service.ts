@@ -7,8 +7,8 @@ import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { FULL_SCHOLARSHIP_ORDERS } from "@/lib/sirah/scholarship-application";
 import { partnerOrderWhere } from "@/lib/sirah/partners";
 import { sirahActiveGraceWhere, sirahGraceAccessActive, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
-import { SIRAH_UNSETTLED_PAYMENT_STATES, sirahMonthOwingWhere, sirahOwesMonth } from "@/lib/sirah/month-owing";
-import { sirahHasLeft, sirahLeftBreakdown, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
+import { SIRAH_RECEIPTS_TO_APPROVE, SIRAH_UNSETTLED_PAYMENT_STATES, sirahMonthOwingWhere, sirahOwesMonth, sirahPayerSplit, sirahToChaseWhere } from "@/lib/sirah/month-owing";
+import { sirahClosedBreakdown, sirahClosedBucket, sirahIsClosed, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 import { canAccessSirahWithPlan } from "./sirah-plan-access.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
@@ -75,10 +75,9 @@ export type SirahStanding =
   /** Can open the course: paid up, full scholarship, open "pay later" grant, or
    * the month is due and their access has not lapsed yet (before the grace day). */
   | "PAID" | "SCHOLARSHIP" | "PAY_LATER" | "DUE"
-  | "LEFT"
-  /** Stopped, but not counted as left: still inside the period they paid for,
-   * or marked still continuing. */
-  | "CANCELLED"
+  /** Closed, by the recorded reason (sirahClosedBucket): they stopped, or
+   * their card payment kept failing. Paid time may remain. */
+  | "LEFT" | "CANCELLED"
   /** Not cancelled, and cannot open the course. */
   | "LOCKED_OUT";
 
@@ -89,8 +88,7 @@ export type SirahStanding =
  * in without changing that. Display only: access itself never reads this.
  */
 export async function sirahStanding(order: SirahOrder, monthStart: Date, now: Date): Promise<SirahStanding> {
-  if (sirahHasLeft(order, now)) return "LEFT";
-  if (order.cancelledAt || order.enrolmentState === "CANCELLED") return "CANCELLED";
+  if (sirahIsClosed(order)) return sirahClosedBucket(order);
   if (!(await canAccessSirahWithPlan(order, now))) return "LOCKED_OUT";
   if (sirahIsFullScholarship(order)) return "SCHOLARSHIP";
   const everPaid = order.paidCount > 0 || order.paymentState === "PAID";
@@ -144,7 +142,7 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
  * `withAccess` = students who can open the course right now (sirahStanding).
  *   The Overview "Active students" card. Always exactly
  *   accessPaid + accessScholarships + accessPayLater + accessDue, and
- *   total = withAccess + left + lockedOut + cancelledNotLeft.
+ *   total = withAccess + lockedOut + left + cancelled.
  *   The cards show these, not paidThisMonth / scholarships /
  *   pendingGraceThisMonth, which include students without access.
  * `active` = enrolment ACTIVE or COMPLETED, with or without access (it keeps
@@ -161,9 +159,12 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
  * `pending` = registered, payment not complete, and not left (sirahLeftWhere).
  *   The month sets need no such rule: they require cancelledAt null.
  * `needsReview` = sirahNeedsAttentionWhere, as the "Needs attention" list.
- * `left` = students who have left (sirahLeftWhere) in the same scope as
- *   `total`: exactly the Students list filtered to Left. `leftBreakdown`
- *   splits them by type and always sums to `left`.
+ * `receiptsToApprove` = only proofs of a manual payment waiting for staff.
+ * `toChase` = sirahToChaseWhere, the MONTH_TO_CHASE list; `toChaseSplit` and
+ *   `lockedOutSplit` say who collects (sirahPayerSplit).
+ * `left` / `cancelled` = every closed student, by the recorded reason:
+ *   exactly the Students list filtered to LEFT / CARD_CANCELLED.
+ *   `closedBreakdown` splits the two by reason and sums to both together.
  */
 export async function sirahOverviewCounts(monthStart?: Date, partner = "direct", now = new Date()) {
   monthStart ??= (await currentSirahBillingMonth()).start;
@@ -180,6 +181,7 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
   const [
     orders, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
     activeCount, scholarships, activeOwing, pendingThisMonth, pendingGraceThisMonth,
+    receiptsToApprove, chase,
   ] =
     await Promise.all([
       prisma.sirahOrder.findMany({ where: scope }),
@@ -215,10 +217,16 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
       prisma.sirahOrder.count({
         where: { ...sirahMonthOwingWhere(monthStart, partner, now), AND: [sirahActiveGraceWhere(now)] },
       }),
+      prisma.sirahOrder.count({ where: { ...scope, ...SIRAH_RECEIPTS_TO_APPROVE } }),
+      prisma.sirahOrder.findMany({
+        where: sirahToChaseWhere(monthStart, partner, now),
+        select: { method: true, providerSubscriptionId: true, cancelledAt: true, enrolmentState: true, paidCount: true },
+      }),
     ]);
   // One read of every order, each in one group, so the figures always add up.
   const standings = await Promise.all(orders.map((order) => sirahStanding(order, monthStart, now)));
-  const standing = (group: SirahStanding) => standings.filter((value) => value === group).length;
+  const inGroup = (...groups: SirahStanding[]) => orders.filter((_, i) => groups.includes(standings[i]));
+  const standing = (group: SirahStanding) => inGroup(group).length;
   const accessPaid = standing("PAID"), accessScholarships = standing("SCHOLARSHIP");
   const accessPayLater = standing("PAY_LATER"), accessDue = standing("DUE");
   const activePaying = activeCount - scholarships;
@@ -228,7 +236,9 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
     active: activeCount, activePaying, paidThisMonth, pendingThisMonth, pendingGraceThisMonth, scholarships,
     withAccess: accessPaid + accessScholarships + accessPayLater + accessDue,
     accessPaid, accessScholarships, accessPayLater, accessDue,
-    lockedOut: standing("LOCKED_OUT"), cancelledNotLeft: standing("CANCELLED"),
-    left: standing("LEFT"), leftBreakdown: sirahLeftBreakdown(orders.filter((_, i) => standings[i] === "LEFT")),
+    lockedOut: standing("LOCKED_OUT"), lockedOutSplit: sirahPayerSplit(inGroup("LOCKED_OUT")),
+    left: standing("LEFT"), cancelled: standing("CANCELLED"),
+    closedBreakdown: sirahClosedBreakdown(inGroup("LEFT", "CANCELLED")),
+    toChase: chase.length, toChaseSplit: sirahPayerSplit(chase), receiptsToApprove,
   };
 }

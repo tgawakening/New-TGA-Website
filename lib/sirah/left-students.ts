@@ -1,19 +1,21 @@
 /**
- * Who has left the course, and why. The one definition of a "left" student,
- * used by the Overview counts, the Students / Payments lists, the "Reason for
- * leaving" section and the route behind it, and every pending / owed figure
- * (a student who has left owes nothing). Pure and client-safe. Display and
- * staff notes only: never read it for payment, billing or access.
+ * Whose place is closed, and why. Pure and client-safe. Display and staff
+ * notes only: never read it for payment, billing or access.
  *
- * Ended = the enrolment is CANCELLED, or it was cancelled, the paid access has
- * since ended and the renewal sweep moved the enrolment back to PENDING.
- * Left = ended, unless staff marked the student STILL_CONTINUING: their card
- * subscription was cancelled after failed charges, but they are staying. Those
- * are in "Needs attention" instead, until the enrolment is active again.
+ * Two separate questions:
+ * - Closed (sirahIsClosed): the enrolment or its subscription was cancelled,
+ *   even if paid time remains. The Overview and the Students list put every
+ *   closed student in exactly one bucket, Left or Cancelled, by the recorded
+ *   reason (sirahClosedBucket), and staff can record a reason for them.
+ * - Ended with nothing owed (sirahHasLeft): the enrolment is CANCELLED, or it
+ *   was cancelled, the paid access has since ended and the renewal sweep moved
+ *   the enrolment back to PENDING; unless staff marked the student
+ *   STILL_CONTINUING (card subscription cancelled after failed charges, but
+ *   staying). Every pending / owed figure uses this one, whatever the bucket.
  */
 export const SIRAH_STILL_CONTINUING = "STILL_CONTINUING";
 
-/** Ended enrolments, left or still continuing: who staff can record a type for. */
+/** Ended enrolments, left or still continuing. */
 export function sirahEndedWhere(now: Date) {
   return {
     OR: [
@@ -29,7 +31,7 @@ export function sirahEndedWhere(now: Date) {
   };
 }
 
-/** Students who have left. */
+/** Ended and owing nothing: for owed figures, not the Overview's Left card. */
 export function sirahLeftWhere(now: Date) {
   return {
     AND: [
@@ -123,7 +125,7 @@ export const SIRAH_LEFT_TYPES = ["LEFT_BY_CHOICE", "CARD_FAILED", "REMOVED_BY_TG
 export const SIRAH_LEFT_CHOICES = [...SIRAH_LEFT_TYPES, SIRAH_STILL_CONTINUING] as const;
 export type SirahLeftChoice = (typeof SIRAH_LEFT_CHOICES)[number];
 
-/** Every left student is in exactly one of these: the recorded type, or, when
+/** Every closed student not marked still continuing is in exactly one of these: the recorded type, or, when
  * none is recorded, a failed Stripe payment (a guess, never saved) or nothing. */
 export const SIRAH_LEFT_GROUPS = [...SIRAH_LEFT_TYPES, "CARD_FAILED_UNCONFIRMED", "NOT_MARKED"] as const;
 export type SirahLeftGroup = (typeof SIRAH_LEFT_GROUPS)[number];
@@ -138,7 +140,7 @@ export const SIRAH_LEFT_LABELS: Record<SirahLeftGroup | SirahLeftChoice, string>
   STILL_CONTINUING: "Still continuing (card failed)",
 };
 
-/** The group of an order that has left. */
+/** Why a closed order that is not still continuing was closed. */
 export function sirahLeftGroup(order: {
   leftType?: string | null;
   method: string | null;
@@ -155,7 +157,7 @@ export function sirahLeftGroup(order: {
 export const sirahEndedStatus = (order: Parameters<typeof sirahLeftGroup>[0]) =>
   order.leftType === SIRAH_STILL_CONTINUING ? SIRAH_STILL_CONTINUING : sirahLeftGroup(order);
 
-/** The Prisma form of sirahLeftGroup, for orders that have left. */
+/** The Prisma form of sirahLeftGroup, for closed orders. */
 export function sirahLeftGroupWhere(group: SirahLeftGroup) {
   if (group === "CARD_FAILED_UNCONFIRMED")
     return { leftType: null, method: "STRIPE", paymentState: "FAILED" };
@@ -169,28 +171,77 @@ export function sirahLeftGroupWhere(group: SirahLeftGroup) {
   return { leftType: group };
 }
 
-export type SirahLeftBreakdown = Record<SirahLeftGroup, number>;
+/* ---------- Closed places: Left or Cancelled ---------- */
 
-export function sirahLeftBreakdown(orders: Parameters<typeof sirahLeftGroup>[0][]): SirahLeftBreakdown {
-  const counts = Object.fromEntries(SIRAH_LEFT_GROUPS.map((group) => [group, 0])) as SirahLeftBreakdown;
-  for (const order of orders) counts[sirahLeftGroup(order)] += 1;
+/** Everything sirahEndedStatus can return: one per closed student. */
+export const SIRAH_CLOSED_GROUPS = [...SIRAH_LEFT_GROUPS, SIRAH_STILL_CONTINUING] as const;
+export type SirahClosedGroup = (typeof SIRAH_CLOSED_GROUPS)[number];
+
+/** Cancelled = the card payment kept failing. Every other group is Left. A
+ * failed card with no reason recorded is here too, until staff confirm it. */
+export const SIRAH_CANCELLED_GROUPS = ["CARD_FAILED", "CARD_FAILED_UNCONFIRMED", SIRAH_STILL_CONTINUING] as const satisfies readonly SirahClosedGroup[];
+export const SIRAH_LEFT_BUCKET_GROUPS = ["LEFT_BY_CHOICE", "REMOVED_BY_TGA", "OTHER", "NOT_MARKED"] as const satisfies readonly SirahClosedGroup[];
+
+/** Cancelled enrolment, or cancelled subscription, with or without paid time left. */
+export function sirahIsClosed(order: Pick<EndedOrder, "enrolmentState" | "cancelledAt">) {
+  return order.enrolmentState === "CANCELLED" || Boolean(order.cancelledAt);
+}
+export const SIRAH_CLOSED = { OR: [{ enrolmentState: "CANCELLED" }, { cancelledAt: { not: null } }] };
+
+/** Which Overview card a closed order is in. */
+export function sirahClosedBucket(order: Parameters<typeof sirahLeftGroup>[0]): "LEFT" | "CANCELLED" {
+  const status = sirahEndedStatus(order);
+  return SIRAH_CANCELLED_GROUPS.some((group) => group === status) ? "CANCELLED" : "LEFT";
+}
+
+/** Enrolment filter values of the Students list that are not enrolment states. */
+export const SIRAH_CLOSED_FILTERS = {
+  LEFT: "Left (chose to stop)",
+  CARD_CANCELLED: "Cancelled (payment kept failing)",
+  REASON_TO_SET: "Closed, reason not set",
+} as const;
+export type SirahClosedFilter = keyof typeof SIRAH_CLOSED_FILTERS;
+
+export const sirahClosedFilter = (value: string | null | undefined) =>
+  (Object.keys(SIRAH_CLOSED_FILTERS) as SirahClosedFilter[]).find((key) => key === value);
+
+/** The Prisma form of sirahClosedBucket, and of "no reason recorded yet". */
+export function sirahClosedWhere(filter: SirahClosedFilter) {
+  const failed = ["CARD_FAILED", SIRAH_STILL_CONTINUING];
+  return {
+    AND: [
+      SIRAH_CLOSED,
+      filter === "REASON_TO_SET"
+        ? { leftType: null }
+        : filter === "CARD_CANCELLED"
+          ? { OR: [{ leftType: { in: failed } }, sirahLeftGroupWhere("CARD_FAILED_UNCONFIRMED")] }
+          : { OR: [{ leftType: { not: null, notIn: failed } }, sirahLeftGroupWhere("NOT_MARKED")] },
+    ],
+  };
+}
+
+export type SirahClosedBreakdown = Record<SirahClosedGroup, number>;
+
+export function sirahClosedBreakdown(orders: Parameters<typeof sirahLeftGroup>[0][]): SirahClosedBreakdown {
+  const counts = Object.fromEntries(SIRAH_CLOSED_GROUPS.map((group) => [group, 0])) as SirahClosedBreakdown;
+  for (const order of orders) counts[sirahEndedStatus(order)] += 1;
   return counts;
 }
 
-const hintLabels: Record<SirahLeftGroup, string> = {
+const hintLabels: Record<SirahClosedGroup, string> = {
   LEFT_BY_CHOICE: "by choice",
   CARD_FAILED: "card failed",
   REMOVED_BY_TGA: "removed by TGA",
   OTHER: "other",
   CARD_FAILED_UNCONFIRMED: "card failed (not confirmed)",
   NOT_MARKED: "not marked",
+  STILL_CONTINUING: "still continuing",
 };
 
-/** Under "Left students": "6 by choice, 3 card failed, 2 not marked". */
-export function sirahLeftHint(counts: SirahLeftBreakdown) {
-  return (
-    SIRAH_LEFT_GROUPS.filter((group) => counts[group] > 0)
-      .map((group) => `${counts[group].toLocaleString("en-GB")} ${hintLabels[group]}`)
-      .join(", ") || "No one has left"
-  );
+/** Inside the Left and Cancelled cards: "6 by choice, 2 not marked". */
+export function sirahClosedHint(counts: SirahClosedBreakdown, groups: readonly SirahClosedGroup[]) {
+  return groups
+    .filter((group) => counts[group] > 0)
+    .map((group) => `${counts[group].toLocaleString("en-GB")} ${hintLabels[group]}`)
+    .join(", ");
 }

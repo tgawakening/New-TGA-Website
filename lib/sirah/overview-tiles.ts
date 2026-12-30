@@ -1,11 +1,12 @@
-import { sirahLeftHint, type SirahLeftBreakdown } from "./left-students";
+import { SIRAH_CANCELLED_GROUPS, SIRAH_LEFT_BUCKET_GROUPS, sirahClosedHint, type SirahClosedBreakdown } from "./left-students";
+import type { SirahPayerSplit } from "./month-owing";
 
 /**
- * The Sīrah Overview cards, in three tiers. `monthName` is the current billing
- * month (the 7th-based cycle from currentSirahBillingMonth), so the cards read
- * "December paid" until 7 January and "January paid" from then. They count
- * TGA's own (direct) students only; referral-partner students are in the
- * Partners section.
+ * The Sīrah Overview cards, in three sections. `monthName` is the current
+ * billing month (the 7th-based cycle from currentSirahBillingMonth), so the
+ * cards read "December paid" until 7 January and "January paid" from then.
+ * They count TGA's own (direct) students only; referral-partner students are
+ * in the Partners section.
  *
  * - standing: every student in exactly one card, adding up to Total registered.
  * - coverage: the parts of Active (who can open the course now, by the
@@ -13,12 +14,16 @@ import { sirahLeftHint, type SirahLeftBreakdown } from "./left-students";
  *   whose access has not lapsed yet (the days up to the grace day) get their
  *   own card, shown only when there are any.
  * - action: the staff to-do list. The same students as above, so never part
- *   of a sum. "To chase" opens the Students list of exactly those students.
+ *   of a sum. Each card opens the Students list of exactly those students.
+ *   "Reasons to set" shows only while a closed student has no recorded reason.
  */
 export type SirahOverviewTile = {
   label: string;
   value: number;
+  /** Four to six words: exactly what the card counts. */
   hint: string;
+  /** A second line that splits the number, or "" for none. */
+  detail: string;
   href: string | null;
 };
 
@@ -33,15 +38,14 @@ export type SirahOverviewTileCounts = {
   accessDue: number;
   /** Not cancelled, and cannot open the course. */
   lockedOut: number;
-  /** Cancelled, but not counted as left. */
-  cancelledNotLeft: number;
-  pendingThisMonth: number;
-  /** Of pendingThisMonth, those with an open "pay later" grant. */
-  pendingGraceThisMonth: number;
-  needsReview: number;
-  /** Students who have left (lib/sirah/left-students.ts), and why. */
+  lockedOutSplit: SirahPayerSplit;
+  /** Every closed student, in one or the other (lib/sirah/left-students.ts). */
   left: number;
-  leftBreakdown: SirahLeftBreakdown;
+  cancelled: number;
+  closedBreakdown: SirahClosedBreakdown;
+  toChase: number;
+  toChaseSplit: SirahPayerSplit;
+  receiptsToApprove: number;
 };
 
 export type SirahOverviewTier = {
@@ -51,10 +55,15 @@ export type SirahOverviewTier = {
 };
 
 const n = (value: number) => value.toLocaleString("en-GB");
+const sum = (values: number[], total: number) => `${values.map(n).join(" + ")} = ${n(total)}`;
 
-/** Owe the month, with no open "pay later" grant: the MONTH_TO_CHASE list. */
-export function sirahToChase(counts: Pick<SirahOverviewTileCounts, "pendingThisMonth" | "pendingGraceThisMonth">) {
-  return Math.max(0, counts.pendingThisMonth - counts.pendingGraceThisMonth);
+/** "12 manual (you chase), 4 Stripe (auto-retrying)", and any Stripe is not retrying. */
+export function sirahSplitText(split: SirahPayerSplit) {
+  return [
+    `${n(split.manual)} manual (you chase)`,
+    `${n(split.stripeRetrying)} Stripe (auto-retrying)`,
+    ...(split.stripeStopped ? [`${n(split.stripeStopped)} Stripe (not retrying, you chase)`] : []),
+  ].join(", ");
 }
 
 export function sirahOverviewTiers(
@@ -62,38 +71,41 @@ export function sirahOverviewTiers(
   monthName: string,
   canViewStudents: boolean,
 ): { standing: SirahOverviewTier; coverage: SirahOverviewTier; action: SirahOverviewTier } {
-  const link = (href: string) => (canViewStudents ? href : null);
-  const coverage: SirahOverviewTile[] = [
-    { label: `${monthName} paid`, value: counts.accessPaid, hint: `Money: ${monthName} is paid`, href: null },
-    { label: "Scholarships", value: counts.accessScholarships, hint: "Money: full scholarship, nothing to pay", href: null },
-    { label: "Pay-later granted", value: counts.accessPayLater, hint: "Money: not paid yet, access granted until a set date", href: link("/admin/sirah?payment=GRACE_ACCESS") },
+  const tile = (label: string, value: number, hint: string, query: string | null = null, detail = ""): SirahOverviewTile =>
+    ({ label, value, hint, detail, href: canViewStudents && query !== null ? `/admin/sirah${query}` : null });
+  const { closedBreakdown } = counts;
+  const coverage = [
+    tile(`${monthName} paid`, counts.accessPaid, `paid for ${monthName}`),
+    tile("Scholarship", counts.accessScholarships, "free place"),
+    tile("Pay-later", counts.accessPayLater, "access given, pays later", "?payment=GRACE_ACCESS"),
+    ...(counts.accessDue ? [tile(`${monthName} due`, counts.accessDue, "fee due, access still open")] : []),
   ];
-  if (counts.accessDue)
-    coverage.push({ label: `${monthName} due`, value: counts.accessDue, hint: "Money: not paid yet, access still open until the grace day", href: null });
+  const reasonsToSet = closedBreakdown.NOT_MARKED + closedBreakdown.CARD_FAILED_UNCONFIRMED;
   return {
     standing: {
       title: `Where our ${n(counts.total)} students stand`,
       tiles: [
-        { label: "Total registered", value: counts.total, hint: "Every direct registration, whatever its status", href: link("/admin/sirah") },
-        { label: "Active", value: counts.withAccess, hint: "Course access: can open the course now", href: null },
-        { label: "Locked out", value: counts.lockedOut, hint: "Course access: closed, with a fee still to pay", href: null },
-        { label: "Left", value: counts.left, hint: `No longer on the course: ${sirahLeftHint(counts.leftBreakdown)}`, href: link("/admin/sirah?enrolment=LEFT") },
-        { label: "Cancelled, still in a paid period", value: counts.cancelledNotLeft, hint: "Enrolment cancelled but not left: paid time remaining, or marked still continuing", href: null },
+        tile("Total registered", counts.total, "everyone who signed up", ""),
+        tile("Active", counts.withAccess, "can open the course"),
+        tile("Access paused", counts.lockedOut, "fee due, no access until paid", null, counts.lockedOut ? sirahSplitText(counts.lockedOutSplit) : ""),
+        tile("Left", counts.left, "chose to stop", "?enrolment=LEFT", sirahClosedHint(closedBreakdown, SIRAH_LEFT_BUCKET_GROUPS)),
+        tile("Cancelled", counts.cancelled, "payment kept failing, place closed", "?enrolment=CARD_CANCELLED", sirahClosedHint(closedBreakdown, SIRAH_CANCELLED_GROUPS)),
       ],
-      caption: `Every student is in exactly one group: ${[counts.withAccess, counts.left, counts.lockedOut, counts.cancelledNotLeft].map(n).join(" + ")} = ${n(counts.total)}.`,
+      caption: `Active, access paused, left and cancelled add up to the total: ${sum([counts.withAccess, counts.lockedOut, counts.left, counts.cancelled], counts.total)}.`,
     },
     coverage: {
-      title: `How the ${n(counts.withAccess)} active are covered`,
+      title: "How the active students pay",
       tiles: coverage,
-      caption: `These ${coverage.length === 3 ? "three" : "four"} make up the ${n(counts.withAccess)} active: ${coverage.map((tile) => n(tile.value)).join(" + ")} = ${n(counts.withAccess)}.`,
+      caption: `These add up to Active: ${sum(coverage.map((item) => item.value), counts.withAccess)}.`,
     },
     action: {
       title: "Needs your action",
       tiles: [
-        { label: "To chase", value: sirahToChase(counts), hint: `Money owed: ${monthName} not paid, and no pay-later arrangement`, href: link("/admin/sirah?payment=MONTH_TO_CHASE") },
-        { label: "Receipts to review", value: counts.needsReview, hint: "Payments: a receipt to approve, or a failed or stuck payment", href: link("/admin/sirah/payments") },
+        tile("To chase", counts.toChase, `owe ${monthName}`, "?payment=MONTH_TO_CHASE", counts.toChase ? sirahSplitText(counts.toChaseSplit) : ""),
+        tile("Receipts to approve", counts.receiptsToApprove, "student uploaded proof; approve or reject", "?payment=RECEIPTS_TO_APPROVE"),
+        ...(reasonsToSet ? [tile("Reasons to set", reasonsToSet, "place closed, no reason recorded", "?enrolment=REASON_TO_SET")] : []),
       ],
-      caption: "The same students, already counted above by their status. This is just your to-do list.",
+      caption: "The same students, already counted above. This is just your to-do list.",
     },
   };
 }

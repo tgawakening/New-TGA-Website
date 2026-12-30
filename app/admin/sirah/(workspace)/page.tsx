@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { SirahAdminStudents } from "@/components/sirah/admin-students";
 import { getAdminNotifications } from "@/services/admin.service";
+import { sirahClosedFilter } from "@/lib/sirah/left-students";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 
 export default async function SirahAdminPage({
@@ -29,8 +30,8 @@ export default async function SirahAdminPage({
       initialPartner={initialPartner}
       initialOrder={order}
       initialGroup={group === "NOT_ADDED" || group === "ADDED" ? group : ""}
-      initialPayment={payment === "PAID" || payment === "GRACE_ACCESS" || payment === "MONTH_TO_CHASE" ? payment : ""}
-      initialEnrolment={enrolment === "CANCELLED" || enrolment === "LEFT" ? enrolment : ""}
+      initialPayment={payment === "PAID" || payment === "GRACE_ACCESS" || payment === "MONTH_TO_CHASE" || payment === "RECEIPTS_TO_APPROVE" ? payment : ""}
+      initialEnrolment={enrolment === "CANCELLED" ? enrolment : sirahClosedFilter(enrolment) ?? ""}
       initialNotifications={notifications}
       readOnly={access.readOnly}
       canManageEnrolments={access.canManageEnrolments}

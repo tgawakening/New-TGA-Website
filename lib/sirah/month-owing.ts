@@ -1,6 +1,6 @@
 import { INCLUDED_ORDERS } from "./admin-records";
 import { SIRAH_SLUG } from "./catalog";
-import { sirahDueMonthStatus, sirahIsFullScholarship } from "./fee-status";
+import { sirahNoActiveGraceWhere, sirahDueMonthStatus, sirahIsFullScholarship } from "./fee-status";
 import { sirahContinuingOwes, sirahContinuingOwesWhere, sirahHasEnded } from "./left-students";
 import { partnerOrderWhere } from "./partners";
 import { FULL_SCHOLARSHIP_ORDERS } from "./scholarship-application";
@@ -59,6 +59,55 @@ export function sirahMonthOwingWhere(monthStart: Date, partner: string, now: Dat
       sirahContinuingOwesWhere(now),
     ],
   };
+}
+
+/**
+ * "To chase": everyone who owes the month (sirahMonthOwingWhere), plus a first
+ * payment that failed or is stuck, all without an open "pay later" grant. The
+ * Overview card and the MONTH_TO_CHASE filter both use it.
+ */
+export function sirahToChaseWhere(monthStart: Date, partner: string, now: Date) {
+  return {
+    course: { slug: SIRAH_SLUG },
+    ...INCLUDED_ORDERS,
+    ...partnerOrderWhere(partner),
+    NOT: FULL_SCHOLARSHIP_ORDERS,
+    AND: [
+      sirahNoActiveGraceWhere(now),
+      {
+        OR: [
+          sirahMonthOwingWhere(monthStart, partner, now),
+          { cancelledAt: null, enrolmentState: { not: "CANCELLED" }, paymentState: { in: ["PROCESSING", "FAILED"] } },
+        ],
+      },
+    ],
+  };
+}
+
+/** A payment proof a student sent for a manual payment, waiting for staff.
+ * Never a card or PayPal payment, whatever its state. */
+export const SIRAH_RECEIPTS_TO_APPROVE = {
+  paymentState: "AWAITING_REVIEW",
+  OR: [{ method: null }, { method: { notIn: ["STRIPE", "PAYPAL"] } }],
+};
+
+export type SirahPayerSplit = { manual: number; stripeRetrying: number; stripeStopped: number };
+
+/**
+ * Who collects from these unpaid students. Stripe retries by itself only on a
+ * live subscription that has already paid once; a cancelled subscription, a
+ * failed first payment or a one-off card link needs staff, like a manual payer.
+ */
+export function sirahPayerSplit(
+  orders: { method: string | null; providerSubscriptionId: string | null; cancelledAt: unknown; enrolmentState: string; paidCount: number }[],
+): SirahPayerSplit {
+  const split = { manual: 0, stripeRetrying: 0, stripeStopped: 0 };
+  for (const order of orders) {
+    if (order.method !== "STRIPE") split.manual += 1;
+    else if (order.providerSubscriptionId && !order.cancelledAt && order.enrolmentState !== "CANCELLED" && order.paidCount > 0) split.stripeRetrying += 1;
+    else split.stripeStopped += 1;
+  }
+  return split;
 }
 
 type OwingOrder = Parameters<typeof sirahContinuingOwes>[0] &

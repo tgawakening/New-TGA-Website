@@ -24,7 +24,7 @@ import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
 import { sirahMonthPill } from "@/lib/sirah/month-owing";
 import { sirahGraceAccessActive, sirahGraceAccessDate, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
-import { SIRAH_LEFT_GROUPS, SIRAH_LEFT_LABELS, sirahEndedStatus, sirahHasEnded, sirahLeftNothingOwed, type SirahLeftChoice } from "@/lib/sirah/left-students";
+import { SIRAH_CANCELLED_GROUPS, SIRAH_CLOSED_FILTERS, SIRAH_LEFT_BUCKET_GROUPS, SIRAH_LEFT_LABELS, sirahEndedStatus, sirahIsClosed, sirahLeftNothingOwed, type SirahLeftChoice } from "@/lib/sirah/left-students";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
@@ -319,8 +319,10 @@ export function SirahAdminStudents({
   const [leftBusy, setLeftBusy] = useState(false);
   const [leftNote, setLeftNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [enrolment, setEnrolment] = useState(initialEnrolment);
-  // Why they left: offered (and sent) only with the Left enrolment filter.
+  // Why they left: offered (and sent) only with the Left and Cancelled (payment
+  // kept failing) enrolment filters, each with its own reasons.
   const [leftType, setLeftType] = useState("");
+  const closedGroups = enrolment === "LEFT" ? SIRAH_LEFT_BUCKET_GROUPS : enrolment === "CARD_CANCELLED" ? SIRAH_CANCELLED_GROUPS : null;
   const [country, setCountry] = useState("");
   const [method, setMethod] = useState("");
   const [partner, setPartner] = useState(
@@ -380,7 +382,7 @@ export function SirahAdminStudents({
     q,
     payment,
     enrolment,
-    leftType: enrolment === "LEFT" ? leftType : "",
+    leftType: closedGroups ? leftType : "",
     country,
     method,
     group,
@@ -1109,6 +1111,7 @@ export function SirahAdminStudents({
                     {data ? `To chase (${data.billingMonth.name})` : "To chase (this month)"}
                   </option>
                 )}
+                <option value="RECEIPTS_TO_APPROVE">Receipts to approve</option>
                 {paymentStates.map((value) => (
                   <option key={value} value={value}>
                     {label(value)}
@@ -1130,19 +1133,23 @@ export function SirahAdminStudents({
                 }}
               >
                 <option value="">All enrolments</option>
-                <option value="LEFT">Left (all who left)</option>
+                {Object.entries(SIRAH_CLOSED_FILTERS).map(([value, text]) => (
+                  <option key={value} value={value}>
+                    {text}
+                  </option>
+                ))}
                 {enrolmentStates.map((value) => (
                   <option key={value} value={value}>
-                    {label(value)}
+                    {value === "CANCELLED" ? "Cancelled enrolment (any reason)" : label(value)}
                   </option>
                 ))}
               </select>
             </label>
-            {enrolment === "LEFT" && (
+            {closedGroups && (
               <label>
-                Why they left
+                Reason
                 <select
-                  aria-label="Why they left"
+                  aria-label="Reason"
                   value={leftType}
                   onChange={(event) => {
                     setLeftType(event.target.value);
@@ -1150,7 +1157,7 @@ export function SirahAdminStudents({
                   }}
                 >
                   <option value="">All</option>
-                  {SIRAH_LEFT_GROUPS.map((group) => (
+                  {closedGroups.map((group) => (
                     <option key={group} value={group}>
                       {SIRAH_LEFT_LABELS[group]}
                     </option>
@@ -1457,7 +1464,7 @@ export function SirahAdminStudents({
                     <div className={`${styles.cAccess} ${styles.pillCell}`}>
                       <span className={styles.cellLabel}>Course access</span>
                       <Status value={student.enrolmentState} />
-                      {sirahHasEnded(student, data.now) && <LeftSummary order={student} />}
+                      {sirahIsClosed(student) && <LeftSummary order={student} />}
                       {student.cancelledAt &&
                         student.enrolmentState === "ACTIVE" && (
                           <p>Future payments cancelled</p>
@@ -1821,7 +1828,7 @@ export function SirahAdminStudents({
             </section>
             </>)}
 
-            {sirahHasEnded(selected, data?.now ?? new Date()) && (
+            {sirahIsClosed(selected) && (
               <section className="ga-admin-modal-section">
                 <h4>Reason for leaving</h4>
                 {canManageEnrolments && !selected.archivedAt ? (
