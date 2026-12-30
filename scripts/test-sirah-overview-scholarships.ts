@@ -189,7 +189,7 @@ test("the three sections are in order, add up, and follow the billing month", ()
     total: 26, withAccess: 8, accessPaid: 4, accessScholarships: 3, accessPayLater: 1, accessDue: 0,
     owesNoAccess: 9, owesNoAccessSplit: { manual: 5, stripe: 4 }, left: 9,
     leftBreakdown: { LEFT_BY_CHOICE: 6, REMOVED_BY_TGA: 1, OTHER: 0, NOT_MARKED: 2 },
-    toChase: 8, toChaseSplit: { manual: 4, stripe: 4 }, receiptsToApprove: 1,
+    toCheck: 0, toChase: 8, toChaseSplit: { manual: 4, stripe: 4 }, receiptsToApprove: 1,
   };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
   const after = billingMonthWindow(pk("2027-01-07T00:00:00"), C);
@@ -302,16 +302,16 @@ test("Active students counts course access (the classroom rule), not an ACTIVE e
 /** Both on-screen sums, for any set of orders. */
 function assertAccessAddsUp(c: Awaited<ReturnType<typeof sirahOverviewCounts>>) {
   assert.equal(c.accessPaid + c.accessScholarships + c.accessPayLater + c.accessDue, c.withAccess);
-  assert.equal(c.withAccess + c.owesNoAccess + c.left, c.total);
+  assert.equal(c.withAccess + c.owesNoAccess + c.left + c.toCheck, c.total);
   assert.equal(Object.values(c.leftBreakdown).reduce((a, b) => a + b, 0), c.left);
 }
 
 test("a pay-later student paused to PENDING has access, so is in Active; lapsed ones are in no access card", async () => {
   const now = pk("2026-12-30T12:00:00"), lapsed = pk("2026-12-16T00:00:00"), until = pk("2027-01-05T23:59:59.999");
   student({ nextBillingAt: JAN_7 }); // paid, in
-  student({ nextBillingAt: JAN_7, accessEndsAt: lapsed }); // reads as paid, but locked out
+  student({ nextBillingAt: JAN_7, accessEndsAt: lapsed }); // paid, but locked out: owes nothing, so to check
   fullScholarship(); // in
-  fullScholarship({ accessEndsAt: lapsed }); // locked out
+  fullScholarship({ accessEndsAt: lapsed }); // an old paid-until date never locks out a free place: in
   const paused = { enrolmentState: "PENDING", paymentState: "UNPAID", accessEndsAt: lapsed };
   student({ ...paused, graceAccessUntil: until }); // granted, in
   student({ ...paused, paidCount: 0, nextBillingAt: null, graceAccessUntil: until }); // never paid, granted, in
@@ -323,13 +323,13 @@ test("a pay-later student paused to PENDING has access, so is in Active; lapsed 
   student({ ...paused, cancelledAt: lapsed, leftType: "STILL_CONTINUING", method: "STRIPE", paymentState: "FAILED", graceAccessUntil: until });
   const c = await sirahOverviewCounts(dec.start, "direct", now);
   assert.deepEqual(
-    [c.total, c.withAccess, c.accessPaid, c.accessScholarships, c.accessPayLater, c.accessDue, c.left, c.owesNoAccess],
-    [11, 5, 2, 1, 2, 0, 1, 5],
+    [c.total, c.withAccess, c.accessPaid, c.accessScholarships, c.accessPayLater, c.accessDue, c.left, c.owesNoAccess, c.toCheck],
+    [11, 6, 2, 2, 2, 0, 1, 3, 1],
   );
   assert.deepEqual([c.paidThisMonth, c.scholarships], [2, 2], "the month figures revenue and Partners use are unchanged");
   assertAccessAddsUp(c);
   const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-06T00:00:00"));
-  assert.deepEqual([later.withAccess, later.accessPayLater, later.owesNoAccess], [3, 0, 7], "the grants have ended");
+  assert.deepEqual([later.withAccess, later.accessPayLater, later.owesNoAccess], [4, 0, 5], "the grants have ended");
   assertAccessAddsUp(later);
 });
 
@@ -363,7 +363,10 @@ test("a ledger-plan student whose paid period is current is Active, as the class
   // paidCount stays at 1 on a ledger plan, so the order's own dates read as lapsed.
   const row = student({ method: "BANK_TRANSFER", accessEndsAt: pk("2026-12-16T00:00:00"), nextBillingAt: JAN_7, currency: "PKR" });
   const without = await sirahOverviewCounts(dec.start, "direct", now);
-  assert.deepEqual([without.withAccess, without.owesNoAccess], [0, 1]);
+  assert.deepEqual([without.withAccess, without.owesNoAccess, without.toCheck], [0, 0, 1], "paid to January, so not owing");
+  const tile = sirahOverviewTiers(without, "December", true).standing;
+  assert.deepEqual([tile.tiles.at(-1)!.label, tile.tiles.at(-1)!.href], ["To check", "/admin/sirah?enrolment=TO_CHECK"]);
+  assert.match(tile.caption, /^Active \+ Pending \+ Left \+ To check .*: 0 \+ 0 \+ 0 \+ 1 = 1\.$/);
   const utc = (day: string) => new Date(`${day}T00:00:00Z`);
   const planId = randomUUID();
   table("sirahPaymentPlan").push({ id: planId, orderId: row.id, firstDueAt: utc("2026-12-07"), billingDay: 7, monthlyMinor: 600000, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null });

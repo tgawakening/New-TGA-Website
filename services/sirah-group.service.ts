@@ -10,6 +10,7 @@ import { sirahActiveGraceWhere, sirahGraceAccessActive, sirahIsFullScholarship }
 import { SIRAH_RECEIPTS_TO_APPROVE, SIRAH_UNSETTLED_PAYMENT_STATES, sirahMonthOwingWhere, sirahOwesMonth, sirahPayerSplit, sirahReceiptToApprove } from "@/lib/sirah/month-owing";
 import { sirahCardFailed, sirahHasLeft, sirahIsClosed, sirahLeftBreakdown, sirahLeftGroup, sirahLeftWhere, sirahNeedsAttentionWhere, type SirahLeftGroup, type SirahStandingFilter } from "@/lib/sirah/left-students";
 import { dueAfterPayments } from "@/lib/sirah/billing-cycle";
+import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 import { canAccessSirahWithPlan } from "./sirah-plan-access.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
@@ -78,9 +79,12 @@ export type SirahStanding =
   | "PAID" | "SCHOLARSHIP" | "PAY_LATER" | "DUE"
   /** Has left (lib/sirah/left-students.ts). */
   | "LEFT"
-  /** Cannot open the course, and has not left: whatever the cause, a fee is
-   * missing (manual unpaid, Stripe retrying, or a card that failed for good). */
-  | "PENDING";
+  /** Owes a fee and cannot open the course: manual unpaid, Stripe retrying, or
+   * a card that failed for good. */
+  | "PENDING"
+  /** Cannot open the course, has not left, and nothing on record says they owe:
+   * something is wrong with the record, and staff should look. Normally none. */
+  | "CHECK";
 
 /** Payments were stopped, but access is still open: is this month paid? Such an
  * order has no next billing date, so it is worked out from the payments made. */
@@ -88,6 +92,17 @@ function stoppedOwesMonth(order: SirahOrder, monthStart: Date) {
   if (SIRAH_UNSETTLED_PAYMENT_STATES.some((state) => state === order.paymentState)) return true;
   const due = order.plan === "MONTHLY" && order.paidCount < 12 ? dueAfterPayments(order, order.paidCount) : null;
   return Boolean(due && due <= monthStart);
+}
+
+/** Whether a student whose payments are not stopped, and who has no access,
+ * owes a fee: an unsettled payment, a month due, or a ledger plan month unpaid. */
+async function owesFee(order: SirahOrder, now: Date) {
+  if (sirahIsFullScholarship(order) || ["REFUNDED", "REFUND_PENDING"].includes(order.paymentState)) return false;
+  if (order.paymentState !== "PAID" || (order.nextBillingAt && order.nextBillingAt <= now)) return true;
+  const plan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, include: { periods: { include: { payments: true } } } });
+  if (plan && paymentPlanPeriods(plan, plan.periods, now).some((period) => period.dueAt <= now && period.paidMinor < period.amountMinor)) return true;
+  // No due date on the order: its paid months have run out.
+  return !order.nextBillingAt && order.plan === "MONTHLY" && order.paidCount < 12 && Boolean(order.accessEndsAt && order.accessEndsAt <= now);
 }
 
 /**
@@ -100,7 +115,7 @@ export async function sirahStanding(order: SirahOrder, monthStart: Date, now: Da
   if (sirahHasLeft(order, now)) return "LEFT";
   const closed = sirahIsClosed(order);
   if (!(await canAccessSirahWithPlan(order, now)))
-    return closed && !sirahCardFailed(order) ? "LEFT" : "PENDING";
+    return closed ? (sirahCardFailed(order) ? "PENDING" : "LEFT") : (await owesFee(order, now)) ? "PENDING" : "CHECK";
   if (sirahIsFullScholarship(order)) return "SCHOLARSHIP";
   const everPaid = order.paidCount > 0 || order.paymentState === "PAID";
   if (order.enrolmentState !== "PENDING" && everPaid && !(closed ? stoppedOwesMonth(order, monthStart) : sirahOwesMonth(order, monthStart, now))) return "PAID";
@@ -134,6 +149,7 @@ export async function sirahStandingIds(
   return orders.filter((order, i) =>
     want === "TO_CHASE" ? toChase(order, standings[i])
       : want === "OWES_NO_ACCESS" ? standings[i] === "PENDING"
+      : want === "TO_CHECK" ? standings[i] === "CHECK"
         : standings[i] === "LEFT" && (!group || sirahLeftGroup(order) === group),
   ).map((order) => order.id);
 }
@@ -184,7 +200,7 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
  * `withAccess` = students who can open the course right now (sirahStanding).
  *   The Overview "Active students" card. Always exactly
  *   accessPaid + accessScholarships + accessPayLater + accessDue, and
- *   total = withAccess + owesNoAccess + left.
+ *   total = withAccess + owesNoAccess + left + toCheck.
  *   The cards show these, not paidThisMonth / scholarships /
  *   pendingGraceThisMonth, which include students without access.
  * `active` = enrolment ACTIVE or COMPLETED, with or without access (it keeps
@@ -202,8 +218,10 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
  *   The month sets need no such rule: they require cancelledAt null.
  * `needsReview` = sirahNeedsAttentionWhere, as the "Needs attention" list.
  * `receiptsToApprove` = only proofs of a manual payment waiting for staff.
- * `owesNoAccess` = the "Pending" card: everyone who cannot open the course and
- *   has not left, a card that failed for good included.
+ * `owesNoAccess` = the "Pending" card: students who owe a fee and cannot open
+ *   the course, a card that failed for good included.
+ * `toCheck` = no access, not left, and nothing owed on record. Normally 0; the
+ *   Overview shows it only when it is not.
  * `toChase` = those, and anyone due whose access is still open, less receipts
  *   waiting for approval. The splits say who is on a Stripe card.
  * `left` = students who have left; `leftBreakdown` sums to it.
@@ -277,6 +295,7 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
     withAccess: accessPaid + accessScholarships + accessPayLater + accessDue,
     accessPaid, accessScholarships, accessPayLater, accessDue,
     owesNoAccess: standing("PENDING"), owesNoAccessSplit: sirahPayerSplit(inGroup("PENDING")),
+    toCheck: standing("CHECK"),
     left: standing("LEFT"), leftBreakdown: sirahLeftBreakdown(inGroup("LEFT")),
     toChase: chase.length, toChaseSplit: sirahPayerSplit(chase), receiptsToApprove,
   };

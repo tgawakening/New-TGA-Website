@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { currentCycle, displayedDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
+import { sirahIsFullScholarship } from "@/lib/sirah/fee-status";
 import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
 import { sirahSchemaAvailable } from "@/lib/sirah/readiness";
 import { readFlatAgreedFacts } from "@/services/sirah-bespoke-signals.service";
@@ -66,6 +67,8 @@ export type CycleOrder = {
 export async function cyclesForOrders(orders: CycleOrder[], userId: string, now: Date): Promise<CurrentCycle[]> {
   const cycles: CurrentCycle[] = [];
   for (const order of orders) {
+    // A free place has no month to pay, whatever an earlier paying plan left on it.
+    if (sirahIsFullScholarship(order)) continue;
     const cancelled = !!order.cancelledAt;
     const onLedger = !!order.paymentPlan && isPaidManualMonthly(order);
     const ledger = onLedger ? (await planSnapshot(prisma, order.id, now).catch(() => null))?.periods ?? null : null;

@@ -16,11 +16,12 @@ import { sirahOverviewTiers } from "../lib/sirah/overview-tiles";
 import { paymentPlanPeriods } from "../lib/sirah/payment-plan";
 import { SCHOLARSHIP_ORDER_VERSION } from "../lib/sirah/scholarship-application";
 import { currentSirahBillingMonth } from "../services/sirah-cohort.service";
+import { sirahAdminOrderWhere } from "../services/sirah-admin.service";
 import { canAccessSirah } from "../services/sirah-confirmation.service";
 import { sirahOverviewCounts, sirahStanding, type SirahStanding } from "../services/sirah-group.service";
 import { canAccessSirahWithPlan } from "../services/sirah-plan-access.service";
 
-const include = { events: true, paymentPlan: { include: { periods: { include: { payments: true } } } } } satisfies Prisma.SirahOrderInclude;
+const include = { events: true, scholarshipApplications: { select: { status: true, approvedFeeMinor: true } }, paymentPlan: { include: { periods: { include: { payments: true } } } } } satisfies Prisma.SirahOrderInclude;
 type Order = Prisma.SirahOrderGetPayload<{ include: typeof include }>;
 type Bucket = "Active" | "Pending" | "Left";
 const BUCKETS: Bucket[] = ["Active", "Pending", "Left"];
@@ -50,12 +51,12 @@ function owesBecause(o: Order, now: Date) {
   if (o.paymentState === "AWAITING_REVIEW") return "receipt waiting for approval";
   if (!o.paidCount && o.paymentState !== "PAID") return "signed up, never paid";
   if (o.paymentState !== "PAID") return "fee unpaid";
-  if (o.nextBillingAt) return o.nextBillingAt <= now ? "next month due" : null;
+  if (o.nextBillingAt && o.nextBillingAt <= now) return "next month due";
   if (o.paymentPlan) {
     const at = new Date(Math.max(now.getTime(), o.paymentPlan.firstDueAt.getTime() + 12 * 3600 * 1000));
     if (paymentPlanPeriods(o.paymentPlan, o.paymentPlan.periods, at).some((p) => p.dueAt <= now && p.paidMinor < p.amountMinor)) return "payment plan month unpaid";
   }
-  return o.plan === "MONTHLY" && o.paidCount < 12 && o.accessEndsAt && o.accessEndsAt <= now ? "paid months ended" : null;
+  return !o.nextBillingAt && o.plan === "MONTHLY" && o.paidCount < 12 && o.accessEndsAt && o.accessEndsAt <= now ? "paid months ended" : null;
 }
 
 /** How an Active student is covered, from the stored payments and dates. */
@@ -105,7 +106,7 @@ export async function checkSirahOverview(now: Date, print: (line: string) => voi
   type RowOf = (typeof rows)[number];
   const inBucket = (bucket: Bucket) => rows.filter((row) => row.buckets.includes(bucket));
   const references = (list: RowOf[], detail: (row: RowOf) => string = () => "") => list.map((row) => `${row.o.reference}${detail(row)}`);
-  const overviewBucket = ({ standing }: RowOf): Bucket => (standing === "LEFT" ? "Left" : standing === "PENDING" ? "Pending" : "Active");
+  const overviewBucket = ({ standing }: RowOf) => (standing === "LEFT" ? "Left" : standing === "PENDING" ? "Pending" : standing === "CHECK" ? "To check" : "Active");
   const fields = ({ o }: RowOf) => `  ${o.plan}/${o.method ?? "no method"}, ${o.enrolmentState}/${o.paymentState}, paid ${o.paidCount}, next billing ${o.nextBillingAt ? cycleDateLabel(o.nextBillingAt) : "-"}, access ends ${o.accessEndsAt ? cycleDateLabel(o.accessEndsAt) : "-"}${isFree(o) ? ", full scholarship" : ""}`;
   const active = inBucket("Active"), pending = inBucket("Pending"), left = inBucket("Left");
 
@@ -138,6 +139,16 @@ export async function checkSirahOverview(now: Date, print: (line: string) => voi
     references(rows.filter((row) => row.buckets.length === 1 && row.buckets[0] !== overviewBucket(row)), (row) => `  independent ${row.buckets[0]}, Overview ${overviewBucket(row)}`),
     "The rule and the stored fields disagree.");
 
+  // The list a card opens, read exactly as the Students page reads it.
+  for (const [label, bucket] of [["Pending", "Pending"], ["Left", "Left"]] as const) {
+    const search = new URLSearchParams(shown.find((tile) => tile.label === label)!.href!.split("?")[1]);
+    search.set("partner", "direct");
+    const listed = await prisma.sirahOrder.findMany({ where: (await sirahAdminOrderWhere(search, "view", now)).where, select: { id: true, reference: true } });
+    const mine = new Set(inBucket(bucket).map((row) => row.o.id)), theirs = new Set(listed.map((o) => o.id));
+    problem(`Listed under the ${label} card, but not ${label}`, listed.filter((o) => !mine.has(o.id)).map((o) => o.reference), "The card's link opens a wider list than it counts.");
+    problem(`${label}, but missing from the card's list`, references(inBucket(bucket).filter((row) => !theirs.has(row.o.id))), "The card's link opens a shorter list than it counts.");
+  }
+
   print("\n4. The parts of each card");
   const cover = tally(["PAID", "SCHOLARSHIP", "PAY_LATER", "DUE"], active.map((row) => coveredBy(row.o, month.start, now)));
   check(`Active, ${month.monthName} paid`, cover.PAID, c.accessPaid);
@@ -164,6 +175,22 @@ export async function checkSirahOverview(now: Date, print: (line: string) => voi
   adds("Pending = manual + Stripe", [c.owesNoAccessSplit.manual, c.owesNoAccessSplit.stripe], card("Pending"));
   adds("Left = its reasons", LEFT_REASONS.map((reason) => c.leftBreakdown[reason]), card("Left"));
   adds("Total = Active + Pending + Left", BUCKETS.map(card), card("Total registered"));
+
+  // Moved to a free place from a paying plan: what is left on the order.
+  print("\n6. Full scholarships that still carry an earlier paying plan");
+  const leftovers = rows.filter(({ o }) => isFree(o) && (o.method || o.paidCount || o.nextBillingAt || o.paymentPlan || o.providerSubscriptionId));
+  line("Students", leftovers.length);
+  for (const row of leftovers) print(`  ${row.o.reference}  ${row.buckets.join(" and ") || "no group"}${fields(row)}${row.o.paymentPlan ? ", old payment plan" : ""}${row.o.providerSubscriptionId ? ", old card subscription" : ""}`);
+  problem("Free place, not cancelled, but shut out", references(rows.filter(({ o, buckets }) => isFree(o) && !isStopped(o) && (!o.programmeEnd || o.programmeEnd > now) && !buckets.includes("Active"))), "A full scholarship always has access.");
+  const stopped = rows.filter(({ o, buckets }) => isFree(o) && isStopped(o) && !recordedLeft(o) && !buckets.includes("Active"));
+  if (stopped.length) print("  note: cancelled free places with no leaving reason. If the cancellation was only their old payments, they need their place back:");
+  for (const reference of references(stopped)) print(`    ${reference}`);
+  const unmarked = rows.filter(({ o }) => !isFree(o) && (o.amountMinor === 0 || o.scholarshipApplications.some((a) => a.status === "APPROVED" && a.approvedFeeMinor === 0)));
+  if (unmarked.length) print("  note: approved free, or no fee, but not stored as a full scholarship, so still treated as paying:");
+  for (const row of unmarked) print(`    ${row.o.reference}  ${row.buckets.join(" and ") || "no group"}${fields(row)}`);
+
+  print("\n7. Who is in Pending, and why");
+  for (const row of pending) print(`  ${row.o.reference}  ${row.owes}${fields(row)}`);
 
   print(failed ? `\nNOT all agree: ${failed} check${failed === 1 ? "" : "s"} failed, listed above.` : "\nAll agree.");
   return failed === 0;

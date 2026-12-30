@@ -169,6 +169,7 @@ export const SIRAH_STANDING_FILTERS = {
   LEFT: "Left",
   OWES_NO_ACCESS: "Pending (owes, no access)",
   REASON_TO_SET: "Left, reason not set",
+  TO_CHECK: "No access, nothing owed",
 } as const;
 export type SirahStandingFilter = keyof typeof SIRAH_STANDING_FILTERS;
 

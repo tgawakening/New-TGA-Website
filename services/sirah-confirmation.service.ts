@@ -369,6 +369,7 @@ export function canAccessSirah(
   order: Pick<SirahOrder, "enrolmentState" | "paidCount" | "programmeEnd"> & CycleFields & {
     accessEndsAt?: Date | null;
     pricingVersion?: string;
+    amountMinor?: number;
     plan?: SirahOrder["plan"];
     method?: SirahOrder["method"];
     programmeStart?: Date | null;
@@ -377,6 +378,15 @@ export function canAccessSirah(
   },
   now = new Date(),
 ) {
+  // A full scholarship (sirahIsFullScholarship) is a free place for the whole
+  // programme. A student moved to one from a paying plan keeps the old method,
+  // plan, payment count and dates on the order, and the maintenance sweep may
+  // have set them to PENDING: none of that may lock them out. Free places are
+  // created only on approval, so PENDING never means "not approved yet". A
+  // cancelled one (removed, or left) gets nothing extra here.
+  if (order.pricingVersion === SCHOLARSHIP_ORDER_VERSION && order.amountMinor === 0 &&
+      order.enrolmentState !== "CANCELLED" && !order.cancelledAt)
+    return !order.programmeEnd || order.programmeEnd > now;
   // Staff "pay later" grace (lib/sirah/fee-status.ts): any enrolment but a
   // cancelled one (ACTIVE, COMPLETED or PENDING, as owing students are moved
   // to PENDING when access lapses) inside the programme gets in until

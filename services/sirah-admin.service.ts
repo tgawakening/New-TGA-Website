@@ -118,6 +118,7 @@ export function sirahMethodProviders(search: URLSearchParams) {
 export async function sirahAdminOrderWhere(
   search: URLSearchParams,
   scope: "view" | "counted" = "view",
+  now = new Date(),
 ) {
   // Test / junk records a super admin excluded stay out of the lists and CSV
   // unless the (super-admin only) excluded view is requested. Archived
@@ -134,7 +135,6 @@ export async function sirahAdminOrderWhere(
   const leftParam = search.get("leftType") || "";
   const leftGroup = SIRAH_LEFT_GROUPS.find((value) => value === leftParam);
   if (leftParam && !leftGroup) throw new SirahError("Choose a valid leaving type.");
-  const now = new Date();
   const batch = search.get("batch") || "";
   const country = (search.get("country") || "").trim().toUpperCase();
   const method = (search.get("method") || "").trim().toUpperCase();

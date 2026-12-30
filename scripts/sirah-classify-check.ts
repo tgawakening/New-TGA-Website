@@ -14,7 +14,7 @@ import { sirahClosedStatus, sirahIsClosed } from "../lib/sirah/left-students";
 import { currentSirahBillingMonth } from "../services/sirah-cohort.service";
 import { sirahStanding } from "../services/sirah-group.service";
 
-const CARDS = { PAID: "Active (paid)", SCHOLARSHIP: "Active (scholarship)", PAY_LATER: "Active (pay-later)", DUE: "Active (due)", PENDING: "Pending", LEFT: "Left" };
+const CARDS = { PAID: "Active (paid)", SCHOLARSHIP: "Active (scholarship)", PAY_LATER: "Active (pay-later)", DUE: "Active (due)", PENDING: "Pending", LEFT: "Left", CHECK: "To check (no access, nothing owed)" };
 const day = (value: Date | null) => value?.toISOString().slice(0, 10) ?? null;
 
 async function main() {
