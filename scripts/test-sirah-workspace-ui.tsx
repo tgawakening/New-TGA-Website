@@ -191,4 +191,10 @@ test("the leaving form offers the guess only as the empty option; the summary sh
   assert.equal(summary(failed), "<p>Card failed (not confirmed)</p>");
   assert.equal(summary({ ...failed, leftType: "REMOVED_BY_TGA", leftReason: "Repeated absence" }), "<p>Removed by TGA</p><p>Repeated absence</p>");
   assert.equal(summary({ ...failed, paymentState: "PAID" }), "");
+  // Still continuing: selected in the form (so it can be changed back), and shown under the status.
+  const continuing = form({ ...failed, leftType: "STILL_CONTINUING" });
+  assert.match(continuing, /<option value="STILL_CONTINUING" selected="">Still continuing \(card failed\)</);
+  assert.match(continuing, /<option value="CARD_FAILED">Card failed</);
+  assert.match(continuing, /Note \(optional\)/);
+  assert.equal(summary({ ...failed, leftType: "STILL_CONTINUING" }), "<p>Still continuing (card failed)</p>");
 });

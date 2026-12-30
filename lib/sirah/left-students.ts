@@ -1,13 +1,20 @@
 /**
  * Who has left the course, and why. The one definition of a "left" student,
  * used by the Overview counts, the Students / Payments lists, the "Reason for
- * leaving" section and the route behind it. Pure and client-safe. Display and
+ * leaving" section and the route behind it, and every pending / owed figure
+ * (a student who has left owes nothing). Pure and client-safe. Display and
  * staff notes only: never read it for payment, billing or access.
  *
- * Left = the enrolment is CANCELLED, or it was cancelled, the paid access has
+ * Ended = the enrolment is CANCELLED, or it was cancelled, the paid access has
  * since ended and the renewal sweep moved the enrolment back to PENDING.
+ * Left = ended, unless staff marked the student STILL_CONTINUING: their card
+ * subscription was cancelled after failed charges, but they are staying. Those
+ * are in "Needs attention" instead, until the enrolment is active again.
  */
-export function sirahLeftWhere(now: Date) {
+export const SIRAH_STILL_CONTINUING = "STILL_CONTINUING";
+
+/** Ended enrolments, left or still continuing: who staff can record a type for. */
+export function sirahEndedWhere(now: Date) {
   return {
     OR: [
       { enrolmentState: "CANCELLED" },
@@ -22,15 +29,31 @@ export function sirahLeftWhere(now: Date) {
   };
 }
 
-/** The same rule for one loaded order. */
-export function sirahHasLeft(
-  order: {
-    enrolmentState: string;
-    cancelledAt?: Date | string | null;
-    accessEndsAt?: Date | string | null;
-  },
-  now: Date | string,
-) {
+/** Students who have left. */
+export function sirahLeftWhere(now: Date) {
+  return {
+    AND: [
+      sirahEndedWhere(now),
+      // `leftType: null` is spelled out: in SQL, "not STILL_CONTINUING" alone
+      // would drop every order with no type.
+      { OR: [{ leftType: null }, { leftType: { not: SIRAH_STILL_CONTINUING } }] },
+    ],
+  };
+}
+
+type EndedOrder = {
+  enrolmentState: string;
+  cancelledAt?: Date | string | null;
+  accessEndsAt?: Date | string | null;
+};
+
+/** sirahLeftWhere for one loaded order. */
+export function sirahHasLeft(order: EndedOrder & { leftType: string | null }, now: Date | string) {
+  return sirahHasEnded(order, now) && order.leftType !== SIRAH_STILL_CONTINUING;
+}
+
+/** sirahEndedWhere for one loaded order. */
+export function sirahHasEnded(order: EndedOrder, now: Date | string) {
   if (order.enrolmentState === "CANCELLED") return true;
   return Boolean(
     order.enrolmentState === "PENDING" &&
@@ -42,33 +65,65 @@ export function sirahHasLeft(
 
 /**
  * "Needs attention": a receipt to review (always, even if the student has
- * left), or a processing / failed payment of a student who has not left.
+ * left), a processing / failed payment of a student who has not left, or an
+ * ended enrolment marked still continuing, whatever its payment state.
  */
 export function sirahNeedsAttentionWhere(now: Date) {
   return {
     OR: [
       { paymentState: "AWAITING_REVIEW" },
       { paymentState: { in: ["PROCESSING", "FAILED"] }, NOT: sirahLeftWhere(now) },
+      { AND: [sirahEndedWhere(now), { leftType: SIRAH_STILL_CONTINUING }] },
     ],
   };
 }
 
-/** What staff can record in SirahOrder.leftType. */
+/**
+ * Still continuing and owing: an ended enrolment marked STILL_CONTINUING whose
+ * card payment failed, which finance counts as "Card declined"
+ * (lib/sirah/register-sheet-rows.ts). One that has paid owes nothing.
+ */
+export function sirahContinuingOwesWhere(now: Date) {
+  return {
+    AND: [
+      sirahEndedWhere(now),
+      { leftType: SIRAH_STILL_CONTINUING, method: "STRIPE", paymentState: "FAILED" },
+    ],
+  };
+}
+
+/** sirahContinuingOwesWhere for one loaded order. */
+export function sirahContinuingOwes(
+  order: EndedOrder & { leftType: string | null; method: string | null; paymentState: string },
+  now: Date | string,
+) {
+  return (
+    sirahHasEnded(order, now) &&
+    order.leftType === SIRAH_STILL_CONTINUING &&
+    order.method === "STRIPE" &&
+    order.paymentState === "FAILED"
+  );
+}
+
+/** Why a student left, as recorded in SirahOrder.leftType. */
 export const SIRAH_LEFT_TYPES = ["LEFT_BY_CHOICE", "CARD_FAILED", "REMOVED_BY_TGA", "OTHER"] as const;
-export type SirahLeftType = (typeof SIRAH_LEFT_TYPES)[number];
+/** Everything staff can record in SirahOrder.leftType. */
+export const SIRAH_LEFT_CHOICES = [...SIRAH_LEFT_TYPES, SIRAH_STILL_CONTINUING] as const;
+export type SirahLeftChoice = (typeof SIRAH_LEFT_CHOICES)[number];
 
 /** Every left student is in exactly one of these: the recorded type, or, when
  * none is recorded, a failed Stripe payment (a guess, never saved) or nothing. */
 export const SIRAH_LEFT_GROUPS = [...SIRAH_LEFT_TYPES, "CARD_FAILED_UNCONFIRMED", "NOT_MARKED"] as const;
 export type SirahLeftGroup = (typeof SIRAH_LEFT_GROUPS)[number];
 
-export const SIRAH_LEFT_LABELS: Record<SirahLeftGroup, string> = {
+export const SIRAH_LEFT_LABELS: Record<SirahLeftGroup | SirahLeftChoice, string> = {
   LEFT_BY_CHOICE: "Left by choice",
   CARD_FAILED: "Card failed",
   REMOVED_BY_TGA: "Removed by TGA",
   OTHER: "Other",
   CARD_FAILED_UNCONFIRMED: "Card failed (not confirmed)",
   NOT_MARKED: "Not marked",
+  STILL_CONTINUING: "Still continuing (card failed)",
 };
 
 /** The group of an order that has left. */
@@ -83,6 +138,10 @@ export function sirahLeftGroup(order: {
     ? "CARD_FAILED_UNCONFIRMED"
     : "NOT_MARKED";
 }
+
+/** What to show for an ended enrolment: still continuing, or why they left. */
+export const sirahEndedStatus = (order: Parameters<typeof sirahLeftGroup>[0]) =>
+  order.leftType === SIRAH_STILL_CONTINUING ? SIRAH_STILL_CONTINUING : sirahLeftGroup(order);
 
 /** The Prisma form of sirahLeftGroup, for orders that have left. */
 export function sirahLeftGroupWhere(group: SirahLeftGroup) {

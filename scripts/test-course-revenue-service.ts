@@ -9,7 +9,7 @@ test("verified payments, unresolved ledger entries and next plan dues remain dis
   const march = new Date("2026-03-10T00:00:00Z");
   const event = { id: "admin-paid:abc", provider: "BANK", amountMinor: 1000, currency: "PKR", createdAt: march };
   const plan = { firstDueAt: new Date("2026-03-01T00:00:00Z"), billingDay: 1, monthlyMinor: 1000, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null, periods: [] };
-  const order = { reference: "R1", course, currency: "PKR", amountMinor: 1000, paymentState: "PAID", enrolmentState: "ACTIVE", events: [event], ledgerPayments: [{ id: "duplicate", method: "BANK", amountMinor: 1000, currency: "PKR", receivedAt: march }, { id: "review", method: "CASH", amountMinor: 2000, currency: "PKR", receivedAt: march }], paymentPlan: plan };
+  const order = { reference: "R1", course, currency: "PKR", amountMinor: 1000, paymentState: "PAID", enrolmentState: "ACTIVE", cancelledAt: null, accessEndsAt: null, leftType: null, events: [event], ledgerPayments: [{ id: "duplicate", method: "BANK", amountMinor: 1000, currency: "PKR", receivedAt: march }, { id: "review", method: "CASH", amountMinor: 2000, currency: "PKR", receivedAt: march }], paymentPlan: plan };
   const unlinked = { ...order, reference: "R2", events: [], ledgerPayments: [{ id: "manual", method: "CASH", amountMinor: 700, currency: "PKR", receivedAt: march }], paymentPlan: null };
   const pending = { ...order, reference: "R3", currency: "GBP", amountMinor: 500, paymentState: "UNPAID", enrolmentState: "PENDING", events: [], ledgerPayments: [], paymentPlan: null };
   const legacy = [{ id: "legacy-a", paymentReference: "legacy-ref", pricingSnapshot: {}, course, status: "ACTIVE", finalAmount: 200, selectedCurrency: "GBP", payment: { id: "payment-a", amount: 200, currency: "GBP", provider: "STRIPE", status: "SUCCEEDED", paidAt: march, createdAt: march, rawPayloadJson: { payment_status: "paid" } } }, { id: "legacy-b", paymentReference: null, pricingSnapshot: {}, course, status: "MANUAL_REVIEW", finalAmount: 300, selectedCurrency: "PKR", payment: null }];
@@ -38,8 +38,8 @@ test("a PayPal subscription being active and an unpaid Stripe checkout do not pr
 test("pending orders with plans are counted once and cancelled plans are not forecast", () => {
   const course = { id: "c", slug: "seerah-course", title: "Sīrah" };
   const plan = { firstDueAt: new Date("2026-04-01T00:00:00Z"), billingDay: 1, monthlyMinor: 1000, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null, periods: [] };
-  const base = { reference: "P", course, currency: "PKR", amountMinor: 1000, paymentState: "UNPAID", enrolmentState: "PENDING", events: [], ledgerPayments: [], paymentPlan: plan };
-  const report = aggregateCourseRevenue([course], [], [base, { ...base, reference: "C", enrolmentState: "CANCELLED" }], new Date("2026-03-15T00:00:00Z"));
+  const base = { reference: "P", course, currency: "PKR", amountMinor: 1000, paymentState: "UNPAID", enrolmentState: "PENDING", cancelledAt: null, accessEndsAt: null, leftType: null, events: [], ledgerPayments: [], paymentPlan: plan };
+  const report = aggregateCourseRevenue([course], [], [base, { ...base, reference: "C", enrolmentState: "CANCELLED" }, { ...base, reference: "L", cancelledAt: new Date("2026-01-01T00:00:00Z"), accessEndsAt: new Date("2026-02-01T00:00:00Z") }], new Date("2026-03-15T00:00:00Z"));
   assert.deepEqual(report.totals.pending, []);
   assert.deepEqual(report.totals.upcoming, [{ currency: "PKR", amountMinor: 1000 }]);
   assert.equal(report.programs.find(p => p.id === "c:sirah")?.pendingCount, 1);
@@ -48,7 +48,7 @@ test("pending orders with plans are counted once and cancelled plans are not for
 test("monthly receipts use Karachi payment dates and refunds use verification dates", () => {
   const course = { id: "c", slug: "seerah-course", title: "Sīrah" };
   const now = new Date("2026-12-15T00:00:00Z");
-  const order = { reference: "R", course, currency: "GBP", amountMinor: 1000, paymentState: "PAID", enrolmentState: "ACTIVE", paymentPlan: null,
+  const order = { reference: "R", course, currency: "GBP", amountMinor: 1000, paymentState: "PAID", enrolmentState: "ACTIVE", cancelledAt: null, accessEndsAt: null, leftType: null, paymentPlan: null,
     events: [
       { id: "first", kind: "FIRST", provider: "STRIPE", amountMinor: 1000, currency: "GBP", createdAt: new Date("2026-10-31T19:00:00Z") },
       { id: "renewal", kind: "RENEWAL", provider: "STRIPE", amountMinor: 500, currency: "GBP", createdAt: new Date("2026-11-30T19:00:00Z") },
@@ -70,7 +70,7 @@ test("monthly receipts use Karachi payment dates and refunds use verification da
 test("removing a ledger-only payment updates received and net on the next report", () => {
   const course = { id: "c", slug: "seerah-course", title: "Sirah" };
   const at = new Date("2026-11-25T00:00:00Z");
-  const order = { reference: "R", course, currency: "PKR", amountMinor: 300000, paymentState: "PAID", enrolmentState: "ACTIVE", events: [], paymentPlan: null, ledgerPayments: [
+  const order = { reference: "R", course, currency: "PKR", amountMinor: 300000, paymentState: "PAID", enrolmentState: "ACTIVE", cancelledAt: null, accessEndsAt: null, leftType: null, events: [], paymentPlan: null, ledgerPayments: [
     { id: "one", method: "CASH", amountMinor: 150000, currency: "PKR", receivedAt: at },
     { id: "two", method: "CASH", amountMinor: 150000, currency: "PKR", receivedAt: at },
   ] };
@@ -92,7 +92,7 @@ test("legacy amounts use pence for GBP and whole units for PKR throughout the re
     { ...base, id: "review", payment: { ...payment, id: "uncertain", provider: "STRIPE", rawPayloadJson: {} } },
     { ...base, id: "pending", status: "PENDING_PAYMENT", payment: null },
   ];
-  const order = { reference: "new", course, currency: "PKR", amountMinor: 1500, paymentState: "PAID", enrolmentState: "ACTIVE", events: [{ id: "event", provider: "JAZZCASH", amountMinor: 1500, currency: "PKR", createdAt: at }], ledgerPayments: [], paymentPlan: null };
+  const order = { reference: "new", course, currency: "PKR", amountMinor: 1500, paymentState: "PAID", enrolmentState: "ACTIVE", cancelledAt: null, accessEndsAt: null, leftType: null, events: [{ id: "event", provider: "JAZZCASH", amountMinor: 1500, currency: "PKR", createdAt: at }], ledgerPayments: [], paymentPlan: null };
   const report = aggregateCourseRevenue([course], registrations, [order], at);
   const legacy = report.programs.find(row => row.id === "c:legacy")!;
   const sirah = report.programs.find(row => row.id === "c:sirah")!;

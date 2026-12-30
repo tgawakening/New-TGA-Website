@@ -6,6 +6,7 @@ import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { FULL_SCHOLARSHIP_ORDERS } from "@/lib/sirah/scholarship-application";
 import { partnerOrderWhere } from "@/lib/sirah/partners";
 import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
+import { SIRAH_UNSETTLED_PAYMENT_STATES, sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
 import { sirahLeftBreakdown, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 import { canAccessSirah } from "./sirah-confirmation.service";
@@ -100,15 +101,6 @@ export async function sirahCountWithAccess(where: object, now = new Date()) {
 }
 
 /**
- * A payment that has not gone through: a failed (Stripe dunning) or
- * processing charge, or a receipt awaiting review. The student has not paid
- * the month, whatever their next billing date says: a failed Stripe renewal
- * moves nextBillingAt forward while it retries. Grace is access, not
- * payment, and does not change this.
- */
-export const SIRAH_UNSETTLED_PAYMENT_STATES = ["AWAITING_REVIEW", "PROCESSING", "FAILED"] as const;
-
-/**
  * The two sets behind the Overview revenue card. `pending` is the active
  * paying students (full scholarships excluded)
  * whose next billing date is on or before the month's billing day, so they
@@ -143,49 +135,6 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
 }
 
 /**
- * Every paying student who owes the billing month, whether or not their
- * course access has lapsed: the Overview "<month> pending" card. The same
- * month-aware rule as the "<Month> pending" pill in the Students list
- * (lib/sirah/fee-status.ts): a next billing date on or before the month's
- * billing day. Full scholarships, cancelled, excluded and archived orders
- * are left out. Enrolment is ACTIVE or COMPLETED, or PENDING with a payment
- * on record: the renewal sweep moves an unpaid student's enrolment back to
- * PENDING once the grace day passes (access paused), and they still owe.
- * A registration that never paid and never had access is not a student.
- * Also owing: any such student whose payment is failed, processing or under
- * review, whatever their next billing date (they show in "Needs attention"
- * too). Display only: billing, revenue and access never read this.
- */
-export function sirahMonthOwingWhere(monthStart: Date, partner = "all") {
-  return {
-    course: { slug: SIRAH_SLUG },
-    ...INCLUDED_ORDERS,
-    ...partnerOrderWhere(partner),
-    cancelledAt: null,
-    NOT: FULL_SCHOLARSHIP_ORDERS,
-    OR: [
-      // Owing by date.
-      {
-        nextBillingAt: { not: null, lte: monthStart },
-        OR: [
-          { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } },
-          { enrolmentState: "PENDING", paidCount: { gt: 0 } },
-        ],
-      },
-      // Unsettled payment: a failed Stripe renewal can leave nextBillingAt in
-      // the future while it retries, and a receipt under review has not paid.
-      {
-        paymentState: { in: [...SIRAH_UNSETTLED_PAYMENT_STATES] },
-        OR: [
-          { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } },
-          { enrolmentState: "PENDING", paidCount: { gt: 0 } },
-        ],
-      },
-    ],
-  };
-}
-
-/**
  * Overview counts over Sīrah registrations (same scope as Students).
  * `monthStart`: the billing month's start; defaults to the current one.
  * `partner`: whose students to count, as a partner filter value
@@ -209,6 +158,8 @@ export function sirahMonthOwingWhere(monthStart: Date, partner = "all") {
  * `pendingGraceThisMonth` is the part of `pendingThisMonth` with an open staff
  * "pay later" grant (sirahActiveGraceWhere at `now`): they owe but have an
  * arrangement; the rest are to chase. An expired grant counts as to chase.
+ * `pending` = registered, payment not complete, and not left (sirahLeftWhere).
+ *   The month sets need no such rule: they require cancelledAt null.
  * `needsReview` = sirahNeedsAttentionWhere, as the "Needs attention" list.
  * `left` = students who have left (sirahLeftWhere) in the same scope as
  *   `total`: exactly the Students list filtered to Left. `leftBreakdown`
@@ -237,6 +188,8 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
         where: {
           ...scope,
           NOT: FULL_SCHOLARSHIP_ORDERS,
+          // A cancelled student whose access lapsed is PENDING too, but has left.
+          AND: [{ NOT: sirahLeftWhere(now) }],
           enrolmentState: "PENDING",
           paymentState: {
             in: ["UNPAID", "PROCESSING", "AWAITING_REVIEW", "FAILED", "REJECTED"],
@@ -258,9 +211,9 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
       // Active full-scholarship students: never part of paid or pending.
       prisma.sirahOrder.count({ where: { ...active, ...FULL_SCHOLARSHIP_ORDERS } }),
       prisma.sirahOrder.count({ where: month.pending }),
-      prisma.sirahOrder.count({ where: sirahMonthOwingWhere(monthStart, partner) }),
+      prisma.sirahOrder.count({ where: sirahMonthOwingWhere(monthStart, partner, now) }),
       prisma.sirahOrder.count({
-        where: { ...sirahMonthOwingWhere(monthStart, partner), AND: [sirahActiveGraceWhere(now)] },
+        where: { ...sirahMonthOwingWhere(monthStart, partner, now), AND: [sirahActiveGraceWhere(now)] },
       }),
       sirahCountWithAccess(active, now),
       prisma.sirahOrder.findMany({

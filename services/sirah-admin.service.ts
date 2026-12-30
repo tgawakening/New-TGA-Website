@@ -60,10 +60,12 @@ import {
 } from "./sirah-online.service";
 import { activeFeeReduction } from "@/lib/sirah/agreed-fee";
 import { clearAgreedFee, FEE_CHANGE_ACTIONS, getActiveFeeReduction } from "./sirah-agreed-fee.service";
+import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { FULL_SCHOLARSHIP_ORDERS, SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
 import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
+import { sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
 import { SIRAH_LEFT_GROUPS, sirahLeftGroupWhere, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
 import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
@@ -161,8 +163,19 @@ export async function sirahAdminOrderWhere(
   // filter (the search box's OR, an Enrolment filter) can replace them.
   const all: Prisma.SirahOrderWhereInput[] = [];
   if (payment === "NEEDS_ATTENTION") all.push(sirahNeedsAttentionWhere(now));
+  // "<Month> pending": the Overview card's own rule.
+  if (payment === "MONTH_PENDING")
+    all.push(sirahMonthOwingWhere((await currentSirahBillingMonth(now)).start, partner, now));
   // Open "pay later" grants only; an expired one is not listed.
-  if (payment === "GRACE_ACCESS") all.push(sirahActiveGraceWhere(now));
+  if (payment === "GRACE_ACCESS") all.push(sirahActiveGraceWhere(now), { NOT: sirahLeftWhere(now) });
+  // "Pending payment" and Pending enrolments are of students who have not
+  // left, unless staff ask for left / cancelled students. Lists only: the
+  // received-money totals ("counted") are never narrowed by this.
+  if (
+    scope === "view" && !leftGroup &&
+    (enrolment === "PENDING" || (payment === "UNPAID" && !["LEFT", "CANCELLED"].includes(enrolment)))
+  )
+    all.push({ NOT: sirahLeftWhere(now) });
   if (enrolment === "LEFT" || leftGroup) all.push(sirahLeftWhere(now));
   if (leftGroup) all.push(sirahLeftGroupWhere(leftGroup));
   const where: Prisma.SirahOrderWhereInput = {
@@ -175,7 +188,7 @@ export async function sirahAdminOrderWhere(
         : INCLUDED_ORDERS),
     // Full scholarships (no fee) carry paymentState UNPAID but owe nothing:
     // they have their own filter value and are kept out of "Pending payment".
-    ...(payment === "NEEDS_ATTENTION" || payment === "GRACE_ACCESS"
+    ...(["NEEDS_ATTENTION", "MONTH_PENDING", "GRACE_ACCESS"].includes(payment)
       ? {}
       : payment === "FULL_SCHOLARSHIP"
         ? FULL_SCHOLARSHIP_ORDERS
@@ -230,7 +243,9 @@ export async function listSirahAdmin(search: URLSearchParams) {
   const { where, archivedView, excludedView } = await sirahAdminOrderWhere(search);
   const page = Math.max(1, Math.min(10000, Number(search.get("page")) || 1));
   const pageSize = 25;
-  const [total, rows] = await Promise.all([
+  const now = new Date();
+  const [billingMonth, total, rows] = await Promise.all([
+    currentSirahBillingMonth(now),
     prisma.sirahOrder.count({ where }),
     prisma.sirahOrder.findMany({
       where,
@@ -337,7 +352,9 @@ export async function listSirahAdmin(search: URLSearchParams) {
   return {
     courseTitle: SIRAH_TITLE,
     // Server time, so the admin payment pill judges "due" by the server clock.
-    now: new Date().toISOString(),
+    now: now.toISOString(),
+    // The billing month the Overview cards name, for the "<Month> pending" pill and filter.
+    billingMonth: { name: billingMonth.monthName, start: billingMonth.start },
     total,
     page,
     pageSize,

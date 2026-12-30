@@ -548,7 +548,7 @@ model SirahOrder {
   graceAccessGrantedAt   DateTime?           @db.DateTime(3)
   /// Why a student left, recorded by staff. Admin only: never read it for
   /// payment or access, and never show it to the student. leftType is one of
-  /// SIRAH_LEFT_TYPES (lib/sirah/left-students.ts); null = not marked.
+  /// SIRAH_LEFT_CHOICES (lib/sirah/left-students.ts); null = not marked.
   leftType               String?             @db.VarChar(32)
   leftReason             String?             @db.VarChar(500)
   leftReasonBy           String?             @db.VarChar(320)

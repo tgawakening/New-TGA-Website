@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
-import { SIRAH_LEFT_TYPES, sirahHasLeft, sirahLeftWhere } from "@/lib/sirah/left-students";
+import { SIRAH_LEFT_CHOICES, sirahEndedWhere, sirahHasEnded } from "@/lib/sirah/left-students";
 import { SirahError } from "./sirah-registration.service";
 
 /** A type, a written reason, or both. An omitted field is left as it is;
@@ -16,14 +16,14 @@ export const sirahLeftReasonSchema = z
       .max(500)
       .refine((value) => !value || value.length >= 3)
       .optional(),
-    leftType: z.enum(SIRAH_LEFT_TYPES).nullable().optional(),
+    leftType: z.enum(SIRAH_LEFT_CHOICES).nullable().optional(),
   })
   .strict()
   .refine((input) => input.reason || input.leftType);
 
 /**
- * Record (or edit) why a student who has left (lib/sirah/left-students.ts)
- * did so. It writes only leftType and the three leftReason* fields: never
+ * Record (or edit) why a student whose enrolment has ended left, or that they
+ * are still continuing (lib/sirah/left-students.ts). It writes only leftType and the three leftReason* fields: never
  * payment, enrolment, access or billing, and it does not bump `revision`, so
  * a concurrent payment action is never forced to reload. No email is sent.
  */
@@ -40,17 +40,17 @@ export async function setSirahLeftReason(
     },
   });
   if (!order) throw new SirahError("Registration not found.", 404);
-  const refusal = "A reason for leaving can only be saved for a student who has left.";
-  if (!sirahHasLeft(order, now)) throw new SirahError(refusal, 409);
+  const refusal = "A reason for leaving can only be saved for a student whose enrolment has ended.";
+  if (!sirahHasEnded(order, now)) throw new SirahError(refusal, 409);
   const previous = { reason: order.leftReason, leftType: order.leftType };
   const leftReason = input.reason === undefined ? order.leftReason : input.reason || null;
   const leftType = input.leftType === undefined ? order.leftType : input.leftType;
   if (order.leftReason === leftReason && order.leftType === leftType)
     return { changed: false, previous, leftType, leftReason, leftReasonBy: order.leftReasonBy, leftReasonAt: order.leftReasonAt };
   const data = { leftType, leftReason, leftReasonBy: actor, leftReasonAt: now };
-  // Conditional on having left, in case the enrolment changed since the read.
+  // Conditional on having ended, in case the enrolment changed since the read.
   const saved = await prisma.sirahOrder.updateMany({
-    where: { id: order.id, archivedAt: null, ...sirahLeftWhere(now) },
+    where: { id: order.id, archivedAt: null, ...sirahEndedWhere(now) },
     data,
   });
   if (!saved.count) throw new SirahError(refusal, 409);

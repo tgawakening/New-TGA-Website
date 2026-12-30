@@ -1,0 +1,104 @@
+import { INCLUDED_ORDERS } from "./admin-records";
+import { SIRAH_SLUG } from "./catalog";
+import { sirahDueMonthStatus, sirahIsFullScholarship } from "./fee-status";
+import { sirahContinuingOwes, sirahContinuingOwesWhere, sirahHasEnded } from "./left-students";
+import { partnerOrderWhere } from "./partners";
+import { FULL_SCHOLARSHIP_ORDERS } from "./scholarship-application";
+
+/* Who owes the current billing month: the Overview "<Month> pending" card, the
+ * Students list filter and the pill, from one rule. Pure and client-safe. */
+
+/**
+ * A payment that has not gone through: a failed (Stripe dunning) or
+ * processing charge, or a receipt awaiting review. The student has not paid
+ * the month, whatever their next billing date says: a failed Stripe renewal
+ * moves nextBillingAt forward while it retries. Grace is access, not
+ * payment, and does not change this.
+ */
+export const SIRAH_UNSETTLED_PAYMENT_STATES = ["AWAITING_REVIEW", "PROCESSING", "FAILED"] as const;
+
+/** Enrolled, or paused for non-payment after paying before. */
+const ENROLLED = [
+  { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } },
+  { enrolmentState: "PENDING", paidCount: { gt: 0 } },
+];
+
+/**
+ * Every paying student who owes the billing month, whether or not their
+ * course access has lapsed: the Overview "<month> pending" card. The same
+ * month-aware rule as the "<Month> pending" pill in the Students list
+ * (lib/sirah/fee-status.ts): a next billing date on or before the month's
+ * billing day. Full scholarships, cancelled, excluded and archived orders
+ * are left out. Enrolment is ACTIVE or COMPLETED, or PENDING with a payment
+ * on record: the renewal sweep moves an unpaid student's enrolment back to
+ * PENDING once the grace day passes (access paused), and they still owe.
+ * A registration that never paid and never had access is not a student.
+ * Also owing: any such student whose payment is failed, processing or under
+ * review, whatever their next billing date (they show in "Needs attention"
+ * too), and an ended order marked still continuing whose card payment failed
+ * (sirahContinuingOwesWhere). Display only: billing, revenue and access never
+ * read this.
+ */
+export function sirahMonthOwingWhere(monthStart: Date, partner: string, now: Date) {
+  return {
+    course: { slug: SIRAH_SLUG },
+    ...INCLUDED_ORDERS,
+    ...partnerOrderWhere(partner),
+    NOT: FULL_SCHOLARSHIP_ORDERS,
+    OR: [
+      {
+        cancelledAt: null,
+        OR: [
+          // Owing by date.
+          { nextBillingAt: { not: null, lte: monthStart }, OR: ENROLLED },
+          // Unsettled payment: a failed Stripe renewal can leave nextBillingAt in
+          // the future while it retries, and a receipt under review has not paid.
+          { paymentState: { in: [...SIRAH_UNSETTLED_PAYMENT_STATES] }, OR: ENROLLED },
+        ],
+      },
+      sirahContinuingOwesWhere(now),
+    ],
+  };
+}
+
+type OwingOrder = Parameters<typeof sirahContinuingOwes>[0] &
+  Parameters<typeof sirahIsFullScholarship>[0] & {
+    paidCount: number;
+    nextBillingAt: Date | string | null;
+    cancelledAt: Date | string | null;
+  };
+
+/** sirahMonthOwingWhere for one loaded order (excluded and archived records
+ * are left to the list it is in). */
+export function sirahOwesMonth(order: OwingOrder, monthStart: Date | string, now: Date | string) {
+  if (sirahIsFullScholarship(order)) return false;
+  if (sirahContinuingOwes(order, now)) return true;
+  const enrolled =
+    ["ACTIVE", "COMPLETED"].includes(order.enrolmentState) ||
+    (order.enrolmentState === "PENDING" && order.paidCount > 0);
+  if (order.cancelledAt || !enrolled) return false;
+  return (
+    SIRAH_UNSETTLED_PAYMENT_STATES.some((state) => state === order.paymentState) ||
+    (!!order.nextBillingAt && new Date(order.nextBillingAt).getTime() <= new Date(monthStart).getTime())
+  );
+}
+
+/**
+ * The month part of the payment pill: "<Month> pending" from the due date
+ * (sirahDueMonthStatus), or, when the date does not say so but the order owes
+ * the billing month (sirahOwesMonth), that month's name with `state`, the
+ * payment state to show beside it. Null when no month applies, as for an ended
+ * enrolment that owes nothing, whatever due date is left on it.
+ */
+export function sirahMonthPill(
+  order: OwingOrder,
+  month: { name: string; start: Date | string },
+  now: Date | string,
+): { paid: true } | { paid: false; label: string; state?: string } | null {
+  if (sirahHasEnded(order, now) && !sirahContinuingOwes(order, now)) return null;
+  const due = sirahDueMonthStatus(order, now);
+  if (due && !due.paid) return due;
+  if (sirahOwesMonth(order, month.start, now))
+    return { paid: false, label: `${month.name} pending`, state: order.paymentState };
+  return due;
+}
