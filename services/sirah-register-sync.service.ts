@@ -44,6 +44,7 @@ async function loadRegisterOrders(): Promise<RegisterOrder[]> {
       cancelledAt: true,
       accessEndsAt: true,
       leftType: true,
+      leftReason: true,
       graceAccessUntil: true,
       graceAccessReason: true,
       user: { select: { fullName: true, email: true } },

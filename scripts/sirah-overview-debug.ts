@@ -60,7 +60,7 @@ async function main() {
   console.log("\n1. The lines on the Overview");
   for (const { title, caption } of Object.values(sirahOverviewTiers(c, month.monthName, true))) console.log(`  ${title}: ${caption}`);
   const active = c.accessPaid + c.accessScholarships + c.accessPayLater + c.accessDue;
-  const total = c.withAccess + c.lockedOut + c.left + c.cancelled;
+  const total = c.withAccess + c.owesNoAccess + c.left;
   console.log(active === c.withAccess && total === c.total ? "  Both sums add up." : `  DOES NOT ADD UP: active ${active} / ${c.withAccess}, total ${total} / ${c.total}`);
 
   const orders = await prisma.sirahOrder.findMany({
@@ -87,7 +87,7 @@ async function main() {
   for (const { o, standing } of lapsed) {
     console.log(`  ${o.reference}  ${sirahIsFullScholarship(o) ? "scholarship" : "paying"}  ${o.plan}/${o.method ?? "no method"}  ${o.enrolmentState}/${o.paymentState}  next billing ${d(o.nextBillingAt)}`);
     console.log(`    why: ${lapsedBecause(o, now)}`);
-    console.log(`    classroom: ${standing === "LOCKED_OUT" ? "LOCKED OUT" : "open, through a paid period on their monthly plan"}`);
+    console.log(`    classroom: ${standing === "PENDING" || standing === "LEFT" ? "LOCKED OUT" : "open, through a paid period on their monthly plan"}`);
   }
   console.log("\nNothing was changed.");
 }

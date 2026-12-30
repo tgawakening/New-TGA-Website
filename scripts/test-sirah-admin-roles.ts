@@ -369,7 +369,7 @@ test("Students list filters not-yet-added and needs-attention; CSV and overview 
   await assert.rejects(listSirahAdmin(new URLSearchParams({ group: "MAYBE" })), /valid group status/);
   const csv = sirahCsv(yes).split("\r\n");
   assert.match(csv[1], /"Yes","2026-11-10T10:00:00\.000Z","lead:a@example\.test"$/);
-  assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 2, activePaying: 2, paidThisMonth: 2, pendingThisMonth: 0, pendingGraceThisMonth: 0, scholarships: 0, withAccess: 2, accessPaid: 2, accessScholarships: 0, accessPayLater: 0, accessDue: 0, lockedOut: 2, lockedOutSplit: { manual: 0, stripeRetrying: 0, stripeStopped: 2 }, left: 0, cancelled: 0, closedBreakdown: { LEFT_BY_CHOICE: 0, CARD_FAILED: 0, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 0, STILL_CONTINUING: 0 }, toChase: 0, toChaseSplit: { manual: 0, stripeRetrying: 0, stripeStopped: 0 }, receiptsToApprove: 0 });
+  assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 2, activePaying: 2, paidThisMonth: 2, pendingThisMonth: 0, pendingGraceThisMonth: 0, scholarships: 0, withAccess: 2, accessPaid: 2, accessScholarships: 0, accessPayLater: 0, accessDue: 0, owesNoAccess: 2, owesNoAccessSplit: { manual: 0, stripe: 2 }, left: 0, leftBreakdown: { LEFT_BY_CHOICE: 0, REMOVED_BY_TGA: 0, OTHER: 0, NOT_MARKED: 0 }, toChase: 2, toChaseSplit: { manual: 0, stripe: 2 }, receiptsToApprove: 0 });
 });
 
 /** Cancelled, access over, and moved back to PENDING by the renewal sweep. */
@@ -378,11 +378,15 @@ const sweptAway = (): Row => ({ enrolmentState: "PENDING", cancelledAt: new Date
 test("needs attention leaves out left students' failed and processing payments, but keeps their receipts", async () => {
   const keep: string[] = [];
   for (const paymentState of ["AWAITING_REVIEW", "PROCESSING", "FAILED"]) {
-    // Not left: enrolled, renewals stopped but access running, no end date, never cancelled.
-    for (const state of [{}, { cancelledAt: new Date() }, { ...sweptAway(), accessEndsAt: null }, { ...sweptAway(), cancelledAt: null }, { ...sweptAway(), accessEndsAt: new Date(Date.now() + 86_400_000) }])
+    // Not left: enrolled, payments stopped but access running, never cancelled.
+    for (const state of [{}, { cancelledAt: new Date() }, { ...sweptAway(), cancelledAt: null }])
       keep.push(order({ partnerCode: null, paymentState, ...state }).id);
-    for (const state of [{ enrolmentState: "CANCELLED" }, sweptAway()]) {
-      const left = order({ partnerCode: null, paymentState, ...state });
+    // Ended. A failed Stripe card is money owed, so it stays; so does any receipt.
+    for (const state of [{ enrolmentState: "CANCELLED" }, sweptAway(), { ...sweptAway(), accessEndsAt: null }]) {
+      const ended = order({ partnerCode: null, paymentState, ...state });
+      if (paymentState !== "PROCESSING") keep.push(ended.id);
+      // Marked as left by staff: only the receipt stays.
+      const left = order({ partnerCode: null, paymentState, ...state, leftType: "LEFT_BY_CHOICE" });
       if (paymentState === "AWAITING_REVIEW") keep.push(left.id);
     }
   }
@@ -391,84 +395,90 @@ test("needs attention leaves out left students' failed and processing payments, 
   assert.equal((await sirahOverviewCounts()).needsReview, list.total);
   // The search box narrows the list; it does not replace the rule.
   assert.equal((await listSirahAdmin(new URLSearchParams({ payment: "NEEDS_ATTENTION", q: "SIRAH-" }))).total, list.total);
-  // Two ended with a receipt, and six cancelled with paid time left or no end date; failed cards are under Cancelled.
-  assert.equal((await listSirahAdmin(new URLSearchParams({ payment: "NEEDS_ATTENTION", enrolment: "LEFT" }))).total, 8);
+  assert.equal((await listSirahAdmin(new URLSearchParams({ payment: "NEEDS_ATTENTION", enrolment: "LEFT" }))).total, 6);
 });
 
-test("each leaving type's list matches the tile's breakdown, and an unconfirmed card failure is never saved", async () => {
+test("each leaving reason's list matches the card; a recorded reason always wins and a failed card is Pending", async () => {
   const left = { enrolmentState: "CANCELLED", partnerCode: null };
+  const failed = { ...left, paymentState: "FAILED" }; // Stripe
   const expected: Record<string, string[]> = {
-    LEFT_BY_CHOICE: [order({ ...left, leftType: "LEFT_BY_CHOICE" }).id, order({ ...sweptAway(), partnerCode: null, leftType: "LEFT_BY_CHOICE", paymentState: "FAILED" }).id],
-    CARD_FAILED: [order({ ...left, leftType: "CARD_FAILED", paymentState: "FAILED" }).id],
-    REMOVED_BY_TGA: [order({ ...left, leftType: "REMOVED_BY_TGA" }).id],
-    OTHER: [order({ ...left, leftType: "OTHER" }).id],
-    CARD_FAILED_UNCONFIRMED: [order({ ...left, paymentState: "FAILED" }).id, order({ ...sweptAway(), partnerCode: null, paymentState: "FAILED" }).id],
+    LEFT_BY_CHOICE: [order({ ...left, leftType: "LEFT_BY_CHOICE" }).id, order({ ...failed, leftType: "LEFT_BY_CHOICE" }).id, order({ ...sweptAway(), partnerCode: null, leftType: "LEFT_BY_CHOICE", paymentState: "FAILED" }).id],
+    REMOVED_BY_TGA: [order({ ...failed, leftType: "REMOVED_BY_TGA" }).id],
+    // A typed reason with no type counts too, whatever the payment state.
+    OTHER: [order({ ...left, leftType: "OTHER" }).id, order({ ...failed, leftReason: "Moved abroad" }).id],
     // Stripe but not failed; failed but not Stripe; failed with no method.
-    NOT_MARKED: [order(left).id, order({ ...left, method: "JAZZCASH", paymentState: "FAILED" }).id, order({ ...left, method: null, paymentState: "FAILED" }).id],
+    NOT_MARKED: [order(left).id, order({ ...failed, method: "JAZZCASH" }).id, order({ ...failed, method: null }).id],
   };
+  // A failed card is owed money, marked or not, even with a note beside the type.
+  const pending = [
+    order(failed).id, order({ ...sweptAway(), partnerCode: null, paymentState: "FAILED" }).id,
+    order({ ...failed, leftType: "CARD_FAILED", leftReason: "Card expired" }).id, order({ ...failed, leftType: "STILL_CONTINUING" }).id,
+  ];
   // A type kept from before a student came back does not list them as left.
   order({ partnerCode: null, leftType: "LEFT_BY_CHOICE" });
   const counts = await sirahOverviewCounts();
-  assert.deepEqual(counts.closedBreakdown, { ...Object.fromEntries(Object.entries(expected).map(([type, ids]) => [type, ids.length])), STILL_CONTINUING: 0 });
-  // Failed cards are Cancelled, confirmed or not; everyone else closed is Left.
-  const failed = [...expected.CARD_FAILED, ...expected.CARD_FAILED_UNCONFIRMED];
-  const chose = [...expected.LEFT_BY_CHOICE, ...expected.REMOVED_BY_TGA, ...expected.OTHER, ...expected.NOT_MARKED];
-  assert.deepEqual([counts.left, counts.cancelled], [chose.length, failed.length]);
-  for (const [enrolment, ids] of [["LEFT", chose], ["CARD_CANCELLED", failed], ["REASON_TO_SET", [...expected.NOT_MARKED, ...expected.CARD_FAILED_UNCONFIRMED]]] as const)
+  assert.deepEqual(counts.leftBreakdown, Object.fromEntries(Object.entries(expected).map(([type, ids]) => [type, ids.length])));
+  assert.deepEqual([counts.withAccess, counts.owesNoAccess, counts.left], [1, pending.length, Object.values(expected).flat().length]);
+  for (const [enrolment, ids] of [["LEFT", Object.values(expected).flat()], ["OWES_NO_ACCESS", pending], ["REASON_TO_SET", expected.NOT_MARKED]] as const)
     assert.deepEqual((await listSirahAdmin(new URLSearchParams({ enrolment }))).rows.map((r) => r.id).sort(), [...ids].sort(), enrolment);
   for (const [leftType, ids] of Object.entries(expected)) {
     const list = await listSirahAdmin(new URLSearchParams({ enrolment: "LEFT", leftType }));
     assert.deepEqual(list.rows.map((r) => r.id).sort(), [...ids].sort(), leftType);
   }
-  await assert.rejects(listSirahAdmin(new URLSearchParams({ leftType: "MAYBE" })), /valid leaving type/);
-  for (const id of expected.CARD_FAILED_UNCONFIRMED) assert.equal(sirahOrderRow(id).leftType, null);
+  for (const leftType of ["MAYBE", "CARD_FAILED"]) await assert.rejects(listSirahAdmin(new URLSearchParams({ leftType })), /valid leaving type/);
 });
 
-test("a still-continuing student is Cancelled, owes again, is in needs attention, and can be changed back", async () => {
-  const { sirahHasLeft, sirahLeftWhere, sirahNeedsAttentionWhere } = await import("../lib/sirah/left-students");
+test("the left rule reads the same on a loaded order and in Prisma, on every shape", async () => {
+  const { sirahCardFailedOwes, sirahCardFailedOwesWhere, sirahHasEnded, sirahEndedWhere, sirahHasLeft, sirahLeftWhere, SIRAH_LEFT_CHOICES } = await import("../lib/sirah/left-students");
+  const { matches } = await import("./fixtures/fake-prisma");
+  const now = new Date(), past = new Date(now.getTime() - 1000), future = new Date(now.getTime() + 86_400_000);
+  for (const enrolmentState of ["PENDING", "ACTIVE", "COMPLETED", "CANCELLED"]) for (const cancelledAt of [null, past]) for (const accessEndsAt of [null, past, now, future])
+    for (const leftType of [null, ...SIRAH_LEFT_CHOICES]) for (const leftReason of [null, "Note"]) for (const method of [null, "STRIPE", "JAZZCASH"]) for (const paymentState of ["PAID", "UNPAID", "FAILED"]) {
+      const o = { enrolmentState, cancelledAt, accessEndsAt, leftType, leftReason, method, paymentState };
+      const shape = JSON.stringify(o);
+      assert.equal(matches(o, sirahLeftWhere(now)), sirahHasLeft(o, now), shape);
+      assert.equal(matches(o, sirahEndedWhere(now)), sirahHasEnded(o, now), shape);
+      assert.equal(matches(o, sirahCardFailedOwesWhere(now)), sirahCardFailedOwes(o, now), shape);
+      assert.ok(!(sirahHasLeft(o, now) && sirahCardFailedOwes(o, now)), shape);
+    }
+});
+
+test("a still-continuing student is Pending, is in needs attention, and can be changed to left and back", async () => {
+  const { sirahLeftWhere } = await import("../lib/sirah/left-students");
   const save = (orderId: string, leftType: string | null, reason?: string) =>
     leftReasonPost(req("/api/admin/sirah/left-reason", { superAdmin: true }, { orderId, leftType, reason }));
   const list = async (params: Record<string, string>) =>
     (await listSirahAdmin(new URLSearchParams({ partner: "direct", ...params }))).rows.map((r) => r.id).sort();
-  const check = async (left: string[], attention: string[]) => {
+  const check = async (left: string[], pending: string[]) => {
     const counts = await sirahOverviewCounts();
-    const closed = [...await list({ enrolment: "LEFT" }), ...await list({ enrolment: "CARD_CANCELLED" })];
-    assert.deepEqual(closed.sort(), [...left, ...attention].sort());
-    assert.deepEqual(await list({ payment: "NEEDS_ATTENTION" }), [...attention].sort());
-    assert.deepEqual([counts.left + counts.cancelled, counts.needsReview], [closed.length, attention.length]);
-    assert.equal(counts.closedBreakdown.STILL_CONTINUING, attention.length);
-    assert.equal(Object.values(counts.closedBreakdown).reduce((a, b) => a + b, 0), closed.length);
+    assert.deepEqual(await list({ enrolment: "LEFT" }), [...left].sort());
+    assert.deepEqual(await list({ enrolment: "OWES_NO_ACCESS" }), [...pending].sort());
+    assert.deepEqual(await list({ payment: "NEEDS_ATTENTION" }), [...pending].sort());
+    assert.deepEqual([counts.left, counts.owesNoAccess, counts.needsReview], [left.length, pending.length, pending.length]);
   };
-  // No type: stays left. Whatever the payment state, the marker moves them.
-  const unmarked = order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "FAILED" }).id;
-  const marked = [
-    order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "FAILED" }).id,
-    order({ ...sweptAway(), partnerCode: null, paymentState: "FAILED" }).id,
-    order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "PAID" }).id,
-  ];
-  await check([unmarked, ...marked], []);
-  const before = marked.map((id) => ({ ...sirahOrderRow(id) }));
-  for (const id of marked) assert.equal((await save(id, "STILL_CONTINUING")).status, 200);
-  await check([unmarked], marked);
-  for (const id of marked) assert.equal(sirahHasLeft(sirahOrderRow(id) as never, new Date()), false);
-  assert.equal(sirahHasLeft(sirahOrderRow(unmarked) as never, new Date()), true);
+  const failed = order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "FAILED" }).id;
+  const paid = order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "PAID" }).id;
+  await check([paid], [failed]);
+  const before = { ...sirahOrderRow(paid) };
+  assert.equal((await save(paid, "STILL_CONTINUING")).status, 200);
+  await check([], [failed, paid]);
   // Only the staff note changed.
-  marked.forEach((id, i) => {
-    const after = { ...sirahOrderRow(id) };
-    for (const row of [before[i], after] as Row[]) for (const key of ["leftType", "leftReason", "leftReasonBy", "leftReasonAt", "updatedAt"]) delete row[key];
-    assert.deepEqual(after, before[i]);
-  });
-  // Changed back to a type, or to no type (with a reason): left again.
-  assert.equal((await save(marked[0], "CARD_FAILED")).status, 200);
-  assert.equal((await save(marked[1], null, "Did not come back")).status, 200);
-  await check([unmarked, marked[0], marked[1]], [marked[2]]);
-  // Active and paid again: the old marker no longer needs attention.
-  Object.assign(sirahOrderRow(marked[2]), { enrolmentState: "ACTIVE", cancelledAt: null });
-  await check([unmarked, marked[0], marked[1]], []);
-  // In SQL, NULL <> 'STILL_CONTINUING' is NULL: the filter must name NULL itself.
-  const names = { OR: [{ leftType: null }, { leftType: { not: "STILL_CONTINUING" } }] };
-  assert.deepEqual(sirahLeftWhere(new Date(0)).AND[1], names);
-  assert.ok(JSON.stringify(sirahNeedsAttentionWhere(new Date(0))).includes(JSON.stringify(names)));
+  const after = { ...sirahOrderRow(paid) };
+  for (const row of [before, after] as Row[]) for (const key of ["leftType", "leftReason", "leftReasonBy", "leftReasonAt", "updatedAt"]) delete row[key];
+  assert.deepEqual(after, before);
+  // Staff's reason wins over the failed card, as a type or only as text.
+  assert.equal((await save(failed, "LEFT_BY_CHOICE")).status, 200);
+  await check([failed], [paid]);
+  assert.equal((await save(failed, null, "Did not come back")).status, 200);
+  await check([failed], [paid]);
+  assert.equal((await save(failed, "CARD_FAILED")).status, 200);
+  await check([], [failed, paid]);
+  // Active and paid again: the old marker counts for nothing.
+  Object.assign(sirahOrderRow(paid), { enrolmentState: "ACTIVE", cancelledAt: null });
+  await check([], [failed]);
+  // In SQL a comparison with NULL is NULL: the filter must name NULL itself.
+  const where = JSON.stringify(sirahLeftWhere(new Date(0)));
+  for (const part of ['"leftType":{"not":null,"notIn"', '{"leftType":null,"leftReason":{"not":null}}', '{"method":null}', '"accessEndsAt":{"not":null,"lte"']) assert.ok(where.includes(part), part);
 });
 
 test("overdue monthly plans leave out students who have left, but keep a still-continuing one", async () => {
@@ -513,18 +523,20 @@ test("a leaving type saves with or without a reason, for every kind of left stud
   assert.equal((await send({ orderId: order({}).id, leftType: "OTHER" })).status, 409, "never cancelled: refused");
 });
 
-test("Left counts every cancelled student, paid time left or not, and matches the Students list it links to", async () => {
+test("Left needs a recorded reason or access that is over, and matches the Students list it links to", async () => {
   const left = [order({ enrolmentState: "CANCELLED", partnerCode: null, cancelledAt: new Date() }), order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "UNPAID", paidCount: 0 }), order({ ...sweptAway(), partnerCode: null })];
   const partner = order({ enrolmentState: "CANCELLED", partnerCode: "muslim-identity" });
   // Not left: excluded, archived.
   order({ enrolmentState: "CANCELLED", partnerCode: null, excludedAt: new Date() });
   order({ enrolmentState: "CANCELLED", partnerCode: null, archivedAt: new Date() });
-  // Left too: renewals stopped, access not over yet, no end date.
   left.push(
-    order({ enrolmentState: "ACTIVE", partnerCode: null, cancelledAt: new Date(), leftType: "LEFT_BY_CHOICE" }),
-    order({ ...sweptAway(), partnerCode: null, accessEndsAt: new Date(Date.now() + 86_400_000) }),
+    order({ enrolmentState: "ACTIVE", partnerCode: null, cancelledAt: new Date(), leftType: "LEFT_BY_CHOICE" }), // staff say so
+    order({ ...sweptAway(), partnerCode: null, accessEndsAt: new Date(Date.now() + 86_400_000) }), // paused, so no access
     order({ ...sweptAway(), partnerCode: null, accessEndsAt: null }),
   );
+  // Only future payments stopped, access open: still Active.
+  order({ enrolmentState: "ACTIVE", partnerCode: null, cancelledAt: new Date() });
+  order({ enrolmentState: "ACTIVE", partnerCode: null, cancelledAt: new Date(), accessEndsAt: new Date(Date.now() + 86_400_000) });
   // Never cancelled: not left.
   order({ ...sweptAway(), partnerCode: null, cancelledAt: null });
   // The Students page opens on direct students, as the Overview counts them.

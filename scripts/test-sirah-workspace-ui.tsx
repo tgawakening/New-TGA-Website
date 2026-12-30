@@ -14,7 +14,7 @@ let role: Role = "SUPER_ADMIN";
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: { usePathname: () => "/admin/sirah/overview", redirect: (url: string) => { throw Error(`redirect:${url}`); } } });
 mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN", fullStudentAccess: role === "SUPER_ADMIN" }) } });
-mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 11, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 6, accessPaid: 1, accessScholarships: 3, accessPayLater: 2, accessDue: 0, lockedOut: 3, lockedOutSplit: { manual: 3, stripeRetrying: 0, stripeStopped: 0 }, left: 2, cancelled: 0, closedBreakdown: { LEFT_BY_CHOICE: 0, CARD_FAILED: 0, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 2, STILL_CONTINUING: 0 }, toChase: 1, toChaseSplit: { manual: 0, stripeRetrying: 1, stripeStopped: 0 }, receiptsToApprove: 1 }) } });
+mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 11, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 6, accessPaid: 1, accessScholarships: 3, accessPayLater: 2, accessDue: 0, owesNoAccess: 3, owesNoAccessSplit: { manual: 3, stripe: 0 }, left: 2, leftBreakdown: { LEFT_BY_CHOICE: 0, REMOVED_BY_TGA: 0, OTHER: 0, NOT_MARKED: 2 }, toChase: 1, toChaseSplit: { manual: 0, stripe: 1 }, receiptsToApprove: 1 }) } });
 mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { SirahAdminCohort: () => React.createElement("span", null, "Cohort settings") } });
 const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
 mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { currentSirahBillingMonth: async () => window } });
@@ -54,12 +54,12 @@ test("overview keeps counts visible and renders totals only to the Super Admin",
     assert.match(html, /Total registered/);
     // The revenue card (Super Admin only) and the month cards name the same billing month.
     assert.equal(html.includes("December revenue"), current === "SUPER_ADMIN");
-    assert.match(html, /owe December/);
+    assert.match(html, /owe a fee, follow up/);
     assert.match(html, />Scholarship</);
     assert.match(html, /free place/);
-    assert.match(html, />Access paused</);
+    assert.match(html, />Pending</);
     assert.match(html, /December paid/);
-    assert.match(html, /add up to the total: 6 \+ 3 \+ 2 \+ 0 = 11\./);
+    assert.match(html, /add up to the total: 6 \+ 3 \+ 2 = 11\./);
     assert.match(html, /add up to Active: 1 \+ 3 \+ 2 = 6\./);
     // TGA only: no referral-partner rows, no partner filter, no partner split.
     assert.ok(!html.includes('id="sirah-partners-title"'));
@@ -188,10 +188,14 @@ test("the leaving form offers the guess only as the empty option; the summary sh
   const chosen = form({ ...failed, leftType: "LEFT_BY_CHOICE" });
   assert.match(chosen, /<option value="LEFT_BY_CHOICE" selected="">Left by choice</);
   assert.doesNotMatch(chosen, /<textarea[^>]* required=""/);
-  const summary = (o: typeof failed) => renderToStaticMarkup(React.createElement(LeftSummary, { order: o }));
+  const summary = (o: typeof failed) => renderToStaticMarkup(React.createElement(LeftSummary, { order: { enrolmentState: "CANCELLED", ...o }, now: new Date() }));
   assert.equal(summary(failed), "<p>Card failed (not confirmed)</p>");
-  assert.equal(summary({ ...failed, leftType: "REMOVED_BY_TGA", leftReason: "Repeated absence" }), "<p>Removed by TGA</p><p>Repeated absence</p>");
-  assert.equal(summary({ ...failed, paymentState: "PAID" }), "<p>Reason not set</p>");
+  const badge = '<p><span class="ga-admin-status is-neutral">Left</span></p>';
+  assert.equal(summary({ ...failed, leftType: "REMOVED_BY_TGA", leftReason: "Repeated absence" }), `${badge}<p>Removed by TGA</p><p>Repeated absence</p>`);
+  assert.equal(summary({ ...failed, leftReason: "Moved abroad" }), `${badge}<p>Other</p><p>Moved abroad</p>`);
+  assert.equal(summary({ ...failed, paymentState: "PAID" }), `${badge}<p>Reason not set</p>`);
+  // Payments stopped, access still open: nothing to show.
+  assert.equal(summary({ ...failed, paymentState: "PAID", enrolmentState: "ACTIVE", cancelledAt: new Date() } as typeof failed), "");
   // Still continuing: selected in the form (so it can be changed back), and shown under the status.
   const continuing = form({ ...failed, leftType: "STILL_CONTINUING" });
   assert.match(continuing, /<option value="STILL_CONTINUING" selected="">Still continuing \(card failed\)</);

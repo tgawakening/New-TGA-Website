@@ -231,15 +231,15 @@ a.tile .label {
 
 @media (min-width: 1200px) {
   .standing {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .standing > .tile:first-child {
     grid-column: auto;
   }
 
-  /* Starts under Active, the second of the five columns. */
+  /* Starts under Active, the second of the four columns. */
   .nested {
-    margin-left: calc((100% + 0.9rem) / 5);
+    margin-left: calc((100% + 0.9rem) / 4);
   }
 }
