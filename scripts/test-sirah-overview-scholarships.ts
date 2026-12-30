@@ -196,6 +196,7 @@ test("the funnel cards are in order and the month labels follow the billing mont
   assert.equal(decTiles[0].hint, "All direct registrations");
   assert.equal(decTiles[1].hint, "Enrolled with course access");
   assert.equal(decTiles[3].hint, "3 owe December - 1 with a pay-later arrangement, 2 to chase");
+  assert.equal(decTiles[3].href, "/admin/sirah?payment=MONTH_TO_CHASE");
   assert.deepEqual(decTiles[4], { label: "Paying later (granted)", value: 1, hint: "Owe December, with LMS access granted until a set date", href: "/admin/sirah?payment=GRACE_ACCESS" });
   assert.deepEqual(decTiles[5], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
   assert.deepEqual(decTiles[7], { label: "Left students", value: 11, hint: "6 by choice, 3 card failed, 2 not marked", href: "/admin/sirah?enrolment=LEFT" });

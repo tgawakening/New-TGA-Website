@@ -76,6 +76,21 @@ export function sirahActiveGraceWhere(now: Date) {
 }
 
 /**
+ * The exact opposite of sirahActiveGraceWhere: no open "pay later" grant.
+ * Spelled out rather than NOT { ... }: in SQL a comparison with an empty date
+ * is NULL, so the orders with no grace date are listed by name.
+ */
+export function sirahNoActiveGraceWhere(now: Date) {
+  return {
+    OR: [
+      { graceAccessUntil: null },
+      { graceAccessUntil: { lte: now } },
+      { enrolmentState: { notIn: SIRAH_GRACE_ENROLMENT_STATES } },
+    ],
+  };
+}
+
+/**
  * Appended to a fee status while grace is open:
  * " - access granted to 31 Dec 2026 (reason: Salary on the 25th)"; "" otherwise.
  * The reason is flattened to one line (line breaks and runs of spaces become

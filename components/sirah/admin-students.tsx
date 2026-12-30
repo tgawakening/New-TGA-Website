@@ -24,7 +24,7 @@ import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
 import { sirahMonthPill } from "@/lib/sirah/month-owing";
 import { sirahGraceAccessActive, sirahGraceAccessDate, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
-import { SIRAH_LEFT_GROUPS, SIRAH_LEFT_LABELS, sirahEndedStatus, sirahHasEnded, type SirahLeftChoice } from "@/lib/sirah/left-students";
+import { SIRAH_LEFT_GROUPS, SIRAH_LEFT_LABELS, sirahEndedStatus, sirahHasEnded, sirahLeftNothingOwed, type SirahLeftChoice } from "@/lib/sirah/left-students";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
@@ -234,6 +234,8 @@ function PaymentStatus({ order, data }: { order: Student; data: Pick<Snapshot, "
       ? <span className="ga-admin-status is-neutral">Paid</span>
       : <><span className="ga-admin-status is-pending">{dueStatus.label}</span>{dueStatus.state && <> <Status value={dueStatus.state} /></>}</>;
   const state = sirahDisplayPaymentState(order);
+  // A student who has left owes nothing (lib/sirah/left-students.ts).
+  const leftNothingOwed = sirahLeftNothingOwed({ ...order, paymentState: state }, data?.now ?? new Date());
   // A recorded refund shows its amount beside the refund status:
   // "Partially refunded, PKR 3,000.00 of 6,000.00" / "Refunded PKR 6,000.00".
   const refunded = sirahRefundedAmountText(order);
@@ -241,7 +243,7 @@ function PaymentStatus({ order, data }: { order: Student; data: Pick<Snapshot, "
     : state === "PARTIALLY_REFUNDED" ? `${label(state)}, ${refunded}`
     : state === "REFUNDED" ? `${label(state)} ${refunded}`
     : undefined;
-  return <>{order.hasMonthlyPlan && state === "PAID" ? <span className="ga-admin-status is-done">Payment received</span> : <Status value={state} text={text} />}{sirahPendingRefundMinor(order) > 0 && <> <Status value="REFUND_PENDING" /></>}</>;
+  return <>{order.hasMonthlyPlan && state === "PAID" ? <span className="ga-admin-status is-done">Payment received</span> : leftNothingOwed ? <span className="ga-admin-status is-neutral">Left, nothing owed</span> : <Status value={state} text={text} />}{sirahPendingRefundMinor(order) > 0 && <> <Status value="REFUND_PENDING" /></>}</>;
 }
 
 /** Short inline labels for the row's one primary action (the menu keeps the
@@ -1102,6 +1104,11 @@ export function SirahAdminStudents({
                 <option value="MONTH_PENDING">
                   {data ? `${data.billingMonth.name} pending` : "This month pending"}
                 </option>
+                {view === "students" && (
+                  <option value="MONTH_TO_CHASE">
+                    {data ? `To chase (${data.billingMonth.name})` : "To chase (this month)"}
+                  </option>
+                )}
                 {paymentStates.map((value) => (
                   <option key={value} value={value}>
                     {label(value)}

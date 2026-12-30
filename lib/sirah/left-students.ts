@@ -52,6 +52,18 @@ export function sirahHasLeft(order: EndedOrder & { leftType: string | null }, no
   return sirahHasEnded(order, now) && order.leftType !== SIRAH_STILL_CONTINUING;
 }
 
+/**
+ * Whether the payment pill reads "Left, nothing owed" in place of "Pending
+ * payment". Only an unpaid order: a receipt awaiting review, a failed card or
+ * a refund still shows its own state.
+ */
+export function sirahLeftNothingOwed(
+  order: EndedOrder & { leftType: string | null; paymentState: string },
+  now: Date | string,
+) {
+  return order.paymentState === "UNPAID" && sirahHasLeft(order, now);
+}
+
 /** sirahEndedWhere for one loaded order. */
 export function sirahHasEnded(order: EndedOrder, now: Date | string) {
   if (order.enrolmentState === "CANCELLED") return true;

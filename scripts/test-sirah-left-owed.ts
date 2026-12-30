@@ -201,6 +201,53 @@ test("the month pending card, filter and pill agree on every shape of order", as
   assert.equal(sirahMonthPill({ ...continuing, paymentState: "PAID" }, december, NOW), null);
 });
 
+test("the to-chase filter is month pending without open pay-later grants, and equals the Overview number", async () => {
+  const future = new Date("2099-01-01T00:00:00Z"), past = new Date("2020-01-01T00:00:00Z");
+  const [cancelled] = Object.values(LEFT);
+  const continuing = { ...cancelled, leftType: "STILL_CONTINUING", method: "STRIPE", paymentState: "FAILED", nextBillingAt: null };
+  const chase = [
+    student({ enrolmentState: "ACTIVE", nextBillingAt: past }), // no grace date
+    student({ nextBillingAt: past }), // lapsed, no grace date
+    student({ nextBillingAt: past, graceAccessUntil: past }), // grant expired
+    student(continuing), // no grace date, enrolment CANCELLED
+    student({ ...continuing, graceAccessUntil: future }), // a grant never applies to CANCELLED
+  ].map((row) => row.id);
+  student({ enrolmentState: "ACTIVE", nextBillingAt: past, graceAccessUntil: future }); // arranged
+  student({ nextBillingAt: past, graceAccessUntil: future }); // arranged
+  student({ enrolmentState: "ACTIVE", paymentState: "PAID", nextBillingAt: future }); // owes nothing
+  student({ ...cancelled, nextBillingAt: past }); // left
+  student({ nextBillingAt: past, partnerCode: PARTNER }); // not in the direct Overview
+
+  const list = await admin.listSirahAdmin(new URLSearchParams({ payment: "MONTH_TO_CHASE", partner: "direct" }));
+  assert.deepEqual(list.rows.map((row) => row.id).sort(), chase.sort());
+  const counts = await group.sirahOverviewCounts(undefined, "direct", new Date());
+  assert.equal(counts.pendingThisMonth, 7, "the card still counts everyone owing");
+  assert.equal(list.total, counts.pendingThisMonth - counts.pendingGraceThisMonth);
+  const { sirahPendingSplitHint } = await import("../lib/sirah/overview-tiles");
+  assert.ok(sirahPendingSplitHint(counts, "December").endsWith(`, ${list.total} to chase`));
+
+  // The in-memory client has no SQL NULL: check that empty dates are asked for by name.
+  const { sirahNoActiveGraceWhere } = await import("../lib/sirah/fee-status");
+  assert.deepEqual(sirahNoActiveGraceWhere(NOW).OR[0], { graceAccessUntil: null });
+});
+
+test("the pill of a student who has left reads 'Left, nothing owed', unless a receipt awaits review", async () => {
+  const { sirahLeftNothingOwed } = await import("../lib/sirah/left-students");
+  const { sirahMonthPill } = await import("../lib/sirah/month-owing");
+  type Order = Parameters<typeof sirahMonthPill>[0] & Parameters<typeof sirahLeftNothingOwed>[0];
+  const order = (overrides: Row) => student({ leftType: null, ...overrides }) as unknown as Order;
+  const december = { name: "December", start: DEC_7 };
+  for (const left of Object.values(LEFT)) {
+    const unpaid = order(left); // still has its December due date
+    assert.equal(sirahMonthPill(unpaid, december, NOW), null, "no month pending pill");
+    assert.equal(sirahLeftNothingOwed(unpaid, NOW), true);
+    for (const paymentState of ["AWAITING_REVIEW", "FAILED", "PAID", "REFUNDED"])
+      assert.equal(sirahLeftNothingOwed(order({ ...left, paymentState }), NOW), false, paymentState);
+    assert.equal(sirahLeftNothingOwed(order({ ...left, leftType: "STILL_CONTINUING" }), NOW), false);
+  }
+  assert.equal(sirahLeftNothingOwed(order({}), NOW), false, "a lapsed student who has not left still owes");
+});
+
 test("a past month's owed figure does not change when a student leaves later", async () => {
   const later = pk("2027-02-10T12:00:00");
   const row = student({ enrolmentState: "ACTIVE", programmeStart: pk("2026-11-07T00:00:00") });

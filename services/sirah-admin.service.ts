@@ -64,7 +64,7 @@ import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { FULL_SCHOLARSHIP_ORDERS, SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
-import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
+import { sirahActiveGraceWhere, sirahNoActiveGraceWhere } from "@/lib/sirah/fee-status";
 import { sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
 import { SIRAH_LEFT_GROUPS, sirahLeftGroupWhere, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
@@ -164,8 +164,10 @@ export async function sirahAdminOrderWhere(
   const all: Prisma.SirahOrderWhereInput[] = [];
   if (payment === "NEEDS_ATTENTION") all.push(sirahNeedsAttentionWhere(now));
   // "<Month> pending": the Overview card's own rule.
-  if (payment === "MONTH_PENDING")
+  if (payment === "MONTH_PENDING" || payment === "MONTH_TO_CHASE")
     all.push(sirahMonthOwingWhere((await currentSirahBillingMonth(now)).start, partner, now));
+  // "To chase (<Month>)": of those, the ones with no open "pay later" grant.
+  if (payment === "MONTH_TO_CHASE") all.push(sirahNoActiveGraceWhere(now));
   // Open "pay later" grants only; an expired one is not listed.
   if (payment === "GRACE_ACCESS") all.push(sirahActiveGraceWhere(now), { NOT: sirahLeftWhere(now) });
   // "Pending payment" and Pending enrolments are of students who have not
@@ -188,7 +190,7 @@ export async function sirahAdminOrderWhere(
         : INCLUDED_ORDERS),
     // Full scholarships (no fee) carry paymentState UNPAID but owe nothing:
     // they have their own filter value and are kept out of "Pending payment".
-    ...(["NEEDS_ATTENTION", "MONTH_PENDING", "GRACE_ACCESS"].includes(payment)
+    ...(["NEEDS_ATTENTION", "MONTH_PENDING", "MONTH_TO_CHASE", "GRACE_ACCESS"].includes(payment)
       ? {}
       : payment === "FULL_SCHOLARSHIP"
         ? FULL_SCHOLARSHIP_ORDERS
