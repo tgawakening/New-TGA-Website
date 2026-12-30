@@ -2,6 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_BATCH, SIRAH_SLUG } from "@/lib/sirah/catalog";
+import { sirahGraceAccessActive } from "@/lib/sirah/fee-status";
 import { reportPeriod } from "@/lib/sirah/course-revenue-period";
 import { REGISTER_AWAITING_FIRST_PAYMENT, registerFeeStatus } from "@/lib/sirah/register-sheet-rows";
 import {
@@ -26,6 +27,7 @@ import {
 import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
 import { publicSirahCohort } from "./sirah-cohort.service";
+import { sirahStanding } from "./sirah-group.service";
 import { sirahPartnerReports } from "./sirah-partners.service";
 import { partnerCurrencySplit } from "@/lib/sirah/payment-totals";
 import { billingMonthKey, billingMonthKeyOfDay, billingMonthWindowOf, type BillingCycle } from "@/lib/sirah/billing-cycle";
@@ -185,7 +187,9 @@ export type FinancePendingExpected = Awaited<ReturnType<typeof financePendingExp
 /**
  * At a glance for one month: current-batch direct students (the same set as
  * Pending vs Expected) who owe for the month and have not paid, split into
- * "pending" and "coming later" (a grace/deferral date is set) by monthOwed.
+ * "pending" and "coming later" (an open "pay later" date) by monthOwed. For
+ * the current month, "coming later" is the Overview's Pay-later card
+ * (sirahStanding), less any test order. A date that has passed is "pending".
  * The current month reads the register fee status now, ignoring grace, so a
  * student who has left (lib/sirah/left-students.ts) owes nothing. A
  * past month reads the payment records instead of today's next due date
@@ -204,10 +208,7 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
     financeRates(),
     prisma.sirahOrder.findMany({
       where: { AND: [where, { isTest: false }, { createdAt: { lte: at } }] },
-      select: {
-        createdAt: true, countryName: true, phoneE164: true, plan: true, method: true, currency: true, amountMinor: true,
-        paidMinor: true, refundedMinor: true, paidCount: true, pricingVersion: true, paymentState: true, enrolmentState: true,
-        nextBillingAt: true, graceAccessUntil: true, cancelledAt: true, accessEndsAt: true, leftType: true, programmeStart: true, cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
+      include: {
         user: { select: { fullName: true, email: true } },
         events: { where: { kind: { in: ["REFUND_PENDING", "FIRST", "RENEWAL"] } }, select: { kind: true, amountMinor: true, createdAt: true }, orderBy: { createdAt: "asc" } },
         paymentPlan: { select: { monthlyMinor: true } },
@@ -220,7 +221,9 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
     const status = registerFeeStatus({ ...order, events: order.events.filter(event => event.kind === "REFUND_PENDING"), graceAccessUntil: null, hasMonthlyPlan: Boolean(order.paymentPlan) }, at);
     return feeStatusBucket(status) === "PENDING" || (status === REGISTER_AWAITING_FIRST_PAYMENT && order.graceAccessUntil !== null);
   };
-  const rows = orders.map(order => {
+  const rows = await Promise.all(orders.map(async order => {
+    // A cancelled order's date promises nothing, as in canAccessSirah.
+    const deferred = sirahGraceAccessActive(order, now) && !order.cancelledAt;
     const cycles = past ? paidCycles(order, order.events.filter(event => event.kind !== "REFUND_PENDING").map(event => event.createdAt), period.cycle) : null;
     const unpaid = past
       ? order.plan !== "ANNUAL"
@@ -228,14 +231,15 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
         && cycles !== null
         && monthNumber(cycles.firstCycle) <= monthNumber(period.key) && monthNumber(period.key) <= monthNumber(cycles.lastOwed)
         && !cyclePaid(cycles, period.key)
-      : owesNow(order);
+      // The Overview also counts one whose receipt is still under review.
+      : owesNow(order) || (deferred && (await sirahStanding(order, period.start, now)) === "PAY_LATER");
     return {
       currency: order.currency,
       feeMinor: order.paymentPlan?.monthlyMinor ?? order.amountMinor,
       unpaid,
-      deferred: order.graceAccessUntil !== null,
+      deferred,
     };
-  });
+  }));
   return monthOwed(rows, rates);
 }
 

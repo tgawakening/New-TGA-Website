@@ -218,9 +218,9 @@ export type MonthOwedTotal = { students: number; gbpPence: number };
 
 /**
  * The "at a glance" split of students who owe for a month and have not paid:
- * an unpaid order with a staff grace/deferral date set (graceAccessUntil not
- * null) is "coming later"; every other unpaid order is "pending". A paid order
- * is in neither. Each owes their monthly agreed fee, converted to GBP.
+ * an unpaid order with an open "pay later" date (`deferred`: graceAccessUntil
+ * still in the future) is "coming later"; every other unpaid order, one whose
+ * date has passed included, is "pending". A paid order is in neither. Each owes their monthly agreed fee, converted to GBP.
  */
 export function monthOwed(rows: MonthOwedRow[], rates: FxRates) {
   const pending: MonthOwedTotal = { students: 0, gbpPence: 0 }, comingLater: MonthOwedTotal = { students: 0, gbpPence: 0 };

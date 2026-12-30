@@ -182,7 +182,7 @@ test("at a glance: net is collected less refunds less expenses in full; coming l
   assert.equal(settled.netGbp, -8000);
 });
 
-test("at a glance: unpaid with a grace date is coming later, other unpaid is pending, paid is neither", () => {
+test("at a glance: unpaid with an open pay-later date is coming later, other unpaid is pending, paid is neither", () => {
   const result = monthOwed([
     { currency: "GBP", feeMinor: 2000, unpaid: true, deferred: false },
     { currency: "USD", feeMinor: 1270, unpaid: true, deferred: false },

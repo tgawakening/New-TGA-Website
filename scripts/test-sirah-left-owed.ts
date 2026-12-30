@@ -131,6 +131,30 @@ test("a still-continuing student has not left, so what they owe counts again", a
   assert.equal(counts.pendingThisMonth, 2, "both, as finance counts them");
 });
 
+test("finance Coming later is the Overview's pay-later count; a passed date is pending", async () => {
+  const open = pk("2026-12-31T23:59:59"), passed = pk("2026-12-14T23:59:59"), future = pk("2027-01-07T00:00:00");
+  const [cancelled] = Object.values(LEFT);
+  student({ graceAccessUntil: open }); // paused, date open
+  student({ enrolmentState: "ACTIVE", graceAccessUntil: open });
+  student({ paidCount: 0, nextBillingAt: null, graceAccessUntil: open }); // never paid
+  student({ paymentState: "AWAITING_REVIEW", graceAccessUntil: open });
+  student({ graceAccessUntil: passed }); // passed: pending
+  student({ paidCount: 0, nextBillingAt: null, graceAccessUntil: passed }); // never paid, passed: pending
+  student(); // no date: pending
+  student({ enrolmentState: "ACTIVE", paymentState: "PAID", nextBillingAt: future, graceAccessUntil: open }); // paid: neither
+  student({ ...cancelled, graceAccessUntil: open }); // left: neither
+  const both = async (now: Date) => {
+    const owed = await finance.financeMonthOwed(await finance.financePeriod(undefined, now), now);
+    const { accessPayLater } = await group.sirahOverviewCounts(DEC_7, "direct", now);
+    assert.equal(owed.comingLater.students, accessPayLater);
+    return [owed.comingLater.students, owed.pending.students];
+  };
+  assert.deepEqual(await both(NOW), [4, 3]);
+  // Once every date has passed they all move to pending, but the one under
+  // review, which is neither until staff approve or reject it.
+  assert.deepEqual(await both(pk("2027-01-01T12:00:00")), [0, 6]);
+});
+
 test("the month pending card counts a still-continuing student only while their card payment has failed", async () => {
   const [cancelled, lapsed] = Object.values(LEFT);
   const marked = { leftType: "STILL_CONTINUING", method: "STRIPE", paymentState: "FAILED", nextBillingAt: null };
