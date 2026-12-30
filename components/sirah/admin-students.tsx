@@ -19,9 +19,11 @@ import { AdminLedger } from "./admin-ledger";
 import { noPlanLabel } from "./admin-payment-plan";
 import { AdminReceiptUpload } from "./admin-receipt-upload";
 import { AdminAddRegistration } from "./admin-add-registration";
+import { LeftReasonForm, LeftSummary } from "./admin-left-reason";
 import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
 import { sirahDueMonthStatus, sirahGraceAccessActive, sirahGraceAccessDate, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
+import { SIRAH_LEFT_GROUPS, SIRAH_LEFT_LABELS, sirahHasLeft, sirahLeftGroup, type SirahLeftType } from "@/lib/sirah/left-students";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
@@ -313,6 +315,8 @@ export function SirahAdminStudents({
   const [leftBusy, setLeftBusy] = useState(false);
   const [leftNote, setLeftNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [enrolment, setEnrolment] = useState(initialEnrolment);
+  // Why they left: offered (and sent) only with the Left enrolment filter.
+  const [leftType, setLeftType] = useState("");
   const [country, setCountry] = useState("");
   const [method, setMethod] = useState("");
   const [partner, setPartner] = useState(
@@ -372,6 +376,7 @@ export function SirahAdminStudents({
     q,
     payment,
     enrolment,
+    leftType: enrolment === "LEFT" ? leftType : "",
     country,
     method,
     group,
@@ -833,21 +838,21 @@ export function SirahAdminStudents({
     }
   }
 
-  /** Why a cancelled student left: a staff note, nothing else changes. */
-  async function saveLeftReason(student: Student, reason: string) {
+  /** Why a student left: a staff note, nothing else changes. */
+  async function saveLeftReason(student: Student, reason: string, leftType: SirahLeftType | null) {
     setLeftBusy(true);
     setLeftNote(null);
     try {
       const response = await fetch("/api/admin/sirah/left-reason", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId: student.id, reason }),
+        body: JSON.stringify({ orderId: student.id, reason, leftType }),
       });
       const result = await response.json();
       if (!response.ok) throw Error(result.error || "Could not save the reason.");
-      const { leftReason, leftReasonBy, leftReasonAt } = result;
+      const { leftType: savedType, leftReason, leftReasonBy, leftReasonAt } = result;
       setSelected((current) =>
-        current?.id === student.id ? { ...current, leftReason, leftReasonBy, leftReasonAt } : current,
+        current?.id === student.id ? { ...current, leftType: savedType, leftReason, leftReasonBy, leftReasonAt } : current,
       );
       setLeftNote({ id: student.id, ok: true, text: "Reason saved." });
       setReload((key) => key + 1);
@@ -1108,10 +1113,12 @@ export function SirahAdminStudents({
                 value={enrolment}
                 onChange={(event) => {
                   setEnrolment(event.target.value);
+                  setLeftType("");
                   setPage(1);
                 }}
               >
                 <option value="">All enrolments</option>
+                <option value="LEFT">Left (all who left)</option>
                 {enrolmentStates.map((value) => (
                   <option key={value} value={value}>
                     {label(value)}
@@ -1119,6 +1126,26 @@ export function SirahAdminStudents({
                 ))}
               </select>
             </label>
+            {enrolment === "LEFT" && (
+              <label>
+                Why they left
+                <select
+                  aria-label="Why they left"
+                  value={leftType}
+                  onChange={(event) => {
+                    setLeftType(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">All</option>
+                  {SIRAH_LEFT_GROUPS.map((group) => (
+                    <option key={group} value={group}>
+                      {SIRAH_LEFT_LABELS[group]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Group status
               <select
@@ -1185,6 +1212,7 @@ export function SirahAdminStudents({
               setMethod("");
               setPayment("");
               setEnrolment("");
+              setLeftType("");
               setGroup("");
               if (view === "students") setPartner("direct");
               setRecordsView("");
@@ -1417,9 +1445,7 @@ export function SirahAdminStudents({
                     <div className={`${styles.cAccess} ${styles.pillCell}`}>
                       <span className={styles.cellLabel}>Course access</span>
                       <Status value={student.enrolmentState} />
-                      {student.enrolmentState === "CANCELLED" && student.leftReason && (
-                        <p>{student.leftReason}</p>
-                      )}
+                      {sirahHasLeft(student, data.now) && <LeftSummary order={student} />}
                       {student.cancelledAt &&
                         student.enrolmentState === "ACTIVE" && (
                           <p>Future payments cancelled</p>
@@ -1783,44 +1809,27 @@ export function SirahAdminStudents({
             </section>
             </>)}
 
-            {selected.enrolmentState === "CANCELLED" && (
+            {sirahHasLeft(selected, data?.now ?? new Date()) && (
               <section className="ga-admin-modal-section">
                 <h4>Reason for leaving</h4>
                 {canManageEnrolments && !selected.archivedAt ? (
-                  <form
+                  <LeftReasonForm
                     key={selected.id + String(selected.leftReasonAt ?? "")}
-                    className={styles.form}
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      const values = new FormData(event.currentTarget);
-                      void saveLeftReason(selected, String(values.get("leftReason") || "").trim());
-                    }}
-                  >
-                    <fieldset disabled={leftBusy || detailStale}>
-                      <legend className="sr-only">Reason for leaving</legend>
-                      <label>
-                        Why did this student leave?
-                        <textarea
-                          name="leftReason"
-                          required
-                          minLength={3}
-                          maxLength={500}
-                          rows={3}
-                          defaultValue={selected.leftReason ?? ""}
-                        />
-                      </label>
-                      <button type="submit" className="ga-admin-primary-btn">
-                        {leftBusy ? "Saving…" : "Save"}
-                      </button>
-                    </fieldset>
-                  </form>
+                    order={selected}
+                    busy={leftBusy}
+                    disabled={leftBusy || detailStale}
+                    onSave={(reason, type) => void saveLeftReason(selected, reason, type)}
+                  />
                 ) : (
-                  <p>{selected.leftReason || "No reason recorded."}</p>
+                  <>
+                    <p><strong>Type:</strong> {SIRAH_LEFT_LABELS[sirahLeftGroup(selected)]}</p>
+                    <p>{selected.leftReason || "No reason recorded."}</p>
+                  </>
                 )}
-                {selected.leftReason && (
+                {selected.leftReasonAt && (
                   <p className={styles.groupMeta}>
                     Saved by {selected.leftReasonBy ?? "staff"}
-                    {selected.leftReasonAt ? `, ${date(selected.leftReasonAt)}` : ""}
+                    , {date(selected.leftReasonAt)}
                   </p>
                 )}
                 {leftNote?.id === selected.id && (

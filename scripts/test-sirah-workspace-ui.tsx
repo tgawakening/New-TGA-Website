@@ -14,7 +14,7 @@ let role: Role = "SUPER_ADMIN";
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: { usePathname: () => "/admin/sirah/overview", redirect: (url: string) => { throw Error(`redirect:${url}`); } } });
 mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN", fullStudentAccess: role === "SUPER_ADMIN" }) } });
-mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 4, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 4, left: 2 }) } });
+mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 4, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 4, left: 2, leftBreakdown: { LEFT_BY_CHOICE: 0, CARD_FAILED: 0, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 2 } }) } });
 mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { SirahAdminCohort: () => React.createElement("span", null, "Cohort settings") } });
 const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
 mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { currentSirahBillingMonth: async () => window } });
@@ -177,4 +177,18 @@ test("Partners page: roster and revenue split, for the Super Admin only", async 
     role = current;
     await assert.rejects(Partners({ searchParams: Promise.resolve({}) }), /redirect:\/admin\/sirah\/overview/);
   }
+});
+test("the leaving form offers the guess only as the empty option; the summary shows type and reason", async () => {
+  const { LeftReasonForm, LeftSummary } = await import("../components/sirah/admin-left-reason");
+  const failed = { leftType: null as string | null, leftReason: null as string | null, method: "STRIPE", paymentState: "FAILED" };
+  const form = (o: typeof failed) => renderToStaticMarkup(React.createElement(LeftReasonForm, { order: o, busy: false, disabled: false, onSave: () => {} }));
+  assert.match(form(failed), /<option value="" selected="">Card failed \(not confirmed\)<\/option>/);
+  assert.match(form(failed), /<textarea[^>]* required=""/);
+  const chosen = form({ ...failed, leftType: "LEFT_BY_CHOICE" });
+  assert.match(chosen, /<option value="LEFT_BY_CHOICE" selected="">Left by choice</);
+  assert.doesNotMatch(chosen, /<textarea[^>]* required=""/);
+  const summary = (o: typeof failed) => renderToStaticMarkup(React.createElement(LeftSummary, { order: o }));
+  assert.equal(summary(failed), "<p>Card failed (not confirmed)</p>");
+  assert.equal(summary({ ...failed, leftType: "REMOVED_BY_TGA", leftReason: "Repeated absence" }), "<p>Removed by TGA</p><p>Repeated absence</p>");
+  assert.equal(summary({ ...failed, paymentState: "PAID" }), "");
 });

@@ -64,6 +64,7 @@ import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.servic
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
 import { FULL_SCHOLARSHIP_ORDERS, SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/scholarship-application";
 import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
+import { SIRAH_LEFT_GROUPS, sirahLeftGroupWhere, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
 import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
 import { planSnapshot } from "./sirah-payment-plan.service";
@@ -124,6 +125,12 @@ export async function sirahAdminOrderWhere(
   const q = (search.get("q") || "").slice(0, 150);
   const payment = search.get("payment") || "";
   const enrolment = search.get("enrolment") || "";
+  // Why a student left (a SIRAH_LEFT_GROUPS value): only ever lists students
+  // who have left.
+  const leftParam = search.get("leftType") || "";
+  const leftGroup = SIRAH_LEFT_GROUPS.find((value) => value === leftParam);
+  if (leftParam && !leftGroup) throw new SirahError("Choose a valid leaving type.");
+  const now = new Date();
   const batch = search.get("batch") || "";
   const country = (search.get("country") || "").trim().toUpperCase();
   const method = (search.get("method") || "").trim().toUpperCase();
@@ -150,8 +157,17 @@ export async function sirahAdminOrderWhere(
     ].includes(method)
   )
     throw new SirahError("Choose a valid payment method.");
+  // Conditions with their own OR / enrolment rule go in AND, so no other
+  // filter (the search box's OR, an Enrolment filter) can replace them.
+  const all: Prisma.SirahOrderWhereInput[] = [];
+  if (payment === "NEEDS_ATTENTION") all.push(sirahNeedsAttentionWhere(now));
+  // Open "pay later" grants only; an expired one is not listed.
+  if (payment === "GRACE_ACCESS") all.push(sirahActiveGraceWhere(now));
+  if (enrolment === "LEFT" || leftGroup) all.push(sirahLeftWhere(now));
+  if (leftGroup) all.push(sirahLeftGroupWhere(leftGroup));
   const where: Prisma.SirahOrderWhereInput = {
     course: { slug: SIRAH_SLUG },
+    ...(all.length ? { AND: all } : {}),
     ...(archivedView
       ? ARCHIVED_ORDERS
       : excludedView
@@ -159,14 +175,10 @@ export async function sirahAdminOrderWhere(
         : INCLUDED_ORDERS),
     // Full scholarships (no fee) carry paymentState UNPAID but owe nothing:
     // they have their own filter value and are kept out of "Pending payment".
-    ...(payment === "NEEDS_ATTENTION"
-      ? { paymentState: { in: ["AWAITING_REVIEW", "PROCESSING", "FAILED"] } }
+    ...(payment === "NEEDS_ATTENTION" || payment === "GRACE_ACCESS"
+      ? {}
       : payment === "FULL_SCHOLARSHIP"
         ? FULL_SCHOLARSHIP_ORDERS
-        : payment === "GRACE_ACCESS"
-        // Open "pay later" grants only; an expired one is not listed. In AND
-        // so an Enrolment filter cannot replace the enrolment condition.
-        ? { AND: [sirahActiveGraceWhere(new Date())] }
         : payment === "UNPAID"
           ? { paymentState: "UNPAID", NOT: FULL_SCHOLARSHIP_ORDERS }
           : payment
@@ -178,7 +190,7 @@ export async function sirahAdminOrderWhere(
         ? { groupAddedAt: null }
         : {}),
     ...partnerOrderWhere(partner),
-    ...(enrolment ? { enrolmentState: enrolment } : {}),
+    ...(enrolment && enrolment !== "LEFT" ? { enrolmentState: enrolment } : {}),
     ...(batch ? { batchCode: batch } : {}),
     ...(country ? { countryCode: country } : {}),
     ...(method === "CUSTOM_LINK"
@@ -258,6 +270,7 @@ export async function listSirahAdmin(search: URLSearchParams) {
         graceAccessReason: true,
         graceAccessGrantedBy: true,
         graceAccessGrantedAt: true,
+        leftType: true,
         leftReason: true,
         leftReasonBy: true,
         leftReasonAt: true,
