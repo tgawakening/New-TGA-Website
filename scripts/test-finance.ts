@@ -173,12 +173,12 @@ test("at a glance: net is collected less refunds less expenses in full; coming l
   assert.deepEqual(financeGlance(input), {
     monthName: "December", collectedGbp: 100000, refundsGbp: 5000, expensesGbp: 3000, netGbp: 92000,
     pending: { students: 2, gbpPence: 3000 },
-    comingLater: { students: 1, gbpPence: 8243, partners: ["Partner A"] },
+    comingLater: { students: 1, gbpPence: 8243, studentsGbpPence: 2000, partnerGbpPence: 6243, partners: ["Partner A"] },
     unconverted: ["XYZ"],
   });
   // Nothing due from the partner: they are not named. A month can end below zero.
   const settled = financeGlance({ ...input, collectedGbp: 0, partnerDue: { dueGbpPence: 0, partners: ["Partner A"] } });
-  assert.deepEqual(settled.comingLater, { students: 1, gbpPence: 2000, partners: [] });
+  assert.deepEqual(settled.comingLater, { students: 1, gbpPence: 2000, studentsGbpPence: 2000, partnerGbpPence: 0, partners: [] });
   assert.equal(settled.netGbp, -8000);
 });
 

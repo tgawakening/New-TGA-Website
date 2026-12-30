@@ -288,6 +288,8 @@ export function financeGlance(input: {
     comingLater: {
       students: owed.comingLater.students,
       gbpPence: owed.comingLater.gbpPence + partnerDue.dueGbpPence,
+      studentsGbpPence: owed.comingLater.gbpPence,
+      partnerGbpPence: partnerDue.dueGbpPence,
       partners: partnerDue.dueGbpPence > 0 ? partnerDue.partners : [],
     },
     unconverted: [...unconverted].sort(),

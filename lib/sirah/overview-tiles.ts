@@ -60,6 +60,9 @@ const sum = (values: number[], total: number) => `${values.map(n).join(" + ")} =
 export const sirahSplitText = (split: SirahPayerSplit) =>
   `${n(split.manual)} manual (you chase), ${n(split.stripe)} Stripe (retrying/failed)`;
 
+/** The Pending card's shorter form: "19 manual + 2 Stripe" */
+const pendingSplitText = (split: SirahPayerSplit) => `${n(split.manual)} manual + ${n(split.stripe)} Stripe`;
+
 export function sirahOverviewTiers(
   counts: SirahOverviewTileCounts,
   monthName: string,
@@ -80,7 +83,7 @@ export function sirahOverviewTiers(
       tiles: [
         tile("Total registered", counts.total, "everyone who signed up", ""),
         tile("Active", counts.withAccess, "can open the course"),
-        tile("Pending", counts.owesNoAccess, "owes, no access until paid", "?enrolment=OWES_NO_ACCESS", counts.owesNoAccess ? sirahSplitText(counts.owesNoAccessSplit) : ""),
+        tile("Pending", counts.owesNoAccess, "owes, no access until paid", "?enrolment=OWES_NO_ACCESS", counts.owesNoAccess ? pendingSplitText(counts.owesNoAccessSplit) : ""),
         tile("Left", counts.left, "chose to stop", "?enrolment=LEFT", sirahLeftHint(counts.leftBreakdown)),
       ],
       caption: `Active + Pending + Left add up to the total: ${sum([counts.withAccess, counts.owesNoAccess, counts.left], counts.total)}.`,

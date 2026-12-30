@@ -31,7 +31,12 @@ export function FinanceGlancePanel({ glance, classes: s, netNote }: { glance: Fi
       <div className={s.small}>
         <h4>Coming later</h4>
         <p className={s.mid}>{formatGbp(comingLater.gbpPence)}</p>
-        <p className={s.note}>Students promised a date ({comingLater.students}){comingLater.partners.length ? `, plus ${comingLater.partners.join(" and ")}'s share for this month` : ""}, due to us later. Not counted as pending.</p>
+        <dl className={s.lines}>
+          <div><dt>Pay-later students ({comingLater.students})</dt><dd>{formatGbp(comingLater.studentsGbpPence)}</dd></div>
+          {comingLater.partners.length ? <div><dt>{comingLater.partners.join(" and ")} share</dt><dd>{formatGbp(comingLater.partnerGbpPence)}</dd></div> : null}
+          <div className={s.net}><dt>= Coming later</dt><dd>{formatGbp(comingLater.gbpPence)}</dd></div>
+        </dl>
+        <p className={s.note}>Not counted as pending.</p>
       </div>
     </div>
     <p className={s.advanceNote}>{FINANCE_ADVANCE_NOTE}</p>

@@ -207,7 +207,7 @@ test("the teacher page and the admin Finance page show the same at a glance pane
   assert.equal(panel(teacher), panel(admin));
   // The whole month: 1,066.19 − 323.89 − 12.50, with no share applied.
   for (const piece of ["Net for November £729.80", "Collected for November £1,066.19", "− Refunds (November) −£323.89", "− Expenses (November) −£12.50", "= Net for November £729.80",
-    "Pending £45.01 Owe for this month, not paid yet (3 students).", "Coming later £82.43 Students promised a date (1), plus Partner A's share for this month"])
+    "Pending £45.01 Owe for this month, not paid yet (3 students).", "Coming later £82.43 Pay-later students (1) £20.00 Partner A share £62.43 = Coming later £82.43 Not counted as pending."])
     assert.ok(panel(teacher).includes(piece), piece);
   assert.ok(!admin.includes("Advance recovered") && !admin.includes("Payable to teacher"));
 });

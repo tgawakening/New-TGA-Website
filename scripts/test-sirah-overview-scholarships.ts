@@ -198,7 +198,7 @@ test("the three sections are in order, add up, and follow the billing month", ()
   assert.equal(standing.title, "Where our 26 students stand");
   assert.deepEqual(cards(standing), [["Total registered", 26], ["Active", 8], ["Pending", 9], ["Left", 9]]);
   assert.match(standing.caption, /^Active \+ Pending \+ Left .*: 8 \+ 9 \+ 9 = 26\.$/);
-  assert.deepEqual(standing.tiles.map((t) => t.detail), ["", "", "5 manual (you chase), 4 Stripe (retrying/failed)", "6 by choice, 1 removed by TGA, 2 not marked"]);
+  assert.deepEqual(standing.tiles.map((t) => t.detail), ["", "", "5 manual + 4 Stripe", "6 by choice, 1 removed by TGA, 2 not marked"]);
   assert.deepEqual(cards(coverage), [["December paid", 4], ["Scholarship", 3], ["Pay-later", 1]]);
   assert.match(coverage.caption, /: 4 \+ 3 \+ 1 = 8\.$/);
   assert.deepEqual(cards(action), [["To chase", 8], ["Receipts to approve", 1], ["Reasons to set", 2]]);
