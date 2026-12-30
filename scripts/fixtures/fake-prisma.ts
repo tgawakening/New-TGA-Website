@@ -5,7 +5,7 @@
  *
  * Supports the subset of the Prisma API the Sīrah services use: equality,
  * in/not/lt/lte/gt/gte/contains filters, relation filters (course/user/order;
- * some/none/every on audits),
+ * some/none/every on audits and payment events),
  * compound unique keys, include/select of relations, increment, DbNull,
  * upsert, interactive $transaction, findMany `distinct` and groupBy with
  * _count._all. `select` returns whole rows.
@@ -31,6 +31,7 @@ const relationTable: Record<string, string> = {
  * field -> [child table, foreign key on the child]. */
 const toManyRelation: Record<string, [string, string]> = {
   audits: ["sirahAudit", "orderId"],
+  events: ["sirahPaymentEvent", "orderId"],
 };
 const OPS = ["in", "notIn", "not", "lt", "lte", "gt", "gte", "contains", "equals"];
 function matchValue(actual: unknown, expected: unknown): boolean {
@@ -162,13 +163,14 @@ function delegate(name: string) {
   };
   return api;
 }
-export function installFakePrisma() {
+/** `rowLocks`: SELECT ... FOR UPDATE finds its row, for services that lock an order first. */
+export function installFakePrisma({ rowLocks = false } = {}) {
   process.env.DATABASE_URL = "mysql://fake-in-memory.invalid:1/never";
   const fakePrisma: Row = new Proxy({} as Row, {
     get(target, prop: string) {
       if (prop === "$transaction")
         return async (work: unknown) => (typeof work === "function" ? (work as (tx: unknown) => unknown)(fakePrisma) : Promise.all(work as Promise<unknown>[]));
-      if (prop === "$queryRaw" || prop === "$queryRawUnsafe" || prop === "$executeRaw") return async () => [];
+      if (prop === "$queryRaw" || prop === "$queryRawUnsafe" || prop === "$executeRaw") return async () => (rowLocks ? [{ id: "locked" }] : []);
       if (prop === "$disconnect" || prop === "$connect") return async () => {};
       if (prop === "then") return undefined;
       if (!(prop in target)) target[prop] = delegate(prop);

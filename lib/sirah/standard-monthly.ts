@@ -22,6 +22,10 @@ export const isManualMonthlyMethod = (method: string | null | undefined): method
 
 /** SirahOrder.pricingVersion written by the admin "Add paid registration" flow. */
 export const ADMIN_PAID_PRICING_VERSION = "admin-paid-registration-v1";
+/** Written when staff move a full scholarship to paying
+ * (services/sirah-conversion.service.ts): an ordinary fee, even though the
+ * approved scholarship application stays linked as history. */
+export const CONVERTED_PAYING_PRICING_VERSION = "converted-paying-v1";
 
 /** Arrangements that keep a student staff-managed, recorded off the order row. */
 export type StaffManagedSignals = {

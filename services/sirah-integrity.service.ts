@@ -12,15 +12,10 @@
  * A PROBLEM or MISMATCH must only ever mean a record or a rule is wrong. What
  * is merely worth knowing is a "note", and never fails the check.
  *
- * Where conversions belong: no screen or script moves an existing order between
- * paying and full scholarship (reviewApplication in
- * services/sirah-scholarship-application.service.ts refuses a student who
- * already has an order), so it has been done by editing the record. If one is
- * added, it should be a single audited action beside reviewApplication that
- * cancels any card subscription first, then in one transaction sets the fee and
- * pricingVersion together and clears method, nextBillingAt, accessEndsAt, the
- * cycle fields, the discount and the ledger plan. paidCount, paidMinor and the
- * payment events are history and must stay.
+ * An existing order moves between paying and full scholarship only through
+ * services/sirah-conversion.service.ts, which clears what described the old
+ * arrangement. Editing the record by hand is what leaves the leftovers and old
+ * subscriptions section 6 looks for.
  */
 import "server-only";
 import type { Prisma } from "@prisma/client";

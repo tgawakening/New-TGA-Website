@@ -19,6 +19,7 @@ import { AdminLedger } from "./admin-ledger";
 import { noPlanLabel } from "./admin-payment-plan";
 import { AdminReceiptUpload } from "./admin-receipt-upload";
 import { AdminAddRegistration } from "./admin-add-registration";
+import { ConvertStudentForm, type ConversionRequest } from "./admin-convert";
 import { LeftReasonForm, LeftSummary } from "./admin-left-reason";
 import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
@@ -315,6 +316,8 @@ export function SirahAdminStudents({
   const [group, setGroup] = useState<string>(initialGroup);
   const [groupBusy, setGroupBusy] = useState("");
   const [graceBusy, setGraceBusy] = useState(false);
+  const [convertBusy, setConvertBusy] = useState(false);
+  const [convertNote, setConvertNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [graceNote, setGraceNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
   const [leftBusy, setLeftBusy] = useState(false);
   const [leftNote, setLeftNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
@@ -839,6 +842,50 @@ export function SirahAdminStudents({
       return false;
     } finally {
       setGraceBusy(false);
+    }
+  }
+
+  /** Paying to full scholarship, or back (services/sirah-conversion.service.ts). */
+  async function convert(student: Student, request: ConversionRequest) {
+    const free = request.to === "SCHOLARSHIP";
+    if (
+      !(await confirmDialog({
+        title: free ? "Make this a full scholarship?" : "Move this student to paying?",
+        message: free
+          ? `${student.user.fullName} will owe nothing and keep access for the whole programme.${student.hasSubscription ? " Their card subscription is cancelled now." : ""}`
+          : `${student.user.fullName} will owe ${student.currency} ${request.fee}${request.plan === "MONTHLY" ? " a month" : " for the course"}, starting now.`,
+        confirmLabel: free ? "Confirm scholarship" : "Move to paying",
+      }))
+    )
+      return;
+    setConvertBusy(true);
+    setConvertNote(null);
+    try {
+      const response = await fetch("/api/admin/sirah/convert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: student.id, revision: student.revision, ...request }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error || "Could not convert this student.");
+      setConvertNote({
+        id: student.id,
+        ok: true,
+        text: free
+          ? `Full scholarship saved.${result.cardStopped ? " Card payments are stopped." : ""} The student is not emailed.`
+          : "Moved to paying. The student is not emailed.",
+      });
+      setReload((key) => key + 1);
+      const detail = await readSnapshot(
+        new URLSearchParams({ q: student.reference }).toString(),
+      ).catch(() => null);
+      const fresh = detail?.rows.find((entry) => entry.id === student.id);
+      if (fresh) setSelected(fresh);
+      else setDetailStale(true);
+    } catch (cause) {
+      setConvertNote({ id: student.id, ok: false, text: cause instanceof Error ? cause.message : "Could not convert this student." });
+    } finally {
+      setConvertBusy(false);
     }
   }
 
@@ -1942,6 +1989,21 @@ export function SirahAdminStudents({
             )}
 
             {fullDetail && (<>
+            <ConvertStudentForm
+              key={`${selected.id}:${selected.revision}`}
+              order={selected}
+              busy={convertBusy}
+              disabled={convertBusy || busy || detailStale}
+              onConvert={(request) => void convert(selected, request)}
+            />
+            {convertNote?.id === selected.id && (
+              <p
+                className={convertNote.ok ? "ga-admin-success-banner" : "ga-admin-error-banner"}
+                role={convertNote.ok ? "status" : "alert"}
+              >
+                {convertNote.text}
+              </p>
+            )}
             <section className="ga-admin-modal-section">
               <h4>Admin actions</h4>
               <div className="ga-admin-actions ga-admin-actions-inline">

@@ -179,6 +179,20 @@ test("Partners page: roster and revenue split, for the Super Admin only", async 
     await assert.rejects(Partners({ searchParams: Promise.resolve({}) }), /redirect:\/admin\/sirah\/overview/);
   }
 });
+test("the convert section offers only what the record allows, and says when a card is cancelled", async () => {
+  const { ConvertStudentForm } = await import("../components/sirah/admin-convert");
+  const { SCHOLARSHIP_ORDER_VERSION } = await import("../lib/sirah/scholarship-application");
+  const paying = { pricingVersion: "v", amountMinor: 300000, currency: "PKR", paidCount: 1, method: "STRIPE" as string | null, nextBillingAt: null, hasDiscount: false, hasSubscription: true, hasMonthlyPlan: false, enrolmentState: "ACTIVE", cancelledAt: null };
+  const html = (order: typeof paying) => renderToStaticMarkup(React.createElement(ConvertStudentForm, { order, busy: false, disabled: false, onConvert: () => {} }));
+  assert.match(html(paying), /card subscription is cancelled now/);
+  assert.match(html(paying), /Convert to full scholarship/);
+  assert.doesNotMatch(html(paying), /Move to paying/);
+  const free = { ...paying, pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0, method: null, hasSubscription: false };
+  assert.match(html(free), /Move to paying/);
+  assert.doesNotMatch(html(free), /name="plan"|Convert to full/); // paid monthly before, so monthly again
+  assert.match(html({ ...free, paidCount: 0 }), /name="plan"/);
+  assert.equal(html({ ...free, enrolmentState: "COMPLETED" }), "");
+});
 test("the leaving form offers the guess only as the empty option; the summary shows type and reason", async () => {
   const { LeftReasonForm, LeftSummary } = await import("../components/sirah/admin-left-reason");
   const failed = { leftType: null as string | null, leftReason: null as string | null, method: "STRIPE", paymentState: "FAILED" };

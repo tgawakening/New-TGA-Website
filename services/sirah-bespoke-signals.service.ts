@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
-import type { StaffManagedSignals } from "@/lib/sirah/standard-monthly";
+import { CONVERTED_PAYING_PRICING_VERSION, type StaffManagedSignals } from "@/lib/sirah/standard-monthly";
 
 type Db = Pick<Prisma.TransactionClient, "sirahSettlement" | "sirahScholarshipApplication" | "sponsorLink" | "sirahPaymentEvent">;
 
@@ -14,7 +14,7 @@ export async function readStaffManagedSignals(db: Db, order: { id: string; userI
   ]);
   return {
     pendingSettlement: pendingSettlement > 0,
-    scholarship: scholarship > 0 || order.pricingVersion?.startsWith("scholarship-") === true,
+    scholarship: (scholarship > 0 && order.pricingVersion !== CONVERTED_PAYING_PRICING_VERSION) || order.pricingVersion?.startsWith("scholarship-") === true,
     sponsored: sponsored > 0,
   };
 }
