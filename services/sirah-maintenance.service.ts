@@ -24,6 +24,7 @@ import { purgeExpiredArchivedSirahOrders } from "./sirah-records.service";
 import { isPaidManualMonthly, PAID_MANUAL_MONTHLY_WITH_PLAN, PLAN_ACTIVATED_ON_PLAN } from "@/lib/sirah/plan-activation";
 import { isManualMonthlyMethod, MANUAL_MONTHLY_METHODS } from "@/lib/sirah/standard-monthly";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
+import { sirahIsFullScholarship } from "@/lib/sirah/fee-status";
 import { planSnapshot } from "./sirah-payment-plan.service";
 
 /** Minutes a checkout may sit in PROCESSING before the sweep reconciles it. */
@@ -144,6 +145,9 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
   });
   const failures: string[] = [];
   for (const order of ended) {
+    // A free place has no paid period to run out: dates left from an earlier
+    // paying plan must not pause it. The programme's own end still applies.
+    if (sirahIsFullScholarship(order) && !order.cancelledAt && (!order.programmeEnd || order.programmeEnd > now)) continue;
     try {
       if (
         order.plan === "MONTHLY" &&
@@ -277,6 +281,8 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
     take: 100,
   });
   for (const order of due) {
+    // Owes nothing, whatever due date is left on the order: no reminder.
+    if (sirahIsFullScholarship(order)) continue;
     // Paid early: this cycle's receipt is already with the team, so no
     // "payment due" reminder. Ordinary due and overdue orders are unaffected.
     if (await earlyReceiptInReview(order)) continue;

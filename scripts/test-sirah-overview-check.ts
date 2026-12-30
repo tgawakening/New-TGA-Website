@@ -41,7 +41,7 @@ beforeEach(() => {
   // One of every ordinary shape: 5 Active, 4 Pending, 4 Left.
   student();
   student({ method: "STRIPE", ...stopped, accessEndsAt: JAN_7 }); // no future payments, paid access still open
-  student({ pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0, paidCount: 0, nextBillingAt: null });
+  student({ pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0, plan: "ANNUAL", method: null, paymentState: "UNPAID", paidCount: 0, nextBillingAt: null });
   student({ ...unpaid, graceAccessUntil: JAN_7 });
   student({ plan: "ANNUAL", nextBillingAt: null });
   student(unpaid);
@@ -84,13 +84,52 @@ test("recorded as left but still able to open the course: in two groups", async 
   assert.match(text, /MISMATCH  Active: independent 6, Overview 5/);
 });
 
-test("no access, not left and nothing owed: in no group", async () => {
-  const free = student({ pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0, paidCount: 0, paymentState: "UNPAID", enrolmentState: "PENDING", nextBillingAt: null });
-  const lockedOut = student({ accessEndsAt: DEC_7 }); // paid to January, yet shut out
+test("paid up but shut out: in no group, shown as To check, never as Pending", async () => {
+  const lockedOut = student({ accessEndsAt: DEC_7 }); // paid to January
+  student({ enrolmentState: "PENDING", paymentState: "REFUNDED", nextBillingAt: null }); // refunded, owes nothing
   const { ok, text } = await run();
   assert.equal(ok, false);
-  assert.match(text, new RegExp(`In no group: 2[^]*${free}  [^]*${lockedOut}  `));
-  assert.match(text, /MISMATCH  Pending: independent 4, Overview 6/);
+  assert.match(text, new RegExp(`In no group: 2[^]*${lockedOut}  `));
+  assert.match(text, /ok        Pending: 4/);
+  assert.match(text, /MISMATCH  Total = Active \+ Pending \+ Left: 5 \+ 4 \+ 4 = 13, but the card shows 15/);
+});
+
+test("moved from a paying plan to a full scholarship: Active, owes nothing, and is named", async () => {
+  const cycle = { cycleBillingDay: 7, cycleGraceDay: 15, cycleFirstDueAt: DEC_7 };
+  const moved = student({ ...unpaid, ...cycle, paidCount: 1, accessEndsAt: pk("2026-12-16T00:00:00"), pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0 });
+  const { ok, text } = await run();
+  assert.ok(ok, text);
+  assert.match(text, /Total = Active \+ Pending \+ Left: 6 \+ 4 \+ 4 = 14/);
+  assert.match(text, new RegExp(`earlier paying plan\\n  Students +1\\n  ${moved}  Active`));
+});
+
+test("a cancelled free place stays closed, and is pointed out", async () => {
+  const reference = student({ ...stopped, enrolmentState: "CANCELLED", pricingVersion: SCHOLARSHIP_ORDER_VERSION, amountMinor: 0 });
+  const { ok, text } = await run();
+  assert.ok(ok, text);
+  assert.match(text, new RegExp(`cancelled free places with no leaving reason[^]*${reference}`));
+});
+
+test("the Pending card opens exactly the students it counts, never a paid one on a plan", async () => {
+  const { sirahAdminOrderWhere } = await import("../services/sirah-admin.service");
+  const { prisma } = await import("../lib/prisma");
+  // Payment received, active, December paid on a ledger plan while the order's own dates have lapsed.
+  const paid = student({ paidCount: 1, accessEndsAt: DEC_7, nextBillingAt: DEC_7, programmeEnd: pk("2027-11-07T00:00:00") });
+  const order = table("sirahOrder").at(-1)!;
+  table("sirahPaymentPlan").push({ id: "plan", orderId: order.id, firstDueAt: new Date("2026-12-07T00:00:00Z"), billingDay: 7, monthlyMinor: 300000, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null });
+  table("sirahPaymentPeriod").push({ id: "period", planId: "plan", periodMonth: "2026-12", dueAt: new Date("2026-12-07T00:00:00Z"), amountMinor: 300000, arrearsPartMinor: 0 });
+  table("sirahLedgerPayment").push({ id: "payment", periodId: "period", orderId: order.id, currency: "PKR", amountMinor: 300000, method: "JAZZCASH", receivedAt: new Date("2026-12-07T00:00:00Z") });
+  const pending = async () => {
+    const { where } = await sirahAdminOrderWhere(new URLSearchParams("enrolment=OWES_NO_ACCESS&partner=direct"), "view", NOW);
+    return (await prisma.sirahOrder.findMany({ where })).map((row) => row.reference).sort();
+  };
+  const listed = await pending();
+  assert.equal(listed.length, 4);
+  assert.ok(!listed.includes(paid));
+  // The month unpaid on the plan: locked out and owing, so listed and counted.
+  table("sirahLedgerPayment").length = 0;
+  assert.ok((await pending()).includes(paid));
+  assert.match((await run()).text, /ok        Pending: 5/);
 });
 
 test("a student in the wrong group is named even when Stripe's failure is only in the payment history", async () => {

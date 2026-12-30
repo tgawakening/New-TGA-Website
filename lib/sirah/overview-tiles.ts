@@ -42,6 +42,8 @@ export type SirahOverviewTileCounts = {
   /** Students who have left (lib/sirah/left-students.ts), and why. */
   left: number;
   leftBreakdown: SirahLeftBreakdown;
+  /** No access, not left, nothing owed: a record to look at. Normally 0. */
+  toCheck: number;
   toChase: number;
   toChaseSplit: SirahPayerSplit;
   receiptsToApprove: number;
@@ -85,8 +87,9 @@ export function sirahOverviewTiers(
         tile("Active", counts.withAccess, "can open the course"),
         tile("Pending", counts.owesNoAccess, "owes, no access until paid", "?enrolment=OWES_NO_ACCESS", counts.owesNoAccess ? pendingSplitText(counts.owesNoAccessSplit) : ""),
         tile("Left", counts.left, "chose to stop", "?enrolment=LEFT", sirahLeftHint(counts.leftBreakdown)),
+        ...(counts.toCheck ? [tile("To check", counts.toCheck, "no access, but nothing owed", "?enrolment=TO_CHECK")] : []),
       ],
-      caption: `Active + Pending + Left add up to the total: ${sum([counts.withAccess, counts.owesNoAccess, counts.left], counts.total)}.`,
+      caption: `Active + Pending + Left${counts.toCheck ? " + To check" : ""} add up to the total: ${sum([counts.withAccess, counts.owesNoAccess, counts.left, ...(counts.toCheck ? [counts.toCheck] : [])], counts.total)}.`,
     },
     coverage: {
       title: "How the active students pay",
