@@ -1,15 +1,16 @@
 import { ARCHIVED_ORDERS, EXCLUDED_ORDERS, INCLUDED_ORDERS } from "@/lib/sirah/admin-records";
 import "server-only";
+import type { SirahOrder } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { FULL_SCHOLARSHIP_ORDERS } from "@/lib/sirah/scholarship-application";
 import { partnerOrderWhere } from "@/lib/sirah/partners";
-import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
-import { SIRAH_UNSETTLED_PAYMENT_STATES, sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
-import { sirahLeftBreakdown, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
+import { sirahActiveGraceWhere, sirahGraceAccessActive, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
+import { SIRAH_UNSETTLED_PAYMENT_STATES, sirahMonthOwingWhere, sirahOwesMonth } from "@/lib/sirah/month-owing";
+import { sirahHasLeft, sirahLeftBreakdown, sirahLeftWhere, sirahNeedsAttentionWhere } from "@/lib/sirah/left-students";
 import { auditSirah, SirahError } from "./sirah-registration.service";
-import { canAccessSirah } from "./sirah-confirmation.service";
+import { canAccessSirahWithPlan } from "./sirah-plan-access.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 
 export const sirahGroupStatusSchema = z
@@ -68,36 +69,33 @@ export const sirahActiveStudents = {
   cancelledAt: null,
 };
 
-/** The order fields canAccessSirah reads. */
-const sirahAccessSelect = {
-  enrolmentState: true,
-  paidCount: true,
-  programmeStart: true,
-  programmeEnd: true,
-  accessEndsAt: true,
-  pricingVersion: true,
-  plan: true,
-  method: true,
-  graceAccessUntil: true,
-  cycleBillingDay: true,
-  cycleGraceDay: true,
-  cycleFirstDueAt: true,
-} as const;
+/** Where a registration stands on the Overview: exactly one of these each, so
+ * the groups always add up to the total. */
+export type SirahStanding =
+  /** Can open the course: paid up, full scholarship, open "pay later" grant, or
+   * the month is due and their access has not lapsed yet (before the grace day). */
+  | "PAID" | "SCHOLARSHIP" | "PAY_LATER" | "DUE"
+  | "LEFT"
+  /** Stopped, but not counted as left: still inside the period they paid for,
+   * or marked still continuing. */
+  | "CANCELLED"
+  /** Not cancelled, and cannot open the course. */
+  | "LOCKED_OUT";
 
 /**
- * How many of `where` can open the course at `now`, by canAccessSirah: the
- * same rule the classroom uses (paid up, full scholarship, or an open staff
- * "pay later" grant). A student whose month has lapsed is not counted even
- * while their enrolment is still ACTIVE. canAccessSirah only ever admits an
- * ACTIVE or COMPLETED enrolment, so the candidates are narrowed to those in
- * the database first. Display only: access itself never reads this.
+ * The standing of one order at `now`. Access is canAccessSirahWithPlan, the
+ * classroom's own rule, asked for PENDING enrolments too: the renewal sweep
+ * moves a student who owes to PENDING, and a "pay later" grant lets them back
+ * in without changing that. Display only: access itself never reads this.
  */
-export async function sirahCountWithAccess(where: object, now = new Date()) {
-  const rows = await prisma.sirahOrder.findMany({
-    where: { AND: [where, { enrolmentState: { in: ["ACTIVE", "COMPLETED"] } }] },
-    select: sirahAccessSelect,
-  });
-  return rows.filter((order) => canAccessSirah(order, now)).length;
+export async function sirahStanding(order: SirahOrder, monthStart: Date, now: Date): Promise<SirahStanding> {
+  if (sirahHasLeft(order, now)) return "LEFT";
+  if (order.cancelledAt || order.enrolmentState === "CANCELLED") return "CANCELLED";
+  if (!(await canAccessSirahWithPlan(order, now))) return "LOCKED_OUT";
+  if (sirahIsFullScholarship(order)) return "SCHOLARSHIP";
+  const everPaid = order.paidCount > 0 || order.paymentState === "PAID";
+  if (order.enrolmentState !== "PENDING" && everPaid && !sirahOwesMonth(order, monthStart, now)) return "PAID";
+  return sirahGraceAccessActive(order, now) ? "PAY_LATER" : "DUE";
 }
 
 /**
@@ -143,11 +141,13 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
  * never in the main Overview cards. `excluded` and `archived` are housekeeping
  * totals and cover every record.
  *
- * `withAccess` = students who can open the course right now, by
- *   canAccessSirah (sirahCountWithAccess): paid up, full scholarship, or an
- *   open "pay later" grant. The Overview "Active students" card. Lapsed
- *   students whose enrolment is still ACTIVE are not in it.
- * `active` = enrolment ACTIVE or COMPLETED (wider than withAccess; it keeps
+ * `withAccess` = students who can open the course right now (sirahStanding).
+ *   The Overview "Active students" card. Always exactly
+ *   accessPaid + accessScholarships + accessPayLater + accessDue, and
+ *   total = withAccess + left + lockedOut + cancelledNotLeft.
+ *   The cards show these, not paidThisMonth / scholarships /
+ *   pendingGraceThisMonth, which include students without access.
+ * `active` = enrolment ACTIVE or COMPLETED, with or without access (it keeps
  *   the month reconciliation below and the Partners totals):
  *   active = activePaying + scholarships
  *   activePaying = paidThisMonth + (active payers who still owe this month)
@@ -178,11 +178,11 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
   };
   const month = sirahBillingMonthSets(monthStart, partner);
   const [
-    total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
-    activeCount, scholarships, activeOwing, pendingThisMonth, pendingGraceThisMonth, withAccess, leftOrders,
+    orders, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
+    activeCount, scholarships, activeOwing, pendingThisMonth, pendingGraceThisMonth,
   ] =
     await Promise.all([
-      prisma.sirahOrder.count({ where: scope }),
+      prisma.sirahOrder.findMany({ where: scope }),
       prisma.sirahOrder.count({ where: { ...scope, paymentState: "PAID" } }),
       prisma.sirahOrder.count({
         where: {
@@ -215,17 +215,20 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
       prisma.sirahOrder.count({
         where: { ...sirahMonthOwingWhere(monthStart, partner, now), AND: [sirahActiveGraceWhere(now)] },
       }),
-      sirahCountWithAccess(active, now),
-      prisma.sirahOrder.findMany({
-        where: { ...scope, ...sirahLeftWhere(now) },
-        select: { leftType: true, method: true, paymentState: true },
-      }),
     ]);
+  // One read of every order, each in one group, so the figures always add up.
+  const standings = await Promise.all(orders.map((order) => sirahStanding(order, monthStart, now)));
+  const standing = (group: SirahStanding) => standings.filter((value) => value === group).length;
+  const accessPaid = standing("PAID"), accessScholarships = standing("SCHOLARSHIP");
+  const accessPayLater = standing("PAY_LATER"), accessDue = standing("DUE");
   const activePaying = activeCount - scholarships;
   const paidThisMonth = activePaying - activeOwing;
   return {
-    total, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
+    total: orders.length, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
     active: activeCount, activePaying, paidThisMonth, pendingThisMonth, pendingGraceThisMonth, scholarships,
-    withAccess, left: leftOrders.length, leftBreakdown: sirahLeftBreakdown(leftOrders),
+    withAccess: accessPaid + accessScholarships + accessPayLater + accessDue,
+    accessPaid, accessScholarships, accessPayLater, accessDue,
+    lockedOut: standing("LOCKED_OUT"), cancelledNotLeft: standing("CANCELLED"),
+    left: standing("LEFT"), leftBreakdown: sirahLeftBreakdown(orders.filter((_, i) => standings[i] === "LEFT")),
   };
 }

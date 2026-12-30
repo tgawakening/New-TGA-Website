@@ -185,22 +185,23 @@ test("a zero-fee scholarship moves only Scholarships and Active students", async
 });
 
 test("the funnel cards are in order and the month labels follow the billing month", () => {
-  const counts = { total: 12, withAccess: 10, paidThisMonth: 4, pendingThisMonth: 3, pendingGraceThisMonth: 1, scholarships: 3, needsReview: 1, left: 11, leftBreakdown: { LEFT_BY_CHOICE: 6, CARD_FAILED: 3, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 2 } };
+  const counts = { total: 26, withAccess: 8, accessPaid: 4, accessScholarships: 3, accessPayLater: 1, accessDue: 0, lockedOut: 5, cancelledNotLeft: 2, pendingThisMonth: 3, pendingGraceThisMonth: 1, needsReview: 1, left: 11, leftBreakdown: { LEFT_BY_CHOICE: 6, CARD_FAILED: 3, REMOVED_BY_TGA: 0, OTHER: 0, CARD_FAILED_UNCONFIRMED: 0, NOT_MARKED: 2 } };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
   const after = billingMonthWindow(pk("2027-01-07T00:00:00"), C);
   const decTiles = sirahOverviewTiles(counts, before.monthName, true);
   assert.deepEqual(decTiles.map((t) => t.label), [
     "Total registered", "Active students", "December paid", "December pending", "Paying later (granted)", "Scholarships", "Needs attention", "Left students",
   ]);
-  assert.deepEqual(decTiles.map((t) => t.value), [12, 10, 4, 3, 1, 3, 1, 11]);
+  assert.deepEqual(decTiles.map((t) => t.value), [26, 8, 4, 3, 1, 3, 1, 11]);
   assert.equal(decTiles[0].hint, "All direct registrations");
-  assert.equal(decTiles[1].hint, "Enrolled with course access");
+  assert.equal(decTiles[1].hint, "Can open the course now");
   assert.equal(decTiles[3].hint, "3 owe December - 1 with a pay-later arrangement, 2 to chase");
   assert.equal(decTiles[3].href, "/admin/sirah?payment=MONTH_TO_CHASE");
-  assert.deepEqual(decTiles[4], { label: "Paying later (granted)", value: 1, hint: "Owe December, with LMS access granted until a set date", href: "/admin/sirah?payment=GRACE_ACCESS" });
-  assert.deepEqual(decTiles[5], { label: "Scholarships", value: 3, hint: "On full scholarship", href: null });
+  assert.deepEqual(decTiles[4], { label: "Paying later (granted)", value: 1, hint: "Not paid yet, with LMS access granted until a set date", href: "/admin/sirah?payment=GRACE_ACCESS" });
+  assert.deepEqual(decTiles[5], { label: "Scholarships", value: 3, hint: "On full scholarship, with course access", href: null });
   assert.deepEqual(decTiles[7], { label: "Left students", value: 11, hint: "6 by choice, 3 card failed, 2 not marked", href: "/admin/sirah?enrolment=LEFT" });
-  assert.equal(sirahOverviewReconcileCaption(before.monthName), "Active students are those with course access = December paid + scholarships + students granted pay-later access. December pending are enrolled but locked out until they pay or are granted access.");
+  assert.equal(sirahOverviewReconcileCaption(counts, before.monthName), "Total 26 = Active 8 + Left 11 + Locked out or cancelled 7 (5 locked out, 2 cancelled but not counted as left). Active 8 = December paid 4 + scholarships 3 + pay later 1.");
+  assert.equal(sirahOverviewReconcileCaption({ ...counts, total: 26, withAccess: 10, accessDue: 2, cancelledNotLeft: 0 }, "January"), "Total 26 = Active 10 + Left 11 + Locked out 5. Active 10 = January paid 4 + scholarships 3 + pay later 1 + January due but access still open 2.");
   const janTiles = sirahOverviewTiles(counts, after.monthName, true);
   assert.equal(janTiles[2].label, "January paid");
   assert.equal(janTiles[3].label, "January pending");
@@ -228,7 +229,7 @@ test("December pending splits into pay-later (open grant, PENDING included) and 
   assert.equal(sirahPendingSplitHint(counts, "December"), "4 owe December - 2 with a pay-later arrangement, 2 to chase");
 });
 
-test("Active students counts course access (canAccessSirah), not an ACTIVE enrolment", async () => {
+test("Active students counts course access (the classroom rule), not an ACTIVE enrolment", async () => {
   const now = pk("2026-12-16T12:00:00");
   const lapsed = pk("2026-12-16T00:00:00"); // grace ended on the 15th
   student({ nextBillingAt: JAN_7, accessEndsAt: pk("2027-01-16T00:00:00") }); // paid December: in
@@ -259,4 +260,63 @@ test("Active students counts course access (canAccessSirah), not an ACTIVE enrol
   // Once the grant passes, that student drops out of Active students too.
   const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-01T00:00:00"));
   assert.equal(later.withAccess, 3);
+});
+
+/** Both on-screen sums, for any set of orders. */
+function assertAccessAddsUp(c: Awaited<ReturnType<typeof sirahOverviewCounts>>) {
+  assert.equal(c.accessPaid + c.accessScholarships + c.accessPayLater + c.accessDue, c.withAccess);
+  assert.equal(c.withAccess + c.left + c.lockedOut + c.cancelledNotLeft, c.total);
+}
+
+test("a pay-later student paused to PENDING has access, so is in Active; lapsed ones are in no access card", async () => {
+  const now = pk("2026-12-30T12:00:00"), lapsed = pk("2026-12-16T00:00:00"), until = pk("2027-01-05T23:59:59.999");
+  student({ nextBillingAt: JAN_7 }); // paid, in
+  student({ nextBillingAt: JAN_7, accessEndsAt: lapsed }); // reads as paid, but locked out
+  fullScholarship(); // in
+  fullScholarship({ accessEndsAt: lapsed }); // locked out
+  const paused = { enrolmentState: "PENDING", paymentState: "UNPAID", accessEndsAt: lapsed };
+  student({ ...paused, graceAccessUntil: until }); // granted, in
+  student({ ...paused, paidCount: 0, nextBillingAt: null, graceAccessUntil: until }); // never paid, granted, in
+  student(paused); // locked out
+  student({ ...paused, graceAccessUntil: pk("2026-12-20T23:59:59.999") }); // grant expired, locked out
+  student({ enrolmentState: "CANCELLED", cancelledAt: lapsed }); // left
+  student({ cancelledAt: lapsed, accessEndsAt: JAN_7 }); // cancelled, period still running
+  // Card failed and stopped, still continuing: a grant opens nothing for a cancelled order.
+  student({ ...paused, cancelledAt: lapsed, leftType: "STILL_CONTINUING", method: "STRIPE", paymentState: "FAILED", graceAccessUntil: until });
+  const c = await sirahOverviewCounts(dec.start, "direct", now);
+  assert.deepEqual(
+    [c.total, c.withAccess, c.accessPaid, c.accessScholarships, c.accessPayLater, c.accessDue, c.left, c.lockedOut, c.cancelledNotLeft],
+    [11, 4, 1, 1, 2, 0, 1, 4, 2],
+  );
+  assert.deepEqual([c.paidThisMonth, c.scholarships], [2, 2], "the month figures revenue and Partners use are unchanged");
+  assertAccessAddsUp(c);
+  const later = await sirahOverviewCounts(dec.start, "direct", pk("2027-01-06T00:00:00"));
+  assert.deepEqual([later.withAccess, later.accessPayLater, later.lockedOut], [2, 0, 6], "the grants have ended");
+  assertAccessAddsUp(later);
+});
+
+test("before the grace day an unpaid student still has access: counted as due, never as paid or pay later", async () => {
+  const january = billingMonthWindow(pk("2027-01-10T12:00:00"), C);
+  student({ nextBillingAt: JAN_7, accessEndsAt: pk("2027-01-16T00:00:00") });
+  student({ nextBillingAt: pk("2027-02-07T00:00:00"), paidCount: 2 });
+  const c = await sirahOverviewCounts(january.start, "direct", pk("2027-01-10T12:00:00"));
+  assert.deepEqual([c.withAccess, c.accessPaid, c.accessPayLater, c.accessDue], [2, 1, 0, 1]);
+  assertAccessAddsUp(c);
+});
+
+test("a ledger-plan student whose paid period is current is Active, as the classroom admits them", async () => {
+  const now = pk("2026-12-20T12:00:00");
+  // paidCount stays at 1 on a ledger plan, so the order's own dates read as lapsed.
+  const row = student({ method: "BANK_TRANSFER", accessEndsAt: pk("2026-12-16T00:00:00"), nextBillingAt: JAN_7, currency: "PKR" });
+  const without = await sirahOverviewCounts(dec.start, "direct", now);
+  assert.deepEqual([without.withAccess, without.lockedOut], [0, 1]);
+  const utc = (day: string) => new Date(`${day}T00:00:00Z`);
+  const planId = randomUUID();
+  table("sirahPaymentPlan").push({ id: planId, orderId: row.id, firstDueAt: utc("2026-12-07"), billingDay: 7, monthlyMinor: 600000, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null });
+  const periodId = randomUUID();
+  table("sirahPaymentPeriod").push({ id: periodId, planId, periodMonth: "2026-12", arrearsPartMinor: 0, dueAt: utc("2026-12-07"), amountMinor: 600000 });
+  table("sirahLedgerPayment").push({ id: randomUUID(), periodId, orderId: row.id, currency: "PKR", amountMinor: 600000, method: "BANK", receivedAt: utc("2026-12-08") });
+  const c = await sirahOverviewCounts(dec.start, "direct", now);
+  assert.deepEqual([c.withAccess, c.accessPaid, c.lockedOut], [1, 1, 0]);
+  assertAccessAddsUp(c);
 });
