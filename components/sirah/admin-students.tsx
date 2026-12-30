@@ -22,7 +22,8 @@ import { AdminAddRegistration } from "./admin-add-registration";
 import { LeftReasonForm, LeftSummary } from "./admin-left-reason";
 import { AdminOverduePlans } from "./admin-overdue-plans";
 import { displayAgreedFee } from "@/lib/sirah/admin-agreed-fee";
-import { sirahDueMonthStatus, sirahGraceAccessActive, sirahGraceAccessDate, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
+import { sirahMonthPill } from "@/lib/sirah/month-owing";
+import { sirahGraceAccessActive, sirahGraceAccessDate, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
 import { SIRAH_LEFT_GROUPS, SIRAH_LEFT_LABELS, sirahEndedStatus, sirahHasEnded, type SirahLeftChoice } from "@/lib/sirah/left-students";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
@@ -219,18 +220,19 @@ function Status({ value, text }: { value: string; text?: string }) {
 
 /** Payment status pill. A PAID order with a verified partial refund reads
  * "Partially refunded" (not the green "Completed"); display only. */
-function PaymentStatus({ order, now }: { order: Student; now?: string }) {
+function PaymentStatus({ order, data }: { order: Student; data: Pick<Snapshot, "now" | "billingMonth"> | null }) {
   // A full scholarship (no fee) owes nothing: show a neutral "Scholarship"
   // pill rather than "Pending payment". Display only.
   if (sirahIsFullScholarship(order))
     return <span className="ga-admin-status is-neutral">Scholarship</span>;
-  // Recurring students: "<Month> pending" or "Paid" from the next billing
-  // date (lib/sirah/fee-status.ts, shared with the register sheet sync).
-  const dueStatus = now ? sirahDueMonthStatus(order, now) : null;
+  // "<Month> pending" or "Paid", by the same rule as the Overview month card
+  // and the month filter (lib/sirah/month-owing.ts). A payment that failed or
+  // is not settled yet shows its state too.
+  const dueStatus = data ? sirahMonthPill(order, data.billingMonth, data.now) : null;
   if (dueStatus)
     return dueStatus.paid
       ? <span className="ga-admin-status is-neutral">Paid</span>
-      : <span className="ga-admin-status is-pending">{dueStatus.label}</span>;
+      : <><span className="ga-admin-status is-pending">{dueStatus.label}</span>{dueStatus.state && <> <Status value={dueStatus.state} /></>}</>;
   const state = sirahDisplayPaymentState(order);
   // A recorded refund shows its amount beside the refund status:
   // "Partially refunded, PKR 3,000.00 of 6,000.00" / "Refunded PKR 6,000.00".
@@ -1097,6 +1099,9 @@ export function SirahAdminStudents({
                 <option value="NEEDS_ATTENTION">
                   Needs attention (review, processing, failed, still continuing)
                 </option>
+                <option value="MONTH_PENDING">
+                  {data ? `${data.billingMonth.name} pending` : "This month pending"}
+                </option>
                 {paymentStates.map((value) => (
                   <option key={value} value={value}>
                     {label(value)}
@@ -1427,7 +1432,7 @@ export function SirahAdminStudents({
                         {student.method ? label(student.method) : "No method selected"}
                       </strong>
                       <p className={styles.plan}>{student.hasMonthlyPlan ? "Monthly plan" : noPlanLabel(student.plan)}</p>
-                      <PaymentStatus order={student} now={data.now} />
+                      <PaymentStatus order={student} data={data} />
                       {sirahGraceAccessActive(student, data.now) && student.graceAccessUntil && (
                         <>
                           <p>
@@ -1726,7 +1731,7 @@ export function SirahAdminStudents({
               <div className="ga-admin-modal-grid">
                 <p>
                   <strong>Payment:</strong>{" "}
-                  <PaymentStatus order={selected} now={data?.now} />
+                  <PaymentStatus order={selected} data={data} />
                 </p>
                 <p>
                   <strong>Enrolment:</strong>{" "}

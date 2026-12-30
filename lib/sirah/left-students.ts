@@ -78,6 +78,33 @@ export function sirahNeedsAttentionWhere(now: Date) {
   };
 }
 
+/**
+ * Still continuing and owing: an ended enrolment marked STILL_CONTINUING whose
+ * card payment failed, which finance counts as "Card declined"
+ * (lib/sirah/register-sheet-rows.ts). One that has paid owes nothing.
+ */
+export function sirahContinuingOwesWhere(now: Date) {
+  return {
+    AND: [
+      sirahEndedWhere(now),
+      { leftType: SIRAH_STILL_CONTINUING, method: "STRIPE", paymentState: "FAILED" },
+    ],
+  };
+}
+
+/** sirahContinuingOwesWhere for one loaded order. */
+export function sirahContinuingOwes(
+  order: EndedOrder & { leftType: string | null; method: string | null; paymentState: string },
+  now: Date | string,
+) {
+  return (
+    sirahHasEnded(order, now) &&
+    order.leftType === SIRAH_STILL_CONTINUING &&
+    order.method === "STRIPE" &&
+    order.paymentState === "FAILED"
+  );
+}
+
 /** Why a student left, as recorded in SirahOrder.leftType. */
 export const SIRAH_LEFT_TYPES = ["LEFT_BY_CHOICE", "CARD_FAILED", "REMOVED_BY_TGA", "OTHER"] as const;
 /** Everything staff can record in SirahOrder.leftType. */
