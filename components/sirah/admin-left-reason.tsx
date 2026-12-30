@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import {
+  SIRAH_LEFT_CHOICES,
   SIRAH_LEFT_LABELS,
-  SIRAH_LEFT_TYPES,
+  SIRAH_STILL_CONTINUING,
+  sirahEndedStatus,
   sirahLeftGroup,
-  type SirahLeftType,
+  type SirahLeftChoice,
 } from "@/lib/sirah/left-students";
 import styles from "./admin-students.module.css";
 
@@ -16,13 +18,13 @@ type LeftOrder = {
   paymentState: string;
 };
 
-/** Under the course access pill of a student who has left: the type (or the
- * unconfirmed card failure) and staff's written reason. */
+/** Under the course access pill once an enrolment has ended: still continuing,
+ * or the leaving type (or the unconfirmed card failure), and staff's written reason. */
 export function LeftSummary({ order }: { order: LeftOrder }) {
-  const group = sirahLeftGroup(order);
+  const status = sirahEndedStatus(order);
   return (
     <>
-      {group !== "NOT_MARKED" && <p>{SIRAH_LEFT_LABELS[group]}</p>}
+      {status !== "NOT_MARKED" && <p>{SIRAH_LEFT_LABELS[status]}</p>}
       {order.leftReason && <p>{order.leftReason}</p>}
     </>
   );
@@ -40,7 +42,7 @@ export function LeftReasonForm({
   order: LeftOrder;
   busy: boolean;
   disabled: boolean;
-  onSave: (reason: string, leftType: SirahLeftType | null) => void;
+  onSave: (reason: string, leftType: SirahLeftChoice | null) => void;
 }) {
   const [leftType, setLeftType] = useState(order.leftType ?? "");
   return (
@@ -51,7 +53,7 @@ export function LeftReasonForm({
         const values = new FormData(event.currentTarget);
         onSave(
           String(values.get("leftReason") || "").trim(),
-          SIRAH_LEFT_TYPES.find((type) => type === leftType) ?? null,
+          SIRAH_LEFT_CHOICES.find((type) => type === leftType) ?? null,
         );
       }}
     >
@@ -61,7 +63,7 @@ export function LeftReasonForm({
           Type
           <select name="leftType" value={leftType} onChange={(event) => setLeftType(event.target.value)}>
             <option value="">{SIRAH_LEFT_LABELS[sirahLeftGroup({ ...order, leftType: null })]}</option>
-            {SIRAH_LEFT_TYPES.map((type) => (
+            {SIRAH_LEFT_CHOICES.map((type) => (
               <option key={type} value={type}>
                 {SIRAH_LEFT_LABELS[type]}
               </option>
@@ -69,7 +71,11 @@ export function LeftReasonForm({
           </select>
         </label>
         <label>
-          {leftType ? "Why did this student leave? (optional)" : "Why did this student leave?"}
+          {leftType === SIRAH_STILL_CONTINUING
+            ? "Note (optional)"
+            : leftType
+              ? "Why did this student leave? (optional)"
+              : "Why did this student leave?"}
           <textarea
             name="leftReason"
             required={!leftType}

@@ -418,6 +418,51 @@ test("each leaving type's list matches the tile's breakdown, and an unconfirmed 
   for (const id of expected.CARD_FAILED_UNCONFIRMED) assert.equal(sirahOrderRow(id).leftType, null);
 });
 
+test("a still-continuing student is not left, is in needs attention, and can be changed back", async () => {
+  const { sirahHasLeft, sirahLeftWhere, sirahNeedsAttentionWhere } = await import("../lib/sirah/left-students");
+  const save = (orderId: string, leftType: string | null, reason?: string) =>
+    leftReasonPost(req("/api/admin/sirah/left-reason", { superAdmin: true }, { orderId, leftType, reason }));
+  const list = async (params: Record<string, string>) =>
+    (await listSirahAdmin(new URLSearchParams({ partner: "direct", ...params }))).rows.map((r) => r.id).sort();
+  const check = async (left: string[], attention: string[]) => {
+    const counts = await sirahOverviewCounts();
+    assert.deepEqual(await list({ enrolment: "LEFT" }), [...left].sort());
+    assert.deepEqual(await list({ payment: "NEEDS_ATTENTION" }), [...attention].sort());
+    assert.deepEqual([counts.left, counts.needsReview], [left.length, attention.length]);
+    assert.equal(Object.values(counts.leftBreakdown).reduce((a, b) => a + b, 0), counts.left);
+  };
+  // No type: stays left. Whatever the payment state, the marker moves them.
+  const unmarked = order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "FAILED" }).id;
+  const marked = [
+    order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "FAILED" }).id,
+    order({ ...sweptAway(), partnerCode: null, paymentState: "FAILED" }).id,
+    order({ enrolmentState: "CANCELLED", partnerCode: null, paymentState: "PAID" }).id,
+  ];
+  await check([unmarked, ...marked], []);
+  const before = marked.map((id) => ({ ...sirahOrderRow(id) }));
+  for (const id of marked) assert.equal((await save(id, "STILL_CONTINUING")).status, 200);
+  await check([unmarked], marked);
+  for (const id of marked) assert.equal(sirahHasLeft(sirahOrderRow(id) as never, new Date()), false);
+  assert.equal(sirahHasLeft(sirahOrderRow(unmarked) as never, new Date()), true);
+  // Only the staff note changed.
+  marked.forEach((id, i) => {
+    const after = { ...sirahOrderRow(id) };
+    for (const row of [before[i], after] as Row[]) for (const key of ["leftType", "leftReason", "leftReasonBy", "leftReasonAt", "updatedAt"]) delete row[key];
+    assert.deepEqual(after, before[i]);
+  });
+  // Changed back to a type, or to no type (with a reason): left again.
+  assert.equal((await save(marked[0], "CARD_FAILED")).status, 200);
+  assert.equal((await save(marked[1], null, "Did not come back")).status, 200);
+  await check([unmarked, marked[0], marked[1]], [marked[2]]);
+  // Active and paid again: the old marker no longer needs attention.
+  Object.assign(sirahOrderRow(marked[2]), { enrolmentState: "ACTIVE", cancelledAt: null });
+  await check([unmarked, marked[0], marked[1]], []);
+  // In SQL, NULL <> 'STILL_CONTINUING' is NULL: the filter must name NULL itself.
+  const names = { OR: [{ leftType: null }, { leftType: { not: "STILL_CONTINUING" } }] };
+  assert.deepEqual(sirahLeftWhere(new Date(0)).AND[1], names);
+  assert.ok(JSON.stringify(sirahNeedsAttentionWhere(new Date(0))).includes(JSON.stringify(names)));
+});
+
 test("a leaving type saves with or without a reason, for every kind of left student", async () => {
   const send = (body: unknown) => leftReasonPost(req("/api/admin/sirah/left-reason", { superAdmin: true }, body));
   for (const state of [{ enrolmentState: "CANCELLED" }, sweptAway()]) {
