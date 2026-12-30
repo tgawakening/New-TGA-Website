@@ -6,7 +6,7 @@ import { setSirahLeftReason, sirahLeftReasonSchema } from "@/services/sirah-left
 import { SirahError } from "@/services/sirah-registration.service";
 
 /**
- * Save why a cancelled student left (services/sirah-left-reason.service.ts).
+ * Save why a student left: a type, a written reason or both (services/sirah-left-reason.service.ts).
  * Admin or Manager (canManageEnrolments). A staff note only.
  */
 export async function POST(request: Request) {
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const parsed = sirahLeftReasonSchema.safeParse(await request.json());
     if (!parsed.success)
       return NextResponse.json(
-        { error: "Give a reason of 3 to 500 characters." },
+        { error: "Choose a type or give a reason of 3 to 500 characters." },
         { status: 400 },
       );
     const { previous, ...result } = await setSirahLeftReason(parsed.data, access.actor.label);
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
         action: "LEFT_REASON_SAVED",
         targetType: "sirah_order",
         targetId: parsed.data.orderId,
-        details: { reason: parsed.data.reason, previous },
+        details: { reason: result.leftReason, leftType: result.leftType, previous },
       });
     return privateJson(result);
   } catch (error) {
