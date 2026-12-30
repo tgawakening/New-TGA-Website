@@ -150,7 +150,8 @@ export type FinanceMonthReport = Awaited<ReturnType<typeof financeMonthReport>>;
 /**
  * Pending vs Expected, now: each current-batch direct student's fee status,
  * worked out exactly as on the management register sheet (column M), with
- * test orders left out. The fee is the monthly plan instalment when the
+ * test orders left out. A student who has left (lib/sirah/left-students.ts)
+ * is in neither. The fee is the monthly plan instalment when the
  * student has a payment plan, else the order amount.
  */
 export async function financePendingExpected(now = new Date()) {
@@ -162,7 +163,7 @@ export async function financePendingExpected(now = new Date()) {
       select: {
         createdAt: true, countryName: true, phoneE164: true, plan: true, method: true, currency: true, amountMinor: true,
         paidMinor: true, refundedMinor: true, paidCount: true, pricingVersion: true, paymentState: true, enrolmentState: true,
-        nextBillingAt: true, graceAccessUntil: true, graceAccessReason: true,
+        nextBillingAt: true, graceAccessUntil: true, graceAccessReason: true, cancelledAt: true, accessEndsAt: true, leftType: true,
         user: { select: { fullName: true, email: true } },
         events: { where: { kind: "REFUND_PENDING" }, select: { kind: true, amountMinor: true } },
         paymentPlan: { select: { monthlyMinor: true } },
@@ -185,7 +186,8 @@ export type FinancePendingExpected = Awaited<ReturnType<typeof financePendingExp
  * At a glance for one month: current-batch direct students (the same set as
  * Pending vs Expected) who owe for the month and have not paid, split into
  * "pending" and "coming later" (a grace/deferral date is set) by monthOwed.
- * The current month reads the register fee status now, ignoring grace. A
+ * The current month reads the register fee status now, ignoring grace, so a
+ * student who has left (lib/sirah/left-students.ts) owes nothing. A
  * past month reads the payment records instead of today's next due date
  * (which has moved on for anyone who paid since), on the same basis as
  * "Collected" (paidCycles): a monthly student whose programme had started by
@@ -205,7 +207,7 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
       select: {
         createdAt: true, countryName: true, phoneE164: true, plan: true, method: true, currency: true, amountMinor: true,
         paidMinor: true, refundedMinor: true, paidCount: true, pricingVersion: true, paymentState: true, enrolmentState: true,
-        nextBillingAt: true, graceAccessUntil: true, cancelledAt: true, programmeStart: true, cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
+        nextBillingAt: true, graceAccessUntil: true, cancelledAt: true, accessEndsAt: true, leftType: true, programmeStart: true, cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
         user: { select: { fullName: true, email: true } },
         events: { where: { kind: { in: ["REFUND_PENDING", "FIRST", "RENEWAL"] } }, select: { kind: true, amountMinor: true, createdAt: true }, orderBy: { createdAt: "asc" } },
         paymentPlan: { select: { monthlyMinor: true } },

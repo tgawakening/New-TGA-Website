@@ -162,7 +162,15 @@ export async function sirahAdminOrderWhere(
   const all: Prisma.SirahOrderWhereInput[] = [];
   if (payment === "NEEDS_ATTENTION") all.push(sirahNeedsAttentionWhere(now));
   // Open "pay later" grants only; an expired one is not listed.
-  if (payment === "GRACE_ACCESS") all.push(sirahActiveGraceWhere(now));
+  if (payment === "GRACE_ACCESS") all.push(sirahActiveGraceWhere(now), { NOT: sirahLeftWhere(now) });
+  // "Pending payment" and Pending enrolments are of students who have not
+  // left, unless staff ask for left / cancelled students. Lists only: the
+  // received-money totals ("counted") are never narrowed by this.
+  if (
+    scope === "view" && !leftGroup &&
+    (enrolment === "PENDING" || (payment === "UNPAID" && !["LEFT", "CANCELLED"].includes(enrolment)))
+  )
+    all.push({ NOT: sirahLeftWhere(now) });
   if (enrolment === "LEFT" || leftGroup) all.push(sirahLeftWhere(now));
   if (leftGroup) all.push(sirahLeftGroupWhere(leftGroup));
   const where: Prisma.SirahOrderWhereInput = {

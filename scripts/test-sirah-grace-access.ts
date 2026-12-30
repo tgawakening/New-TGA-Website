@@ -71,6 +71,7 @@ test("the register sheet status gains a suffix only while grace is open", () => 
     createdAt: pk("2026-11-17"), countryName: "Pakistan", phoneE164: "+923000000000", plan: "MONTHLY", method: "BANK_TRANSFER",
     currency: "PKR", amountMinor: 300000, paidMinor: 300000, refundedMinor: 0, paidCount: 1, pricingVersion: "v1",
     paymentState: "PAID", enrolmentState: "ACTIVE", nextBillingAt: pk("2026-12-07"), hasMonthlyPlan: false,
+    cancelledAt: null, accessEndsAt: null, leftType: null,
     user: { fullName: "A", email: "a@example.org" }, events: [],
   };
   assert.equal(registerFeeStatus(order, now), "December pending");

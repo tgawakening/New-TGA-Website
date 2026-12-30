@@ -1,7 +1,8 @@
 /**
  * Who has left the course, and why. The one definition of a "left" student,
  * used by the Overview counts, the Students / Payments lists, the "Reason for
- * leaving" section and the route behind it. Pure and client-safe. Display and
+ * leaving" section and the route behind it, and every pending / owed figure
+ * (a student who has left owes nothing). Pure and client-safe. Display and
  * staff notes only: never read it for payment, billing or access.
  *
  * Ended = the enrolment is CANCELLED, or it was cancelled, the paid access has

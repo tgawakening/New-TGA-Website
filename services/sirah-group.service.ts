@@ -209,6 +209,8 @@ export function sirahMonthOwingWhere(monthStart: Date, partner = "all") {
  * `pendingGraceThisMonth` is the part of `pendingThisMonth` with an open staff
  * "pay later" grant (sirahActiveGraceWhere at `now`): they owe but have an
  * arrangement; the rest are to chase. An expired grant counts as to chase.
+ * `pending` = registered, payment not complete, and not left (sirahLeftWhere).
+ *   The month figures need no such rule: they require cancelledAt null.
  * `needsReview` = sirahNeedsAttentionWhere, as the "Needs attention" list.
  * `left` = students who have left (sirahLeftWhere) in the same scope as
  *   `total`: exactly the Students list filtered to Left. `leftBreakdown`
@@ -237,6 +239,8 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
         where: {
           ...scope,
           NOT: FULL_SCHOLARSHIP_ORDERS,
+          // A cancelled student whose access lapsed is PENDING too, but has left.
+          AND: [{ NOT: sirahLeftWhere(now) }],
           enrolmentState: "PENDING",
           paymentState: {
             in: ["UNPAID", "PROCESSING", "AWAITING_REVIEW", "FAILED", "REJECTED"],

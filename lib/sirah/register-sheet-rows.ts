@@ -12,6 +12,7 @@
 
 import { currencyScale } from "./catalog";
 import { sirahDueMonthStatus, sirahGraceAccessNote, sirahIsFullScholarship } from "./fee-status";
+import { sirahHasLeft } from "./left-students";
 import {
   sirahDisplayPaymentState,
   sirahNetReceivedMinor,
@@ -42,6 +43,10 @@ export type RegisterOrder = {
   paymentState: string;
   enrolmentState: string;
   nextBillingAt: Date | null;
+  /** With enrolmentState: whether the student has left (sirahHasLeft). */
+  cancelledAt: Date | null;
+  accessEndsAt: Date | null;
+  leftType: string | null;
   /** Staff "pay later" grace; shown as a suffix on column M while open. */
   graceAccessUntil?: Date | null;
   graceAccessReason?: string | null;
@@ -86,13 +91,15 @@ function paymentStateText(state: string) {
  * on differently. Orders no rule covers read like the pill's fallback.
  */
 export function registerFeeStatus(order: RegisterOrder, now: Date) {
+  // A student who has left owes nothing, so an old grace date promises nothing.
+  if (sirahHasLeft(order, now)) return feeStatusText(order, now);
   // While staff grace is open: "<status> - access granted to 31 Dec 2026".
   return feeStatusText(order, now) + sirahGraceAccessNote(order, now);
 }
 
 function feeStatusText(order: RegisterOrder, now: Date) {
   if (sirahIsFullScholarship(order)) return "Scholarship (free)";
-  if (order.enrolmentState === "CANCELLED") return "Cancelled / refunded";
+  if (sirahHasLeft(order, now)) return "Cancelled / refunded";
   if (order.method === null && order.plan === "ANNUAL") return "Annual (no monthly fee)";
   if (order.method === "STRIPE" && order.paymentState === "FAILED") return "Card declined";
   if (order.paymentState === "AWAITING_REVIEW") return "Receipt under review";
@@ -134,11 +141,11 @@ export function registerRow(order: RegisterOrder, now: Date): RegisterCell[] {
 }
 
 /** One order per email. A student with several orders is represented by a
- * live (not cancelled) one first, then the most recent. */
-export function registerOrdersByEmail<T extends Pick<RegisterOrder, "createdAt" | "enrolmentState" | "user">>(orders: T[]) {
+ * live (not left, sirahHasLeft) one first, then the most recent. */
+export function registerOrdersByEmail<T extends Pick<RegisterOrder, "createdAt" | "enrolmentState" | "cancelledAt" | "accessEndsAt" | "leftType" | "user">>(orders: T[], now: Date) {
   const ranked = [...orders].sort(
     (a, b) =>
-      Number(a.enrolmentState === "CANCELLED") - Number(b.enrolmentState === "CANCELLED") ||
+      Number(sirahHasLeft(a, now)) - Number(sirahHasLeft(b, now)) ||
       b.createdAt.getTime() - a.createdAt.getTime(),
   );
   const byEmail = new Map<string, T>();
@@ -170,7 +177,7 @@ export function planRegisterSync(
   headerL?: unknown,
 ): RegisterSyncPlan {
   const tab = REGISTER_SHEET_TAB;
-  const byEmail = registerOrdersByEmail(orders);
+  const byEmail = registerOrdersByEmail(orders, now);
   const data: RegisterSyncPlan["data"] = [];
   const seen = new Set<string>();
   let updated = 0;

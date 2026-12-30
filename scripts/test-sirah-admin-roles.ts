@@ -463,6 +463,21 @@ test("a still-continuing student is not left, is in needs attention, and can be 
   assert.ok(JSON.stringify(sirahNeedsAttentionWhere(new Date(0))).includes(JSON.stringify(names)));
 });
 
+test("overdue monthly plans leave out students who have left, but keep a still-continuing one", async () => {
+  const { GET } = await import("../app/api/admin/sirah/overdue-plans/route");
+  const withPlan = (overrides: Row) => {
+    const { id } = order({ plan: "MONTHLY", method: "JAZZCASH", ...overrides });
+    table("sirahPaymentPlan").push({ id: randomUUID(), orderId: id, firstDueAt: new Date("2026-11-07T00:00:00Z"), billingDay: 7, monthlyMinor: 1000, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null });
+    return id;
+  };
+  const owing = [withPlan({}), withPlan({ ...sweptAway(), leftType: "STILL_CONTINUING" })];
+  withPlan({ enrolmentState: "CANCELLED" });
+  withPlan(sweptAway());
+  const response = await GET(req("/api/admin/sirah/overdue-plans", { superAdmin: true }));
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).rows.map((row: { id: string }) => row.id).sort(), [...owing].sort());
+});
+
 test("a leaving type saves with or without a reason, for every kind of left student", async () => {
   const send = (body: unknown) => leftReasonPost(req("/api/admin/sirah/left-reason", { superAdmin: true }, body));
   for (const state of [{ enrolmentState: "CANCELLED" }, sweptAway()]) {

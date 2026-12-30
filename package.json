@@ -24,6 +24,7 @@
     "test:sirah-overview-scholarships": "node --conditions=react-server --import tsx --test scripts/test-sirah-overview-scholarships.ts",
     "test:sirah-partners": "node --conditions=react-server --import tsx --test scripts/test-sirah-partners.ts scripts/test-sirah-partners-separation.ts",
     "test:sirah-grace-access": "node --conditions=react-server --import tsx --test scripts/test-sirah-grace-access.ts",
+    "test:sirah-left-owed": "node --conditions=react-server --import tsx --test scripts/test-sirah-left-owed.ts",
     "test:sirah-current-cycle": "node --conditions=react-server --import tsx --test scripts/test-sirah-current-cycle.ts",
     "test:sirah-access-paused": "node --import tsx --test scripts/test-sirah-access-paused.ts",
     "test:sirah-legacy-registrations": "node --import tsx --test scripts/test-sirah-legacy-registrations.ts",
