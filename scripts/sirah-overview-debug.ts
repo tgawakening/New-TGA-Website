@@ -1,140 +1,94 @@
 /**
  * READ ONLY. Prints the Sīrah Overview counts (sirahOverviewCounts, direct
- * students, current billing month) and cross-checks them student by student.
+ * students, current billing month), checks that they add up, and explains the
+ * students who are easy to misread: open "pay later" grants, and enrolments
+ * that are active although the order's own access dates have lapsed.
  *
  *   npm run sirah:overview-debug
  *
- * It only reads, and there is no option that writes. The output is counts
- * only, with no names or emails. Run inside the production service console.
+ * It only reads, and there is no option that writes. It prints counts and
+ * registration references, with no names or emails. Run inside the production
+ * service console.
  */
 import "server-only";
+import type { SirahOrder } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { INCLUDED_ORDERS } from "../lib/sirah/admin-records";
-import { cycleDateLabel } from "../lib/sirah/billing-cycle";
+import { cycleAccessCeiling, cycleDateLabel, orderCycle } from "../lib/sirah/billing-cycle";
 import { SIRAH_SLUG } from "../lib/sirah/catalog";
 import { sirahGraceAccessActive, sirahIsFullScholarship } from "../lib/sirah/fee-status";
-import { sirahHasLeft } from "../lib/sirah/left-students";
-import { sirahOwesMonth } from "../lib/sirah/month-owing";
+import { sirahOverviewReconcileCaption } from "../lib/sirah/overview-tiles";
 import { partnerOrderWhere } from "../lib/sirah/partners";
+import { SCHOLARSHIP_ORDER_VERSION } from "../lib/sirah/scholarship-application";
+import { isManualMonthlyMethod } from "../lib/sirah/standard-monthly";
 import { currentSirahBillingMonth } from "../services/sirah-cohort.service";
-import { canAccessSirah } from "../services/sirah-confirmation.service";
-import { sirahOverviewCounts } from "../services/sirah-group.service";
+import { addMonthsClamped, canAccessSirah } from "../services/sirah-confirmation.service";
+import { sirahOverviewCounts, sirahStanding } from "../services/sirah-group.service";
 
 const PARTNER = "direct";
+const d = (value: Date | null) => (value ? cycleDateLabel(value) : "-");
+const line = (label: string, value: number | string) => console.log(`  ${label.padEnd(62)}${String(value).padStart(6)}`);
 
-const line = (label: string, value: number | string, indent = 2) =>
-  console.log(`${" ".repeat(indent)}${label.padEnd(64 - indent)}${String(value).padStart(6)}`);
+/** Which conditions of canAccessSirah the order fails, in words. */
+function lapsedBecause(o: SirahOrder, now: Date) {
+  const why: string[] = [];
+  if (o.programmeEnd && o.programmeEnd <= now) why.push(`programme ended ${d(o.programmeEnd)}`);
+  if (o.accessEndsAt && o.accessEndsAt <= now) why.push(`access end date passed ${d(o.accessEndsAt)}`);
+  if (o.plan === "MONTHLY" && isManualMonthlyMethod(o.method)) {
+    const end = orderCycle(o) ? cycleAccessCeiling(o) : o.programmeStart && addMonthsClamped(o.programmeStart, Math.min(o.paidCount, 12));
+    if (end && end <= now) why.push(`its ${o.paidCount} recorded payment(s) cover up to ${d(end)}`);
+  }
+  if (!o.paidCount && o.pricingVersion !== SCHOLARSHIP_ORDER_VERSION) why.push("no payment recorded on the order");
+  return why.join("; ") || "unknown";
+}
 
 async function main() {
   if (process.argv.length > 2) throw Error("This report takes no options.");
   if (!process.env.DATABASE_URL) throw Error("DATABASE_URL is not set.");
 
-  // One clock and one month for the counts and the cross-checks.
+  // One clock and one month for everything below.
   const now = new Date();
   const month = await currentSirahBillingMonth(now);
-  const counts = await sirahOverviewCounts(month.start, PARTNER, now);
-  // The service does not return activeOwing; it sets paidThisMonth = activePaying - activeOwing.
-  const activeOwing = counts.activePaying - counts.paidThisMonth;
-
-  // The same scope as `total`.
-  const orders = await prisma.sirahOrder.findMany({
-    where: { course: { slug: SIRAH_SLUG }, ...INCLUDED_ORDERS, ...partnerOrderWhere(PARTNER) },
-    select: {
-      enrolmentState: true, paymentState: true, paidCount: true, plan: true, method: true, pricingVersion: true,
-      amountMinor: true, programmeStart: true, programmeEnd: true, accessEndsAt: true, graceAccessUntil: true,
-      cancelledAt: true, leftType: true, nextBillingAt: true,
-      cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
-    },
-  });
-  const rows = orders.map((o) => {
-    // sirahActiveStudents: enrolled and not cancelled.
-    const active = ["ACTIVE", "COMPLETED"].includes(o.enrolmentState) && !o.cancelledAt;
-    const scholarship = sirahIsFullScholarship(o);
-    const owes = sirahOwesMonth(o, month.start, now);
-    return {
-      ...o, active, scholarship, owes,
-      access: active && canAccessSirah(o, now),
-      grant: sirahGraceAccessActive(o, now),
-      // As the "<month> paid" card: an active payer who does not owe.
-      paid: active && !scholarship && !owes,
-      left: sirahHasLeft(o, now),
-      cancelled: o.enrolmentState === "CANCELLED" || !!o.cancelledAt,
-    };
-  });
-  type Row = (typeof rows)[number];
-  const count = (test: (r: Row) => boolean) => rows.filter(test).length;
+  const c = await sirahOverviewCounts(month.start, PARTNER, now);
 
   console.log("READ ONLY report. Sirah Overview counts, direct students.");
-  console.log(`Billing month from ${cycleDateLabel(month.start)}. Run at ${now.toISOString()}.\n`);
-
+  console.log(`Billing month from ${d(month.start)}. Run at ${now.toISOString()}.\n`);
   console.log("sirahOverviewCounts() returned:");
-  console.log(JSON.stringify(counts, null, 2));
-  line("activeOwing (activePaying - paidThisMonth)", activeOwing);
+  console.log(JSON.stringify(c, null, 2));
+  line("activeOwing (activePaying - paidThisMonth)", c.activePaying - c.paidThisMonth);
 
-  const access = rows.filter((r) => r.access);
-  const inAccess = (test: (r: Row) => boolean) => access.filter(test).length;
-  const sum = counts.paidThisMonth + counts.scholarships + counts.pendingGraceThisMonth;
-  const owingNoGrant = inAccess((r) => r.owes && !r.grant);
-  const paidNoAccess = count((r) => r.paid && !r.access);
-  const scholarshipNoAccess = count((r) => r.active && r.scholarship && !r.access);
-  const graceNoAccess = count((r) => r.owes && r.grant && !r.access);
+  console.log("\n1. The line on the Overview");
+  console.log(`  ${sirahOverviewReconcileCaption(c, month.monthName)}`);
+  const active = c.accessPaid + c.accessScholarships + c.accessPayLater + c.accessDue;
+  const total = c.withAccess + c.left + c.lockedOut + c.cancelledNotLeft;
+  console.log(active === c.withAccess && total === c.total ? "  Both sums add up." : `  DOES NOT ADD UP: active ${active} / ${c.withAccess}, total ${total} / ${c.total}`);
 
-  console.log("\n1. withAccess vs (paidThisMonth + scholarships + pendingGraceThisMonth)");
-  line("withAccess", counts.withAccess);
-  line(`${counts.paidThisMonth} + ${counts.scholarships} + ${counts.pendingGraceThisMonth}`, sum);
-  line("Difference", counts.withAccess - sum);
-  console.log("  Where the difference comes from:");
-  line("+ has access, owes the month, no pay-later grant", owingNoGrant, 4);
-  line("- counted as paid, but no access", paidNoAccess, 4);
-  line("- active scholarship, but no access", scholarshipNoAccess, 4);
-  line("- owes with a pay-later grant, but not in withAccess", graceNoAccess, 4);
-  line("= explained", owingNoGrant - paidNoAccess - scholarshipNoAccess - graceNoAccess, 4);
+  const orders = await prisma.sirahOrder.findMany({
+    where: { course: { slug: SIRAH_SLUG }, ...INCLUDED_ORDERS, ...partnerOrderWhere(PARTNER) },
+    orderBy: { createdAt: "asc" },
+  });
+  const rows = await Promise.all(orders.map(async (o) => ({ o, standing: await sirahStanding(o, month.start, now) })));
 
-  console.log("\n2. Inside the withAccess set");
-  line("withAccess (counted student by student)", access.length);
-  line("Full scholarship", inAccess((r) => r.scholarship));
-  line("Active pay-later grant (any, may overlap the others)", inAccess((r) => r.grant));
-  line("of which owe the month", inAccess((r) => r.grant && r.owes), 4);
-  line("Paid the month (as the paid card: does not owe)", inAccess((r) => r.paid));
-  // The card counts every active payer who does not owe, so split out the ones
-  // with a payment on record and a next due date after this month's.
-  const onRecord = (r: Row) => r.paid && r.paidCount > 0 && !!r.nextBillingAt && r.nextBillingAt > month.start;
-  line("payment on record, next due date after this month's", inAccess(onRecord), 4);
-  line("payment on record, no next due date (such as annual)", inAccess((r) => r.paid && r.paidCount > 0 && !r.nextBillingAt), 4);
-  line("no payment on record", inAccess((r) => r.paid && r.paidCount === 0), 4);
-  line("Owes the month, no pay-later grant", owingNoGrant);
+  const granted = rows.filter(({ o }) => sirahGraceAccessActive(o, now));
+  console.log("\n2. Open pay-later grants, by enrolment");
+  line("all open grants", granted.length);
+  for (const state of ["ACTIVE", "COMPLETED", "PENDING"]) {
+    const set = granted.filter(({ o }) => o.enrolmentState === state);
+    line(`${state}: can open the course`, set.filter(({ o }) => canAccessSirah(o, now)).length);
+    line(`${state}: cannot open the course`, set.filter(({ o }) => !canAccessSirah(o, now)).length);
+  }
+  for (const { o } of granted.filter(({ o }) => !canAccessSirah(o, now)))
+    console.log(`  No access despite the grant: ${o.reference} (${o.cancelledAt ? `cancelled ${d(o.cancelledAt)}` : lapsedBecause(o, now)})`);
 
-  const rest = counts.total - counts.withAccess - counts.left;
-  const locked = rows.filter((r) => !r.access && !r.cancelled);
-  console.log("\n3. total vs (withAccess + left + the rest)");
-  line("total", counts.total);
-  line("withAccess", counts.withAccess);
-  line("left", counts.left);
-  line("the rest (total - withAccess - left)", rest);
-  line("neither withAccess nor cancelled (locked out)", locked.length, 4);
-  line("cancelled, but not counted as left", count((r) => r.cancelled && !r.left && !r.access), 4);
-  console.log("  The locked-out students:");
-  line("enrolment active, access lapsed", locked.filter((r) => r.active).length, 4);
-  line("not active, has paid before", locked.filter((r) => !r.active && r.paidCount > 0).length, 4);
-  line("not active, never paid", locked.filter((r) => !r.active && r.paidCount === 0).length, 4);
-
-  // The student-by-student figures must agree with the service, or the
-  // breakdowns above do not describe its numbers.
-  const checks: [string, number, number][] = [
-    ["total", counts.total, rows.length],
-    ["active", counts.active, count((r) => r.active)],
-    ["scholarships", counts.scholarships, count((r) => r.active && r.scholarship)],
-    ["paidThisMonth", counts.paidThisMonth, count((r) => r.paid)],
-    ["activeOwing", activeOwing, count((r) => r.active && r.owes)],
-    ["pendingThisMonth", counts.pendingThisMonth, count((r) => r.owes)],
-    ["pendingGraceThisMonth", counts.pendingGraceThisMonth, count((r) => r.owes && r.grant)],
-    ["withAccess", counts.withAccess, access.length],
-    ["left", counts.left, count((r) => r.left)],
-  ];
-  const wrong = checks.filter(([, service, own]) => service !== own);
-  console.log("\nService counts against the student-by-student counts:");
-  if (!wrong.length) console.log("  All agree.");
-  for (const [name, service, own] of wrong) console.log(`  MISMATCH ${name}: service ${service}, student by student ${own}`);
+  // Enrolment ACTIVE / COMPLETED, but the order's own dates give no access.
+  const lapsed = rows.filter(({ o }) => ["ACTIVE", "COMPLETED"].includes(o.enrolmentState) && !o.cancelledAt && !canAccessSirah(o, now));
+  console.log("\n3. Enrolment active, order's own access lapsed");
+  line("students", lapsed.length);
+  for (const { o, standing } of lapsed) {
+    console.log(`  ${o.reference}  ${sirahIsFullScholarship(o) ? "scholarship" : "paying"}  ${o.plan}/${o.method ?? "no method"}  ${o.enrolmentState}/${o.paymentState}  next billing ${d(o.nextBillingAt)}`);
+    console.log(`    why: ${lapsedBecause(o, now)}`);
+    console.log(`    classroom: ${standing === "LOCKED_OUT" ? "LOCKED OUT" : "open, through a paid period on their monthly plan"}`);
+  }
   console.log("\nNothing was changed.");
 }
 

@@ -95,7 +95,7 @@ export default async function SirahOverviewPage() {
             );
           })}
         </div>
-        <p className={styles.reconcile}>{sirahOverviewReconcileCaption(billing.monthName)}</p>
+        <p className={styles.reconcile}>{sirahOverviewReconcileCaption(counts, billing.monthName)}</p>
         <div className={styles.groupCard}>
           <div className={styles.groupHead}>
             <h3>Course group (paid, active students)</h3>
