@@ -93,6 +93,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:sirah-overview-check
 
+      - name: test:sirah-conversion
+        # In-memory database, no provider calls: moving a student between
+        # paying and a full scholarship, and the webhooks that follow.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-conversion
+
       - name: test:dashboard-admin-link
         # Pure check: the dashboard Admin Panel link follows the signed-in account.
         if: ${{ !cancelled() }}

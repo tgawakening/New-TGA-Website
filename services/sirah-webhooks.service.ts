@@ -12,6 +12,7 @@ import {
 } from "./sirah-online.service";
 import { recordSirahRefund, holdSirahRefund, reflectPendingSirahRefund } from "./sirah-admin.service";
 import { SirahError, auditSirah } from "./sirah-registration.service";
+import { sirahSubscriptionReleased } from "./sirah-conversion.service";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 import { type SirahTerms } from "@/lib/sirah/config";
 import {
@@ -79,6 +80,15 @@ export async function handleSirahStripeEvent(
     const order = await prisma.sirahOrder.findUniqueOrThrow({
       where: { id: orderId },
     });
+    // Staff converted this student and ended the subscription. A charge that
+    // failed, or one already recorded, changes nothing; a paid charge we have
+    // not recorded is real money, so it still fails loudly below.
+    if (
+      (event.type === "invoice.payment_failed" ||
+        (await prisma.sirahPaymentEvent.findUnique({ where: { id: `stripe:invoice:${invoice.id}` } }))) &&
+      (await sirahSubscriptionReleased(order.id, subId))
+    )
+      return true;
     if (sub.metadata.checkoutToken !== order.checkoutToken)
       throw new SirahError("Invoice event ownership mismatch.");
     if (!order.providerSubscriptionId) {
@@ -103,6 +113,8 @@ export async function handleSirahStripeEvent(
     const subscription = event.data.object;
     const orderId = subscription.metadata.sirahOrderId;
     if (!orderId) return false;
+    // Ended by a conversion (paying <-> full scholarship): not a student leaving.
+    if (await sirahSubscriptionReleased(orderId, subscription.id)) return true;
     const current = await stripe.subscriptions.retrieve(subscription.id);
     const order = await prisma.sirahOrder.findUniqueOrThrow({
       where: { id: orderId },
@@ -418,6 +430,13 @@ export async function handleSirahPaypalWebhook(request: Request) {
     },
   });
   if (!order) return { received: true };
+  // Ended by a conversion (paying <-> full scholarship): not a student leaving.
+  if (
+    event.event_type.startsWith("BILLING.SUBSCRIPTION.") &&
+    subscriptionId &&
+    (await sirahSubscriptionReleased(order.id, subscriptionId))
+  )
+    return { received: true };
   if (event.event_type === "CHECKOUT.ORDER.APPROVED" && order.providerOrderId)
     await verifySirahPaypal(order.id, order.providerOrderId, true);
   else if (

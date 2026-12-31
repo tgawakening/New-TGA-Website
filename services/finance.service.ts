@@ -291,7 +291,7 @@ export async function financeMonthCollected(period: { key: string; cycle: Billin
     select: {
       id: true, currency: true, amountMinor: true, method: true, programmeStart: true, cycleBillingDay: true, cycleGraceDay: true, cycleFirstDueAt: true,
       paymentPlan: { select: { monthlyMinor: true } },
-      events: { where: { kind: { in: ["FIRST", "RENEWAL"] } }, select: { provider: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+      events: { where: { kind: { in: ["FIRST", "RENEWAL"] } }, select: { provider: true, createdAt: true, amountMinor: true }, orderBy: { createdAt: "asc" } },
     },
   });
   const unconverted = new Set<string>();
@@ -304,10 +304,12 @@ export async function financeMonthCollected(period: { key: string; cycle: Billin
   let students = 0;
   for (const order of orders) {
     const cycles = paidCycles(order, order.events.map(event => event.createdAt), period.cycle);
-    const fee = order.paymentPlan?.monthlyMinor ?? order.amountMinor;
-    if (!cycles || !cyclePaid(cycles, period.key) || !fee) continue;
-    students++;
+    if (!cycles || !cyclePaid(cycles, period.key)) continue;
     const payment = order.events[monthNumber(period.key) - monthNumber(cycles.firstCycle)];
+    // Moved to a full scholarship since: no fee now, but that month was paid.
+    const fee = (order.paymentPlan?.monthlyMinor ?? order.amountMinor) || payment?.amountMinor;
+    if (!fee) continue;
+    students++;
     const account = financeAccount(payment?.provider || order.method);
     const currencies = accounts.get(account) ?? new Map<string, number>();
     accounts.set(account, currencies);

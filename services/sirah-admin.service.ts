@@ -380,6 +380,9 @@ export async function listSirahAdmin(search: URLSearchParams) {
         planMonthlyMinor: planMonthly.get(row.id) ?? null,
         hasReducedAgreedFee: !!activeFeeReduction(feeChanges.filter(entry => entry.orderId === row.id)),
         deleteRefusal,
+        // Read by the convert action (lib/sirah/conversion.ts); the ids stay on the server.
+        hasDiscount: !!discount,
+        hasSubscription: !!providerSubscriptionId,
         // Archived and kept: never purged.
         archiveKept: !!row.archivedAt && keptIds.has(row.id),
         // Archive view: when the maintenance job will delete it for good.
