@@ -10,6 +10,8 @@ import {
   type RegisterOrder,
 } from "@/lib/sirah/register-sheet-rows";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
+import { currentSirahBillingMonth } from "./sirah-cohort.service";
+import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { SirahError } from "./sirah-registration.service";
 
 /* One-way sync: Sīrah fee status → the management register sheet.
@@ -55,8 +57,10 @@ async function loadRegisterOrders(): Promise<RegisterOrder[]> {
     where: { orderId: { in: orders.map((order) => order.id) } },
     select: { orderId: true },
   });
+  const now = new Date();
+  const owed = await sirahOwedMonths(where, (await currentSirahBillingMonth(now)).start, now);
   const planned = new Set(plans.map((plan) => plan.orderId));
-  return orders.map((order) => ({ ...order, hasMonthlyPlan: planned.has(order.id) }));
+  return orders.map((order) => ({ ...order, hasMonthlyPlan: planned.has(order.id), owedMonth: owed.get(order.id) ?? null }));
 }
 
 export type RegisterSyncResult = { updated: number; appended: number; flagged: number };

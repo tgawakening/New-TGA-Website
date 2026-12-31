@@ -348,12 +348,18 @@ export type FinanceTeacherSplitView = ReturnType<typeof teacherSplit> & { email:
  */
 export function paidCycles(order: CycleFields & { programmeStart?: Date | null }, payments: Date[], cycle: BillingCycle) {
   if (!payments.length) return null;
+  return paidCyclesFrom(order, order.programmeStart ?? new Date(Math.min(...payments.map(at => at.getTime()))), payments.length, cycle);
+}
+
+/** paidCycles from the start date and the number of payments alone. Also the
+ * rule behind who owes the current month (lib/sirah/paid-through.ts). */
+export function paidCyclesFrom(order: CycleFields, start: Date, paidCount: number, cycle: BillingCycle) {
+  if (paidCount < 1) return null;
   const own = orderCycle(order) ?? cycle;
-  const start = order.programmeStart ?? new Date(Math.min(...payments.map(at => at.getTime())));
   const firstCycle = billingMonthKey(addCycles(firstRenewalAfterPayment(start, own), -1, own), own);
   return {
     firstCycle,
-    paidThrough: shiftMonth(firstCycle, Math.min(payments.length, CYCLE_PAYMENTS) - 1),
+    paidThrough: shiftMonth(firstCycle, Math.min(paidCount, CYCLE_PAYMENTS) - 1),
     lastOwed: shiftMonth(firstCycle, CYCLE_PAYMENTS - 1),
   };
 }

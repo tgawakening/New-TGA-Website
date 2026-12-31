@@ -10,7 +10,9 @@ import {
 } from "@/lib/sirah/payment-totals";
 import { matchesPartnerFilter } from "@/lib/sirah/partners";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
+import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { sirahBillingMonthSets } from "./sirah-group.service";
+import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { sirahCsvCell } from "./sirah-admin.service";
 
 /**
@@ -32,7 +34,7 @@ import { sirahCsvCell } from "./sirah-admin.service";
  */
 export async function sirahFeeMonthRows(now = new Date(), scope?: { cohorts: string[] }) {
   const window = await currentSirahBillingMonth(now);
-  const sets = sirahBillingMonthSets(window.start);
+  const sets = sirahBillingMonthSets(window.start, "all", [...(await sirahOwedMonths({ course: { slug: SIRAH_SLUG } }, window.start, now)).keys()]);
   // Optional cohort filter (order.batchCode) for a teacher's own cohorts. Filtering only.
   const cohortWhere = scope ? { batchCode: { in: scope.cohorts } } : {};
   const select = {

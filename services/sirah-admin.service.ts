@@ -67,6 +67,7 @@ import { FULL_SCHOLARSHIP_ORDERS, SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/
 import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
 import { SIRAH_RECEIPTS_TO_APPROVE, sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
 import { SIRAH_LEFT_GROUPS, sirahLeftWhere, sirahNeedsAttentionWhere, sirahStandingFilter } from "@/lib/sirah/left-students";
+import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { sirahStandingIds } from "./sirah-group.service";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
 import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
@@ -166,8 +167,11 @@ export async function sirahAdminOrderWhere(
   const all: Prisma.SirahOrderWhereInput[] = [];
   if (payment === "NEEDS_ATTENTION") all.push(sirahNeedsAttentionWhere(now));
   // "<Month> pending": the Overview card's own rule.
-  if (payment === "MONTH_PENDING")
-    all.push(sirahMonthOwingWhere((await currentSirahBillingMonth(now)).start, partner, now));
+  if (payment === "MONTH_PENDING") {
+    const { start } = await currentSirahBillingMonth(now);
+    const owed = await sirahOwedMonths({ course: { slug: SIRAH_SLUG }, ...INCLUDED_ORDERS, ...partnerOrderWhere(partner) }, start, now);
+    all.push(sirahMonthOwingWhere(start, partner, now, [...owed.keys()]));
+  }
   // "To chase (<Month>)" and "Receipts to approve": the Overview cards' own rules.
   if (payment === "MONTH_TO_CHASE")
     all.push({ id: { in: await sirahStandingIds("TO_CHASE", partner, now) } });
@@ -347,6 +351,7 @@ export async function listSirahAdmin(search: URLSearchParams) {
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: ARCHIVED_RETAINED }, select: { orderId: true }, distinct: ["orderId"] }),
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: { in: FEE_CHANGE_ACTIONS } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { orderId: true, action: true, detail: true } }),
   ]) : [[], [], [], [], []];
+  const owed = await sirahOwedMonths({ id: { in: ids } }, billingMonth.start, now);
   const keptIds = new Set(keptArchives.map(entry => entry.orderId));
   const ledgerIds = new Set(ledgerOrders.map(entry => entry.orderId));
   const planMonthly = new Map(planOrders.map(entry => [entry.orderId, currentMonthlyMinor(entry)]));
@@ -378,6 +383,8 @@ export async function listSirahAdmin(search: URLSearchParams) {
         receipts: row.receipts.map(receipt => ({ ...receipt, adminUpload: adminUploads.get(receipt.id) ?? null })),
         hasMonthlyPlan: planMonthly.has(row.id),
         planMonthlyMinor: planMonthly.get(row.id) ?? null,
+        // Their payments do not reach the current billing month: its name, for the payment pill.
+        owedMonth: owed.get(row.id) ?? null,
         hasReducedAgreedFee: !!activeFeeReduction(feeChanges.filter(entry => entry.orderId === row.id)),
         deleteRefusal,
         // Read by the convert action (lib/sirah/conversion.ts); the ids stay on the server.

@@ -101,6 +101,10 @@ export default async function DashboardPage() {
   // on the server from stored state (lib/sirah/student-cycles.ts). The
   // payment endpoints keep their own checks; this only picks the screen.
   const payThisMonth: CurrentCycle[] = await cyclesForOrders(sirahOrders, refreshedUser.id, new Date());
+  const owedSince = (orderId: string) => {
+    const cycle = payThisMonth.find((item) => item.orderId === orderId);
+    return cycle?.state === "DUE" ? cycle.dueAt : null;
+  };
   // Registration rows written by the Sīrah confirmation store amounts in minor
   // units, like their order (lib/money-display.ts). Display only.
   const storedInMinor = (item: { id: string; pricingSnapshot: unknown }) =>
@@ -206,7 +210,8 @@ export default async function DashboardPage() {
             ...order,
             createdAt: order.createdAt.toISOString(),
             cancelled: !!cancelledAt,
-            nextBillingAt: displayedDueDate({ plan: order.plan, paymentState: order.paymentState, paidCount: order.paidCount, cancelled: !!cancelledAt, nextBillingAt, cycle: { cycleBillingDay, cycleGraceDay, cycleFirstDueAt } })?.toISOString() ?? null,
+            // A month owed on an order still marked paid is what is due next.
+            nextBillingAt: (order.paymentState === "PAID" ? owedSince(order.id) : null) ?? displayedDueDate({ plan: order.plan, paymentState: order.paymentState, paidCount: order.paidCount, cancelled: !!cancelledAt, nextBillingAt, cycle: { cycleBillingDay, cycleGraceDay, cycleFirstDueAt } })?.toISOString() ?? null,
             accessEndsAt: accessEndsAt?.toISOString() ?? null,
             renewalCycle: orderCycle({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt })
               ? { billingDay: cycleBillingDay!, graceDay: cycleGraceDay! }

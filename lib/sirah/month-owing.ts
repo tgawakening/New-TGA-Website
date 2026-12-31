@@ -36,10 +36,11 @@ const ENROLLED = [
  * Also owing: any such student whose payment is failed, processing or under
  * review, whatever their next billing date (they show in "Needs attention"
  * too), and an ended order whose Stripe card failed and who has not left
- * (sirahCardFailedOwesWhere). Display only: billing, revenue and access never
+ * (sirahCardFailedOwesWhere), and `owedIds`: the students whose payments do
+ * not reach the month (sirahOwedMonths). Display only: billing, revenue and access never
  * read this.
  */
-export function sirahMonthOwingWhere(monthStart: Date, partner: string, now: Date) {
+export function sirahMonthOwingWhere(monthStart: Date, partner: string, now: Date, owedIds: string[]) {
   return {
     course: { slug: SIRAH_SLUG },
     ...INCLUDED_ORDERS,
@@ -57,6 +58,7 @@ export function sirahMonthOwingWhere(monthStart: Date, partner: string, now: Dat
         ],
       },
       sirahCardFailedOwesWhere(now),
+      ...(owedIds.length ? [{ id: { in: owedIds } }] : []),
     ],
   };
 }
@@ -86,13 +88,15 @@ type OwingOrder = SirahLeftOrder &
     paidCount: number;
     nextBillingAt: Date | string | null;
     cancelledAt: Date | string | null;
+    /** The billing month's name when their payments do not reach it (sirahOwedMonths). */
+    owedMonth: string | null;
   };
 
 /** sirahMonthOwingWhere for one loaded order (excluded and archived records
  * are left to the list it is in). */
 export function sirahOwesMonth(order: OwingOrder, monthStart: Date | string, now: Date | string) {
   if (sirahIsFullScholarship(order)) return false;
-  if (sirahCardFailedOwes(order, now)) return true;
+  if (sirahCardFailedOwes(order, now) || order.owedMonth) return true;
   const enrolled =
     ["ACTIVE", "COMPLETED"].includes(order.enrolmentState) ||
     (order.enrolmentState === "PENDING" && order.paidCount > 0);
@@ -106,8 +110,8 @@ export function sirahOwesMonth(order: OwingOrder, monthStart: Date | string, now
 /**
  * The month part of the payment pill: "<Month> pending" from the due date
  * (sirahDueMonthStatus), or, when the date does not say so but the order owes
- * the billing month (sirahOwesMonth), that month's name with `state`, the
- * payment state to show beside it. Null when no month applies, as for an ended
+ * the billing month (sirahOwesMonth), that month's name, with `state` when a
+ * payment is unsettled, to show beside it. Null when no month applies, as for an ended
  * enrolment that owes nothing, whatever due date is left on it.
  */
 export function sirahMonthPill(
@@ -116,9 +120,12 @@ export function sirahMonthPill(
   now: Date | string,
 ): { paid: true } | { paid: false; label: string; state?: string } | null {
   if (sirahHasLeft(order, now) || (sirahHasEnded(order, now) && !sirahCardFailedOwes(order, now))) return null;
-  const due = sirahDueMonthStatus(order, now);
+  const due = sirahDueMonthStatus({ ...order, owedMonth: null }, now);
   if (due && !due.paid) return due;
   if (sirahOwesMonth(order, month.start, now))
-    return { paid: false, label: `${month.name} pending`, state: order.paymentState };
+    return {
+      paid: false, label: `${month.name} pending`,
+      ...(SIRAH_UNSETTLED_PAYMENT_STATES.some((state) => state === order.paymentState) ? { state: order.paymentState } : {}),
+    };
   return due;
 }

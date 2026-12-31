@@ -20,6 +20,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { sirahMonthPill } from "@/lib/sirah/month-owing";
 import { cycleDateLabel, dueAfterPayments } from "@/lib/sirah/billing-cycle";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { sirahOverviewTiers } from "@/lib/sirah/overview-tiles";
@@ -29,6 +30,8 @@ import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
 import { sirahAdminOrderWhere } from "@/services/sirah-admin.service";
 import { canAccessSirah } from "@/services/sirah-confirmation.service";
 import { sirahOverviewCounts, sirahStanding, type SirahStanding } from "@/services/sirah-group.service";
+import { sirahOwedMonths } from "./sirah-paid-through.service";
+import { CONVERTED_PAYING_PRICING_VERSION } from "@/lib/sirah/standard-monthly";
 import { canAccessSirahWithPlan } from "@/services/sirah-plan-access.service";
 
 const include = { events: true, ledgerPayments: { select: { id: true } }, paymentPlan: { include: { periods: { include: { payments: true } } } } } satisfies Prisma.SirahOrderInclude;
@@ -39,6 +42,7 @@ const LEFT_REASONS = ["LEFT_BY_CHOICE", "REMOVED_BY_TGA", "NO_RESPONSE", "OTHER"
 const PAYMENT_REASONS = ["CARD_FAILED", "STILL_CONTINUING"];
 const NOT_SETTLED = ["FAILED", "PROCESSING", "AWAITING_REVIEW"];
 
+const isReceipt = (event: { kind: string }) => event.kind === "FIRST" || event.kind === "RENEWAL";
 const isFree = (o: Order) => o.pricingVersion === SCHOLARSHIP_ORDER_VERSION && o.amountMinor === 0;
 const isStopped = (o: Order) => o.enrolmentState === "CANCELLED" || o.cancelledAt !== null;
 /** Staff recorded that they left: a leaving type, or a written reason alone. */
@@ -54,9 +58,35 @@ function stoppedByFailedCard(o: Order) {
   return o.method === "STRIPE" && (o.paymentState === "FAILED" || (o.paidCount > 0 && last?.kind === "FAILED"));
 }
 
+/** A calendar month in Pakistan, as a running number. */
+const monthOf = (at: Date) => { const local = new Date(at.getTime() + 5 * 3600 * 1000); return local.getUTCFullYear() * 12 + local.getUTCMonth(); };
+const monthText = (month: number) => new Date(Date.UTC(Math.floor(month / 12), month % 12, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** The last month a manual monthly student has paid for: one month for each
+ * payment, from the month they started, or the latest month settled on their
+ * payment plan. Needs no cohort-cycle fields. Null = the payments do not decide
+ * it (free, full plan, card subscription, stopped, refunded, converted, never paid). */
+function paidTo(o: Order) {
+  if (o.plan !== "MONTHLY" || isFree(o) || o.providerSubscriptionId || isStopped(o) || !["ACTIVE", "PENDING"].includes(o.enrolmentState) ||
+      ["REFUNDED", "REFUND_PENDING"].includes(o.paymentState) || o.pricingVersion === CONVERTED_PAYING_PRICING_VERSION) return null;
+  const first = o.programmeStart ?? o.events.filter(isReceipt).map((event) => event.createdAt).sort((a, b) => a.getTime() - b.getTime())[0];
+  const counted = first && o.paidCount > 0 ? monthOf(first) + Math.min(o.paidCount, 12) - 1 : null;
+  const settled = (o.paymentPlan?.periods ?? []).filter((period) => {
+    const money = period.payments.reduce((sum, payment) => sum + payment.amountMinor, 0);
+    return money > 0 && money >= period.amountMinor;
+  }).map((period) => { const [year, month] = period.periodMonth.split("-").map(Number); return year * 12 + month - 1; });
+  const months = counted === null ? settled : [...settled, counted];
+  return months.length ? { month: Math.max(...months), last: counted === null ? Infinity : monthOf(first!) + 11 } : null;
+}
+/** Paid for some months, but not for the billing month starting at `monthStart`. */
+function behind(o: Order, monthStart: Date) {
+  const paid = paidTo(o), month = monthOf(monthStart);
+  return paid !== null && month > paid.month && month <= paid.last;
+}
+
 /** Why a student whose payments are not stopped owes a fee; null = nothing in
  * the record says they do. */
-function owesBecause(o: Order, now: Date) {
+function owesBecause(o: Order, monthStart: Date, now: Date) {
   if (isFree(o) || ["REFUNDED", "REFUND_PENDING"].includes(o.paymentState)) return null;
   if (o.method === "STRIPE" && NOT_SETTLED.includes(o.paymentState)) return "Stripe retrying or processing";
   if (o.paymentState === "AWAITING_REVIEW") return "receipt waiting for approval";
@@ -67,6 +97,7 @@ function owesBecause(o: Order, now: Date) {
     const at = new Date(Math.max(now.getTime(), o.paymentPlan.firstDueAt.getTime() + 12 * 3600 * 1000));
     if (paymentPlanPeriods(o.paymentPlan, o.paymentPlan.periods, at).some((p) => p.dueAt <= now && p.paidMinor < p.amountMinor)) return "payment plan month unpaid";
   }
+  if (behind(o, monthStart)) return "paid for an earlier month only";
   return !o.nextBillingAt && o.plan === "MONTHLY" && o.paidCount < 12 && o.accessEndsAt && o.accessEndsAt <= now ? "paid months ended" : null;
 }
 
@@ -75,13 +106,13 @@ function coveredBy(o: Order, monthStart: Date, now: Date): SirahStanding {
   if (isFree(o)) return "SCHOLARSHIP";
   const due = isStopped(o) ? (o.plan === "MONTHLY" && o.paidCount < 12 ? dueAfterPayments(o, o.paidCount) : null) : o.nextBillingAt;
   const paid = o.enrolmentState !== "PENDING" && (o.paidCount > 0 || o.paymentState === "PAID") &&
-    !NOT_SETTLED.includes(o.paymentState) && (!due || due > monthStart);
+    !NOT_SETTLED.includes(o.paymentState) && (!due || due > monthStart) && !behind(o, monthStart);
   if (paid) return "PAID";
   return o.graceAccessUntil && o.graceAccessUntil > now && o.enrolmentState !== "CANCELLED" ? "PAY_LATER" : "DUE";
 }
 
 /** Verified payments on record. */
-const received = (o: Order) => o.events.filter((event) => event.kind === "FIRST" || event.kind === "RENEWAL").length;
+const received = (o: Order) => o.events.filter(isReceipt).length;
 
 const tally = <T extends string>(keys: readonly T[], values: T[]) =>
   Object.fromEntries(keys.map((key) => [key, values.filter((value) => value === key).length])) as Record<T, number>;
@@ -115,16 +146,20 @@ async function readOnce(now: Date) {
   const everyone = await prisma.sirahOrder.findMany({ where: { course: { slug: SIRAH_SLUG } }, include, orderBy: { createdAt: "asc" } });
   const orders = everyone.filter((o) => !o.excludedAt && !o.archivedAt && !o.partnerCode);
 
+  // What the site itself says, to be compared with the rules above.
+  const siteOwes = await sirahOwedMonths({ id: { in: orders.map((o) => o.id) } }, month.start, now);
+  const shownAs = (o: Order) => ({ ...o, owedMonth: siteOwes.get(o.id) ?? null });
+
   const rows = await Promise.all(orders.map(async (o) => {
     const access = await canAccessSirahWithPlan(o, now);
     const buckets: Bucket[] = [], cardFailed = stoppedByFailedCard(o);
-    const owes = isStopped(o) ? (cardFailed ? "Stripe cancelled, or stopped, after a failed card" : null) : owesBecause(o, now);
+    const owes = isStopped(o) ? (cardFailed ? "Stripe cancelled, or stopped, after a failed card" : null) : owesBecause(o, month.start, now);
     // Each question is asked on its own, so a student can land in two or none.
     // A recorded reason for leaving wins over paid access that is still running.
     if (access && !recordedLeft(o)) buckets.push("Active");
     if (!access && !recordedLeft(o) && owes) buckets.push("Pending");
     if (recordedLeft(o) || (isStopped(o) && !access && !cardFailed)) buckets.push("Left");
-    return { o, access, buckets, owes, planOnly: access && !canAccessSirah(o, now), standing: await sirahStanding(o, month.start, now) };
+    return { o, access, buckets, owes, planOnly: access && !canAccessSirah(o, now), standing: await sirahStanding(shownAs(o), month.start, now) };
   }));
   type RowOf = (typeof rows)[number];
   const inBucket = (bucket: Bucket) => rows.filter((row) => row.buckets.includes(bucket));
@@ -230,7 +265,21 @@ async function readOnce(now: Date) {
   problem("Paid count differs from the payments recorded", references(rows.filter(({ o }) => !isFree(o) && o.paidCount !== received(o)), (row) => `  paid count ${row.o.paidCount}, payments recorded ${received(row.o)}`),
     "The paid count decides access and the next due month.");
 
-  print("\n8. Who is in Pending, and why");
+  // A record can still read PAID from an earlier month, above all an older
+  // "Monthly plan" one with no cohort-cycle fields.
+  print(`\n8. Manual monthly students who paid for an earlier month and owe ${month.monthName}`);
+  const late = rows.filter((row) => behind(row.o, month.start)), legacy = late.filter((row) => row.o.cycleBillingDay === null);
+  line("Students", late.length);
+  line("  of these, on older records with no cohort cycle", legacy.length);
+  const badge = ({ o }: RowOf) => { const pill = sirahMonthPill(shownAs(o), { name: month.monthName, start: month.start }, now); return pill?.paid === false ? pill.label : "Paid"; };
+  problem("Payment badge does not say they owe", references(late.filter((row) => badge(row) === "Paid"), fields), "The Students list shows them as paid.");
+  problem("Shown as owing, but paid for the month", references(rows.filter((row) => siteOwes.has(row.o.id) && !behind(row.o, month.start)), fields), "The Students list says they owe.");
+  const owing = new Set((await prisma.sirahOrder.findMany({ where: (await sirahAdminOrderWhere(new URLSearchParams({ payment: "MONTH_PENDING", partner: "direct" }), "view", now)).where, select: { id: true } })).map((o) => o.id));
+  problem(`Missing from the "${month.monthName} pending" list`, references(late.filter((row) => !owing.has(row.o.id)), fields), "The payment filter leaves them out.");
+  problem(`Counted as ${month.monthName} paid`, references(late.filter((row) => row.standing === "PAID"), fields), "The Overview counts them as paid.");
+  for (const row of late) print(`  ${row.o.reference}  paid through ${monthText(paidTo(row.o)!.month)}, badge "${badge(row)}", ${overviewBucket(row)}${row.o.cycleBillingDay === null ? ", older record" : ""}`);
+
+  print("\n9. Who is in Pending, and why");
   for (const row of pending) print(`  ${row.o.reference}  ${row.owes}${fields(row)}`);
 
   print(failed ? `\nNOT all agree: ${failed} check${failed === 1 ? "" : "s"} failed, listed above.` : "\nAll agree.");

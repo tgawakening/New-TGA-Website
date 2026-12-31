@@ -6,6 +6,8 @@ import { sirahIsFullScholarship } from "@/lib/sirah/fee-status";
 import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
 import { sirahSchemaAvailable } from "@/lib/sirah/readiness";
 import { readFlatAgreedFacts } from "@/services/sirah-bespoke-signals.service";
+import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
+import { sirahOwedMonths } from "@/services/sirah-paid-through.service";
 import { planSnapshot } from "@/services/sirah-payment-plan.service";
 
 /* "Pay this month": the cycle each of a student's monthly orders owes now,
@@ -66,6 +68,9 @@ export type CycleOrder = {
 /** The current cycle of each order (non-archived orders only), in order. */
 export async function cyclesForOrders(orders: CycleOrder[], userId: string, now: Date): Promise<CurrentCycle[]> {
   const cycles: CurrentCycle[] = [];
+  if (!orders.length) return cycles;
+  const { start } = await currentSirahBillingMonth(now);
+  const owed = await sirahOwedMonths({ id: { in: orders.map((order) => order.id) } }, start, now);
   for (const order of orders) {
     // A free place has no month to pay, whatever an earlier paying plan left on it.
     if (sirahIsFullScholarship(order)) continue;
@@ -90,6 +95,7 @@ export async function cyclesForOrders(orders: CycleOrder[], userId: string, now:
         currency: order.currency,
         nextDueAt: displayedDueDate({ plan: order.plan, paymentState: order.paymentState, paidCount: order.paidCount, cancelled, nextBillingAt: order.nextBillingAt, cycle }),
         accessEndsAt: order.accessEndsAt,
+        owedSince: owed.has(order.id) ? start : null,
         cycle,
         ledger,
         early: {

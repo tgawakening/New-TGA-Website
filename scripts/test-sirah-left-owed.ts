@@ -150,7 +150,7 @@ test("finance Coming later is the Overview's pay-later count; a passed date is p
   student({ graceAccessUntil: passed }); // passed: pending
   student({ paidCount: 0, nextBillingAt: null, graceAccessUntil: passed }); // never paid, passed: pending
   student(); // no date: pending
-  student({ enrolmentState: "ACTIVE", paymentState: "PAID", nextBillingAt: future, graceAccessUntil: open }); // paid: neither
+  student({ enrolmentState: "ACTIVE", paymentState: "PAID", paidCount: 2, nextBillingAt: future, graceAccessUntil: open }); // paid: neither
   student({ ...cancelled, graceAccessUntil: open }); // left: neither
   const both = async (now: Date) => {
     const owed = await finance.financeMonthOwed(await finance.financePeriod(undefined, now), now);
@@ -218,7 +218,10 @@ test("the month pending card, filter and pill agree on every shape of order", as
   assert.equal((await group.sirahOverviewCounts(undefined, "direct", now)).pendingThisMonth, total);
   const listed = new Set(rows.map((row) => row.id)); // the in-memory client does not page
   assert.equal(listed.size, total);
-  for (const row of table("sirahOrder") as unknown as Parameters<typeof sirahMonthPill>[0][] & Row[]) {
+  const { sirahOwedMonths } = await import("../services/sirah-paid-through.service");
+  const owed = await sirahOwedMonths({}, new Date(billingMonth.start), now);
+  for (const stored of table("sirahOrder")) {
+    const row = { ...stored, owedMonth: owed.get(String(stored.id)) ?? null } as unknown as Parameters<typeof sirahMonthPill>[0] & Row;
     const owes = listed.has(String((row as Row).id));
     const shape = JSON.stringify([(row as Row).enrolmentState, (row as Row).cancelledAt, (row as Row).paymentState, (row as Row).leftType, (row as Row).nextBillingAt, (row as Row).method]);
     assert.equal(sirahOwesMonth(row, billingMonth.start, now), owes, shape);
@@ -228,7 +231,7 @@ test("the month pending card, filter and pill agree on every shape of order", as
     const pill = sirahMonthPill(row, billingMonth, now);
     assert.equal(pill?.paid === false, owes, shape);
   }
-  const continuing = { enrolmentState: "CANCELLED", cancelledAt: DEC_7, accessEndsAt: null, leftType: "STILL_CONTINUING", leftReason: null, method: "STRIPE", paymentState: "FAILED", nextBillingAt: null, paidCount: 1, pricingVersion: "v", amountMinor: 1 };
+  const continuing = { enrolmentState: "CANCELLED", cancelledAt: DEC_7, accessEndsAt: null, leftType: "STILL_CONTINUING", leftReason: null, method: "STRIPE", paymentState: "FAILED", nextBillingAt: null, paidCount: 1, pricingVersion: "v", amountMinor: 1, owedMonth: null };
   const december = { name: "December", start: DEC_7 };
   assert.deepEqual(sirahMonthPill(continuing, december, NOW), { paid: false, label: "December pending", state: "FAILED" });
   assert.equal(sirahMonthPill({ ...continuing, paymentState: "PAID" }, december, NOW), null);
@@ -247,7 +250,7 @@ test("the to-chase filter leaves out open pay-later grants, and equals the Overv
   ].map((row) => row.id);
   student({ enrolmentState: "ACTIVE", nextBillingAt: past, graceAccessUntil: future }); // arranged
   student({ nextBillingAt: past, graceAccessUntil: future }); // arranged
-  student({ enrolmentState: "ACTIVE", paymentState: "PAID", nextBillingAt: future }); // owes nothing
+  student({ enrolmentState: "ACTIVE", paymentState: "PAID", paidCount: 12, nextBillingAt: future }); // owes nothing
   student({ ...cancelled, nextBillingAt: past }); // left
   student({ nextBillingAt: past, partnerCode: PARTNER }); // not in the direct Overview
 

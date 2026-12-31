@@ -106,6 +106,7 @@ test("fee status: Expected when access is granted to a date, Pending when unpaid
 test("a never-paid registration with no billing date awaits its first payment and is not Pending", () => {
   const now = new Date("2026-12-24T12:00:00+05:00");
   const prospect: RegisterOrder = {
+    owedMonth: null,
     createdAt: now, countryName: "Pakistan", phoneE164: "+920000000000", plan: "MONTHLY", method: "JAZZCASH", currency: "PKR",
     amountMinor: 300000, paidMinor: 0, refundedMinor: 0, paidCount: 0, pricingVersion: "v1", paymentState: "UNPAID", enrolmentState: "PENDING",
     nextBillingAt: null, cancelledAt: null, accessEndsAt: null, leftType: null, leftReason: null, hasMonthlyPlan: false, user: { fullName: "Test", email: "test@example.test" }, events: [],

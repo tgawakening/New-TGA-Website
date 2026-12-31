@@ -52,6 +52,8 @@ export type RegisterOrder = {
   graceAccessUntil?: Date | null;
   graceAccessReason?: string | null;
   hasMonthlyPlan: boolean;
+  /** The billing month's name when their payments do not reach it (sirahOwedMonths). */
+  owedMonth: string | null;
   user: { fullName: string; email: string };
   events: { kind: string; amountMinor: number }[];
 };

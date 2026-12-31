@@ -90,6 +90,14 @@ test("a stored date moved on by a failed card renewal does not change the month 
   assert.ok(r?.state === "DUE" && r.month === "December 2026");
 });
 
+test("marked paid from an earlier month: the current month is due, through payment support", () => {
+  for (const nextDueAt of [null, pkt(2027, 1, 7)]) {
+    const r = currentCycle(order({ paymentState: "PAID", nextDueAt, owedSince: pkt(2026, 12, 7) }), now);
+    assert.ok(r?.state === "DUE" && r.month === "December 2026" && r.route === "SUPPORT" && r.dueAt === pkt(2026, 12, 7).toISOString());
+  }
+  assert.equal(currentCycle(order({ paymentState: "PAID", nextDueAt: pkt(2027, 1, 7), owedSince: null }), now)?.state, "PAID");
+});
+
 test("unpaid manual cycle is due by receipt, with the order's own amount", () => {
   const r = currentCycle(order({ paymentState: "UNPAID" }), now);
   assert.equal(r?.state, "DUE");

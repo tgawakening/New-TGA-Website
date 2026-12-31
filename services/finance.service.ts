@@ -28,6 +28,8 @@ import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
 import { publicSirahCohort } from "./sirah-cohort.service";
 import { sirahStanding } from "./sirah-group.service";
+import { currentSirahBillingMonth } from "./sirah-cohort.service";
+import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { sirahPartnerReports } from "./sirah-partners.service";
 import { partnerCurrencySplit } from "@/lib/sirah/payment-totals";
 import { billingMonthKey, billingMonthKeyOfDay, billingMonthWindowOf, type BillingCycle } from "@/lib/sirah/billing-cycle";
@@ -163,6 +165,7 @@ export async function financePendingExpected(now = new Date()) {
     prisma.sirahOrder.findMany({
       where: { AND: [where, { isTest: false }] },
       select: {
+        id: true,
         createdAt: true, countryName: true, phoneE164: true, plan: true, method: true, currency: true, amountMinor: true,
         paidMinor: true, refundedMinor: true, paidCount: true, pricingVersion: true, paymentState: true, enrolmentState: true,
         nextBillingAt: true, graceAccessUntil: true, graceAccessReason: true, cancelledAt: true, accessEndsAt: true, leftType: true, leftReason: true,
@@ -172,12 +175,13 @@ export async function financePendingExpected(now = new Date()) {
       },
     }),
   ]);
+  const owed = await sirahOwedMonths(where, (await currentSirahBillingMonth(now)).start, now);
   const rows = orders.map(order => ({
     name: order.user.fullName,
     method: order.method,
     currency: order.currency,
     feeMinor: order.paymentPlan?.monthlyMinor ?? order.amountMinor,
-    status: registerFeeStatus({ ...order, hasMonthlyPlan: Boolean(order.paymentPlan) }, now),
+    status: registerFeeStatus({ ...order, hasMonthlyPlan: Boolean(order.paymentPlan), owedMonth: owed.get(order.id) ?? null }, now),
   }));
   return pendingExpected(rows, rates);
 }
@@ -215,10 +219,13 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
       },
     }),
   ]);
+  // A past month reads its payments below, so only the current one needs this.
+  const owed = past ? new Map<string, string>() : await sirahOwedMonths(where, period.start, now);
+  const owedMonth = (id: string) => owed.get(id) ?? null;
   // Grace is left out of the status here: it decides the split, not whether the month is paid.
   // Someone awaiting their first payment owes nothing yet, unless staff agreed a later date with them.
   const owesNow = (order: (typeof orders)[number]) => {
-    const status = registerFeeStatus({ ...order, events: order.events.filter(event => event.kind === "REFUND_PENDING"), graceAccessUntil: null, hasMonthlyPlan: Boolean(order.paymentPlan) }, at);
+    const status = registerFeeStatus({ ...order, events: order.events.filter(event => event.kind === "REFUND_PENDING"), graceAccessUntil: null, hasMonthlyPlan: Boolean(order.paymentPlan), owedMonth: owedMonth(order.id) }, at);
     return feeStatusBucket(status) === "PENDING" || (status === REGISTER_AWAITING_FIRST_PAYMENT && order.graceAccessUntil !== null);
   };
   const rows = await Promise.all(orders.map(async order => {
@@ -232,7 +239,7 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
         && monthNumber(cycles.firstCycle) <= monthNumber(period.key) && monthNumber(period.key) <= monthNumber(cycles.lastOwed)
         && !cyclePaid(cycles, period.key)
       // The Overview also counts one whose receipt is still under review.
-      : owesNow(order) || (deferred && (await sirahStanding(order, period.start, now)) === "PAY_LATER");
+      : owesNow(order) || (deferred && (await sirahStanding({ ...order, owedMonth: owedMonth(order.id) }, period.start, now)) === "PAY_LATER");
     return {
       currency: order.currency,
       feeMinor: order.paymentPlan?.monthlyMinor ?? order.amountMinor,

@@ -17,17 +17,21 @@ export function sirahIsFullScholarship(order: { pricingVersion: string; amountMi
  * the raw payment flag. Due and unpaid is "<Month> pending" for the month
  * owed (Asia/Karachi); not yet due is paid, but only once a month has been
  * paid: never paid still owes the first month, so it is "<Month> pending"
- * too. Null when the order has no next billing date.
+ * too. A student who has not paid for the current billing month
+ * (`owedMonth`, from services/sirah-paid-through.service.ts) owes it whatever
+ * the date or payment flag says: older monthly records keep "PAID" from an
+ * earlier month. Otherwise null when the order has no next billing date.
  */
 export function sirahDueMonthStatus(
-  order: { nextBillingAt: Date | string | null; paidCount: number },
+  order: { nextBillingAt: Date | string | null; paidCount: number; owedMonth: string | null },
   now: Date | string,
 ): { paid: true } | { paid: false; label: string } | null {
-  if (!order.nextBillingAt) return null;
+  const owed = order.owedMonth ? { paid: false as const, label: `${order.owedMonth} pending` } : null;
+  if (!order.nextBillingAt) return owed;
   const due = new Date(order.nextBillingAt);
   if (due.getTime() <= new Date(now).getTime() || !(order.paidCount > 0))
     return { paid: false, label: `${dueMonth.format(due)} pending` };
-  return { paid: true };
+  return owed ?? { paid: true };
 }
 
 /* ---------- Grace access ("pay later") ---------- */

@@ -41,7 +41,7 @@ function order(over: Partial<RegisterOrder> & { email?: string; name?: string } 
     enrolmentState: "ACTIVE",
     nextBillingAt: JAN_7,
     cancelledAt: null, accessEndsAt: null, leftType: null, leftReason: null,
-    hasMonthlyPlan: false,
+    hasMonthlyPlan: false, owedMonth: null,
     events: [],
     user: { fullName: name, email },
     ...rest,
@@ -56,6 +56,9 @@ test("fee status follows the rules in order", () => {
   assert.equal(registerFeeStatus(order({ paymentState: "AWAITING_REVIEW" }), NOW), "Receipt under review");
   assert.equal(registerFeeStatus(order(), NOW), "Up to date");
   assert.equal(registerFeeStatus(order({ nextBillingAt: DEC_7 }), NOW), "December pending");
+  // Paid from an earlier month only: owes, whatever the date or payment flag says.
+  assert.equal(registerFeeStatus(order({ owedMonth: "December" }), NOW), "December pending");
+  assert.equal(registerFeeStatus(order({ owedMonth: "December", nextBillingAt: null, hasMonthlyPlan: true }), NOW), "December pending");
   // Never paid still owes its first month, even before the due date.
   assert.equal(registerFeeStatus(order({ paidCount: 0, nextBillingAt: JAN_7 }), NOW), "January pending");
   // Due exactly now is pending (same as the panel pill).
@@ -184,6 +187,7 @@ before(async () => {
           ],
         },
         sirahPaymentPlan: { findMany: async () => [] },
+        sirahCohort: { findUnique: async () => null },
       },
     },
   });

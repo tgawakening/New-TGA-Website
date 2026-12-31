@@ -131,6 +131,9 @@ export type CurrentCycleInput = {
   /** The next (or owed) due date to show (displayedDueDate). */
   nextDueAt: Date | null;
   accessEndsAt: Date | null;
+  /** The start of the current billing month when their payments do not reach
+   * it (services/sirah-paid-through.service.ts); null when they do. */
+  owedSince?: Date | null;
   cycle: CycleFields;
   /** Ledger plan periods, when staff manage this order's months on a plan. */
   ledger?: LedgerPeriod[] | null;
@@ -247,10 +250,20 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
   const graceEndsAt = due ? iso(cycleGraceEnd(order.cycle, due) ?? order.accessEndsAt) : iso(order.accessEndsAt);
 
   if (order.paymentState === "PAID") {
-    if (!due) return { ...base, state: "PROGRAMME_PAID" };
+    // Paid from an earlier month only. The order still reads PAID, so the
+    // receipt endpoint would refuse one: it goes to payment support.
+    const owes = order.owedSince
+      ? {
+          ...base, state: "DUE" as const, route: "SUPPORT" as const, month: cycleMonthLabel(order.owedSince), dueAt: iso(order.owedSince),
+          graceEndsAt: null, paused: order.enrolmentState === "PENDING", rejected: false, failed: false, ...money,
+        }
+      : null;
+    if (!due) return owes ?? { ...base, state: "PROGRAMME_PAID" };
     const autoCharge = CARD.includes(order.method || "") && order.hasBillingProfile;
     // Early payment is a receipt upload too, so it needs locked terms.
     const earlyPay = !autoCharge && order.hasTerms && order.early ? earlyPayEligible({ ...order, ...order.early }, now) : null;
+    // Once the stored date has passed, the card itself takes this month's receipt.
+    if (owes && !(earlyPay && due <= now)) return owes;
     return {
       ...base,
       state: "PAID",

@@ -13,6 +13,7 @@ import { dueAfterPayments } from "@/lib/sirah/billing-cycle";
 import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
 import { auditSirah, SirahError } from "./sirah-registration.service";
 import { canAccessSirahWithPlan } from "./sirah-plan-access.service";
+import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 
 export const sirahGroupStatusSchema = z
@@ -86,6 +87,9 @@ export type SirahStanding =
    * something is wrong with the record, and staff should look. Normally none. */
   | "CHECK";
 
+/** An order with the month its payments do not reach (sirahOwedMonths), or null. */
+export type SirahStandingOrder = SirahOrder & { owedMonth: string | null };
+
 /** Payments were stopped, but access is still open: is this month paid? Such an
  * order has no next billing date, so it is worked out from the payments made. */
 function stoppedOwesMonth(order: SirahOrder, monthStart: Date) {
@@ -95,10 +99,10 @@ function stoppedOwesMonth(order: SirahOrder, monthStart: Date) {
 }
 
 /** Whether a student whose payments are not stopped, and who has no access,
- * owes a fee: an unsettled payment, a month due, or a ledger plan month unpaid. */
-async function owesFee(order: SirahOrder, now: Date) {
+ * owes a fee: an unsettled payment, a month due or not paid for, or a ledger plan month unpaid. */
+async function owesFee(order: SirahStandingOrder, now: Date) {
   if (sirahIsFullScholarship(order) || ["REFUNDED", "REFUND_PENDING"].includes(order.paymentState)) return false;
-  if (order.paymentState !== "PAID" || (order.nextBillingAt && order.nextBillingAt <= now)) return true;
+  if (order.owedMonth || order.paymentState !== "PAID" || (order.nextBillingAt && order.nextBillingAt <= now)) return true;
   const plan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, include: { periods: { include: { payments: true } } } });
   if (plan && paymentPlanPeriods(plan, plan.periods, now).some((period) => period.dueAt <= now && period.paidMinor < period.amountMinor)) return true;
   // No due date on the order: its paid months have run out.
@@ -111,7 +115,7 @@ async function owesFee(order: SirahOrder, now: Date) {
  * moves a student who owes to PENDING, and a "pay later" grant lets them back
  * in without changing that. Display only: access itself never reads this.
  */
-export async function sirahStanding(order: SirahOrder, monthStart: Date, now: Date): Promise<SirahStanding> {
+export async function sirahStanding(order: SirahStandingOrder, monthStart: Date, now: Date): Promise<SirahStanding> {
   if (sirahHasLeft(order, now)) return "LEFT";
   const closed = sirahIsClosed(order);
   if (!(await canAccessSirahWithPlan(order, now)))
@@ -140,10 +144,10 @@ export async function sirahStandingIds(
   partner: string,
   now: Date,
 ) {
-  const [{ start }, orders] = await Promise.all([
-    currentSirahBillingMonth(now),
-    prisma.sirahOrder.findMany({ where: { course: { slug: SIRAH_SLUG }, ...partnerOrderWhere(partner) } }),
-  ]);
+  const { start } = await currentSirahBillingMonth(now);
+  const where = { course: { slug: SIRAH_SLUG }, ...partnerOrderWhere(partner) };
+  const [found, owed] = await Promise.all([prisma.sirahOrder.findMany({ where }), sirahOwedMonths(where, start, now)]);
+  const orders = found.map((order) => ({ ...order, owedMonth: owed.get(order.id) ?? null }));
   const standings = await Promise.all(orders.map((order) => sirahStanding(order, start, now)));
   const group = typeof want === "object" ? want.left : want === "REASON_TO_SET" ? "NOT_MARKED" : null;
   return orders.filter((order, i) =>
@@ -167,9 +171,10 @@ export async function sirahStandingIds(
  * revenue. The two sets never overlap. The "<month> paid" card is wider
  * (every active payer who does not owe, annual payers included), and so is
  * the "To chase" card (lapsed access included, sirahMonthOwingWhere):
- * see sirahOverviewCounts.
+ * see sirahOverviewCounts. `owedIds` (sirahOwedMonths) are students whose
+ * payments do not reach the month: pending, never paid, whatever their date.
  */
-export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
+export function sirahBillingMonthSets(monthStart: Date, partner = "all", owedIds: string[] = []) {
   const activePaying = { ...sirahActiveStudents, ...partnerOrderWhere(partner), NOT: FULL_SCHOLARSHIP_ORDERS };
   return {
     paid: {
@@ -177,12 +182,14 @@ export function sirahBillingMonthSets(monthStart: Date, partner = "all") {
       paidCount: { gt: 0 },
       nextBillingAt: { not: null, gt: monthStart },
       paymentState: { notIn: [...SIRAH_UNSETTLED_PAYMENT_STATES] },
+      ...(owedIds.length ? { id: { notIn: owedIds } } : {}),
     },
     pending: {
       ...activePaying,
       OR: [
         { nextBillingAt: { not: null, lte: monthStart } },
         { paymentState: { in: [...SIRAH_UNSETTLED_PAYMENT_STATES] } },
+        ...(owedIds.length ? [{ id: { in: owedIds } }] : []),
       ],
     },
   };
@@ -238,9 +245,10 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
     paymentState: "PAID",
     enrolmentState: { in: ["ACTIVE", "COMPLETED"] },
   };
-  const month = sirahBillingMonthSets(monthStart, partner);
+  const owed = await sirahOwedMonths(scope, monthStart, now), owedIds = [...owed.keys()];
+  const month = sirahBillingMonthSets(monthStart, partner, owedIds);
   const [
-    orders, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
+    found, paid, pending, needsReview, groupAdded, groupNotAdded, excluded, archived,
     activeCount, scholarships, activeOwing, pendingThisMonth, pendingGraceThisMonth,
     receiptsToApprove,
   ] =
@@ -274,12 +282,13 @@ export async function sirahOverviewCounts(monthStart?: Date, partner = "direct",
       // Active full-scholarship students: never part of paid or pending.
       prisma.sirahOrder.count({ where: { ...active, ...FULL_SCHOLARSHIP_ORDERS } }),
       prisma.sirahOrder.count({ where: month.pending }),
-      prisma.sirahOrder.count({ where: sirahMonthOwingWhere(monthStart, partner, now) }),
+      prisma.sirahOrder.count({ where: sirahMonthOwingWhere(monthStart, partner, now, owedIds) }),
       prisma.sirahOrder.count({
-        where: { ...sirahMonthOwingWhere(monthStart, partner, now), AND: [sirahActiveGraceWhere(now)] },
+        where: { ...sirahMonthOwingWhere(monthStart, partner, now, owedIds), AND: [sirahActiveGraceWhere(now)] },
       }),
       prisma.sirahOrder.count({ where: { ...scope, ...SIRAH_RECEIPTS_TO_APPROVE } }),
     ]);
+  const orders = found.map((order) => ({ ...order, owedMonth: owed.get(order.id) ?? null }));
   // One read of every order, each in one group, so the figures always add up.
   const standings = await Promise.all(orders.map((order) => sirahStanding(order, monthStart, now)));
   const inGroup = (group: SirahStanding) => orders.filter((_, i) => standings[i] === group);
