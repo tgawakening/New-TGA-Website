@@ -25,13 +25,14 @@ export async function saveNote(_state: SaveNoteState, form: FormData): Promise<S
     if (tokens.length > 10 || tokens.some((t) => typeof t !== "string")) throw new NotesError("Choose up to 10 files.");
     const remove = form.getAll("removeFile").filter((v): v is string => typeof v === "string");
     const files = await Promise.all((tokens as string[]).map((token) => verifyDirectUpload(token, "note", sessionId, identity.id)));
-    const result = await saveStudentNote(identity.id, sessionId, { body: form.get("body"), add: files, remove });
+    const result = await saveStudentNote(identity.id, sessionId, { body: form.get("body"), base: form.get("base"), add: files, remove });
     for (const fileId of result.addedIds) await enqueueTargetPreview("note-file", fileId).catch(() => undefined);
     if (result.removed.length) await deleteNoteFileObjects(result.removed);
   } catch (cause) {
     const known = cause instanceof NotesError || cause instanceof SirahError;
-    return { error: known ? cause.message : "Your notes could not be saved. Please try again." };
+    return { error: known ? cause.message : "Your notes could not be saved. Your text is still here. Reload the page, then press Save notes again." };
   }
   revalidatePath(`/classes/${sessionId}`);
+  revalidatePath(`/classes/recordings/${sessionId}`);
   return { savedAt: new Date().toISOString(), note: (await studentNote(identity.id, sessionId)) ?? null };
 }

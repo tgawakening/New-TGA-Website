@@ -122,7 +122,7 @@ export function PreviewRubricLibrary({ rubrics, initialEdit }: { rubrics: Rubric
 
 export function PreviewClassNotes({ note, editing }: { note: StudentNote | null; editing?: boolean }) {
   const save = React.useCallback(async () => ({ savedAt: new Date().toISOString(), note }), [note]);
-  return <ClassNotes sessionId="s7" note={note} save={save} fileSource={SAMPLE_SOURCE} uploadEnabled={false} defaultEditing={editing} />;
+  return <ClassNotes userId="preview" sessionId="s7" note={note} save={save} fileSource={SAMPLE_SOURCE} uploadEnabled={false} defaultEditing={editing} />;
 }
 
 const notesPreview = (screen: string, role: string, student: string | null) => `/preview/classwork?screen=${screen}${role}${student ? `&student=${student}` : ""}`;

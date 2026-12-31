@@ -61,7 +61,7 @@ async function Content({ userId, name, sessionId, tab, community }: { userId: st
       taskPanel={first ? <TaskPanelLive data={first} /> : null}
       discussion={discussion}
       community={community}
-      notes={note === undefined ? null : <ClassNotesLive sessionId={sessionId} note={note} timeZone={timeZone ?? undefined} />}
+      notes={note === undefined ? null : <ClassNotesLive userId={userId} sessionId={sessionId} note={note} timeZone={timeZone ?? undefined} />}
       notesState={note === undefined ? null : { saved: Boolean(note) }}
     />
   );
