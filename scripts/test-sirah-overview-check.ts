@@ -79,6 +79,14 @@ test("every ordinary shape agrees, and the groups add up", async () => {
   assert.match(text, /Pending = manual \+ Stripe: 2 \+ 2 = 4/);
 });
 
+test("a student removed after no response counts as left under that reason", async () => {
+  student({ method: "STRIPE", ...stopped, enrolmentState: "CANCELLED", paymentState: "FAILED", leftType: "NO_RESPONSE" }, "FAILED");
+  const { ok, text } = await run();
+  assert.ok(ok, text);
+  assert.match(text, /Total = Active \+ Pending \+ Left: 5 \+ 4 \+ 5 = 14/);
+  assert.match(text, /Left, NO_RESPONSE\D*1/);
+});
+
 test("healthy records never fail a check", async () => {
   const cycle = { cycleBillingDay: 7, cycleGraceDay: 15, cycleFirstDueAt: DEC_7 };
   // Left by choice while the month they paid for is still running.

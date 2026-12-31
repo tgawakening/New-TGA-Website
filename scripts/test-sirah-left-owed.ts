@@ -122,8 +122,13 @@ for (const [name, left] of Object.entries(LEFT)) {
 
 test("a cancelled card that failed is owed money until staff record that the student left", async () => {
   const [cancelled, lapsed] = Object.values(LEFT).map((state) => student({ paymentState: "FAILED", method: "STRIPE", nextBillingAt: null, ...state }));
-  cancelled.leftType = lapsed.leftType = "LEFT_BY_CHOICE";
-  assert.equal((await finance.financePendingExpected(NOW)).pending.students, 0);
+  for (const leftType of ["LEFT_BY_CHOICE", "NO_RESPONSE"]) {
+    cancelled.leftType = lapsed.leftType = leftType;
+    assert.equal((await finance.financePendingExpected(NOW)).pending.students, 0);
+    assert.equal((await finance.financeMonthOwed(await finance.financePeriod(undefined, NOW), NOW)).pending.students, 0);
+    const counts = await group.sirahOverviewCounts(DEC_7, "direct", NOW);
+    assert.deepEqual([counts.left, counts.owesNoAccess, counts.pendingThisMonth, counts.toChase], [2, 0, 0, 0], leftType);
+  }
   for (const leftType of [null, "CARD_FAILED", "STILL_CONTINUING"]) {
     cancelled.leftType = lapsed.leftType = leftType;
     assert.equal((await finance.financePendingExpected(NOW)).pending.students, 2);

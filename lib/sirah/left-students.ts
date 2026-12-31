@@ -16,9 +16,9 @@
 export const SIRAH_STILL_CONTINUING = "STILL_CONTINUING";
 
 /** Reasons staff can record that mean the student has left. */
-export const SIRAH_LEFT_TYPES = ["LEFT_BY_CHOICE", "REMOVED_BY_TGA", "OTHER"] as const;
+export const SIRAH_LEFT_TYPES = ["LEFT_BY_CHOICE", "REMOVED_BY_TGA", "NO_RESPONSE", "OTHER"] as const;
 /** Everything staff can record in SirahOrder.leftType. */
-export const SIRAH_LEFT_CHOICES = ["LEFT_BY_CHOICE", "CARD_FAILED", "REMOVED_BY_TGA", "OTHER", SIRAH_STILL_CONTINUING] as const;
+export const SIRAH_LEFT_CHOICES = ["LEFT_BY_CHOICE", "CARD_FAILED", "REMOVED_BY_TGA", "NO_RESPONSE", "OTHER", SIRAH_STILL_CONTINUING] as const;
 export type SirahLeftChoice = (typeof SIRAH_LEFT_CHOICES)[number];
 const CARD_TYPES: string[] = ["CARD_FAILED", SIRAH_STILL_CONTINUING];
 
@@ -145,6 +145,7 @@ export const SIRAH_LEFT_LABELS: Record<SirahLeftGroup | SirahLeftChoice | "CARD_
   LEFT_BY_CHOICE: "Left by choice",
   CARD_FAILED: "Card failed",
   REMOVED_BY_TGA: "Removed by TGA",
+  NO_RESPONSE: "Removed: no response after follow-ups",
   OTHER: "Other",
   CARD_FAILED_UNCONFIRMED: "Card failed (not confirmed)",
   NOT_MARKED: "Not marked",
@@ -179,7 +180,7 @@ export const sirahStandingFilter = (value: string | null | undefined) =>
 export type SirahLeftBreakdown = Record<SirahLeftGroup, number>;
 
 export function sirahLeftBreakdown(orders: Parameters<typeof sirahLeftGroup>[0][]): SirahLeftBreakdown {
-  const counts: SirahLeftBreakdown = { LEFT_BY_CHOICE: 0, REMOVED_BY_TGA: 0, OTHER: 0, NOT_MARKED: 0 };
+  const counts: SirahLeftBreakdown = { LEFT_BY_CHOICE: 0, REMOVED_BY_TGA: 0, NO_RESPONSE: 0, OTHER: 0, NOT_MARKED: 0 };
   for (const order of orders) counts[sirahLeftGroup(order)] += 1;
   return counts;
 }
@@ -187,6 +188,7 @@ export function sirahLeftBreakdown(orders: Parameters<typeof sirahLeftGroup>[0][
 const hintLabels: Record<SirahLeftGroup, string> = {
   LEFT_BY_CHOICE: "by choice",
   REMOVED_BY_TGA: "removed by TGA",
+  NO_RESPONSE: "no response",
   OTHER: "other",
   NOT_MARKED: "not marked",
 };

@@ -369,7 +369,7 @@ test("Students list filters not-yet-added and needs-attention; CSV and overview 
   await assert.rejects(listSirahAdmin(new URLSearchParams({ group: "MAYBE" })), /valid group status/);
   const csv = sirahCsv(yes).split("\r\n");
   assert.match(csv[1], /"Yes","2026-11-10T10:00:00\.000Z","lead:a@example\.test"$/);
-  assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 2, activePaying: 2, paidThisMonth: 2, pendingThisMonth: 0, pendingGraceThisMonth: 0, scholarships: 0, withAccess: 2, accessPaid: 2, accessScholarships: 0, accessPayLater: 0, accessDue: 0, owesNoAccess: 2, owesNoAccessSplit: { manual: 0, stripe: 2 }, toCheck: 0, left: 0, leftBreakdown: { LEFT_BY_CHOICE: 0, REMOVED_BY_TGA: 0, OTHER: 0, NOT_MARKED: 0 }, toChase: 2, toChaseSplit: { manual: 0, stripe: 2 }, receiptsToApprove: 0 });
+  assert.deepEqual(await sirahOverviewCounts(), { total: 4, paid: 2, pending: 2, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 2, activePaying: 2, paidThisMonth: 2, pendingThisMonth: 0, pendingGraceThisMonth: 0, scholarships: 0, withAccess: 2, accessPaid: 2, accessScholarships: 0, accessPayLater: 0, accessDue: 0, owesNoAccess: 2, owesNoAccessSplit: { manual: 0, stripe: 2 }, toCheck: 0, left: 0, leftBreakdown: { LEFT_BY_CHOICE: 0, REMOVED_BY_TGA: 0, NO_RESPONSE: 0, OTHER: 0, NOT_MARKED: 0 }, toChase: 2, toChaseSplit: { manual: 0, stripe: 2 }, receiptsToApprove: 0 });
 });
 
 /** Cancelled, access over, and moved back to PENDING by the renewal sweep. */
@@ -404,6 +404,7 @@ test("each leaving reason's list matches the card; a recorded reason always wins
   const expected: Record<string, string[]> = {
     LEFT_BY_CHOICE: [order({ ...left, leftType: "LEFT_BY_CHOICE" }).id, order({ ...failed, leftType: "LEFT_BY_CHOICE" }).id, order({ ...sweptAway(), partnerCode: null, leftType: "LEFT_BY_CHOICE", paymentState: "FAILED" }).id],
     REMOVED_BY_TGA: [order({ ...failed, leftType: "REMOVED_BY_TGA" }).id],
+    NO_RESPONSE: [order({ ...left, leftType: "NO_RESPONSE" }).id, order({ ...failed, leftType: "NO_RESPONSE", leftReason: "Messaged three times" }).id],
     // A typed reason with no type counts too, whatever the payment state.
     OTHER: [order({ ...left, leftType: "OTHER" }).id, order({ ...failed, leftReason: "Moved abroad" }).id],
     // Stripe but not failed; failed but not Stripe; failed with no method.
@@ -473,6 +474,11 @@ test("a still-continuing student is Pending, is in needs attention, and can be c
   await check([failed], [paid]);
   assert.equal((await save(failed, "CARD_FAILED")).status, 200);
   await check([], [failed, paid]);
+  // Removed after no reply: left, with no note needed.
+  assert.equal((await save(failed, "NO_RESPONSE", "")).status, 200);
+  assert.deepEqual([sirahOrderRow(failed).leftType, sirahOrderRow(failed).leftReason], ["NO_RESPONSE", null]);
+  await check([failed], [paid]);
+  assert.equal((await save(failed, "CARD_FAILED")).status, 200);
   // Active and paid again: the old marker counts for nothing.
   Object.assign(sirahOrderRow(paid), { enrolmentState: "ACTIVE", cancelledAt: null });
   await check([], [failed]);

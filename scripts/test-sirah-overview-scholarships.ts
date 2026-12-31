@@ -188,7 +188,7 @@ test("the three sections are in order, add up, and follow the billing month", ()
   const counts = {
     total: 26, withAccess: 8, accessPaid: 4, accessScholarships: 3, accessPayLater: 1, accessDue: 0,
     owesNoAccess: 9, owesNoAccessSplit: { manual: 5, stripe: 4 }, left: 9,
-    leftBreakdown: { LEFT_BY_CHOICE: 6, REMOVED_BY_TGA: 1, OTHER: 0, NOT_MARKED: 2 },
+    leftBreakdown: { LEFT_BY_CHOICE: 5, REMOVED_BY_TGA: 1, NO_RESPONSE: 1, OTHER: 0, NOT_MARKED: 2 },
     toCheck: 0, toChase: 8, toChaseSplit: { manual: 4, stripe: 4 }, receiptsToApprove: 1,
   };
   const before = billingMonthWindow(pk("2027-01-06T23:59:59"), C);
@@ -198,7 +198,7 @@ test("the three sections are in order, add up, and follow the billing month", ()
   assert.equal(standing.title, "Where our 26 students stand");
   assert.deepEqual(cards(standing), [["Total registered", 26], ["Active", 8], ["Pending", 9], ["Left", 9]]);
   assert.match(standing.caption, /^Active \+ Pending \+ Left .*: 8 \+ 9 \+ 9 = 26\.$/);
-  assert.deepEqual(standing.tiles.map((t) => t.detail), ["", "", "5 manual + 4 Stripe", "6 by choice, 1 removed by TGA, 2 not marked"]);
+  assert.deepEqual(standing.tiles.map((t) => t.detail), ["", "", "5 manual + 4 Stripe", "5 by choice, 1 removed by TGA, 1 no response, 2 not marked"]);
   assert.deepEqual(cards(coverage), [["December paid", 4], ["Scholarship", 3], ["Pay-later", 1]]);
   assert.match(coverage.caption, /: 4 \+ 3 \+ 1 = 8\.$/);
   assert.deepEqual(cards(action), [["To chase", 8], ["Receipts to approve", 1], ["Reasons to set", 2]]);

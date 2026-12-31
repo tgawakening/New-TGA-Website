@@ -14,7 +14,7 @@ let role: Role = "SUPER_ADMIN";
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: { usePathname: () => "/admin/sirah/overview", redirect: (url: string) => { throw Error(`redirect:${url}`); } } });
 mock.module(file("../lib/auth/sirah-workspace.ts"), { namedExports: { getSirahWorkspaceAccess: async () => ({ role, readOnly: role !== "SUPER_ADMIN", fullStudentAccess: role === "SUPER_ADMIN" }) } });
-mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 11, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 6, accessPaid: 1, accessScholarships: 3, accessPayLater: 2, accessDue: 0, owesNoAccess: 3, owesNoAccessSplit: { manual: 3, stripe: 0 }, toCheck: 0, left: 2, leftBreakdown: { LEFT_BY_CHOICE: 0, REMOVED_BY_TGA: 0, OTHER: 0, NOT_MARKED: 2 }, toChase: 1, toChaseSplit: { manual: 0, stripe: 1 }, receiptsToApprove: 1 }) } });
+mock.module(file("../services/sirah-group.service.ts"), { namedExports: { sirahOverviewCounts: async () => ({ total: 11, paid: 2, pending: 1, needsReview: 1, groupAdded: 1, groupNotAdded: 1, excluded: 0, archived: 0, active: 5, activePaying: 2, paidThisMonth: 1, pendingThisMonth: 1, pendingGraceThisMonth: 0, scholarships: 3, withAccess: 6, accessPaid: 1, accessScholarships: 3, accessPayLater: 2, accessDue: 0, owesNoAccess: 3, owesNoAccessSplit: { manual: 3, stripe: 0 }, toCheck: 0, left: 2, leftBreakdown: { LEFT_BY_CHOICE: 0, REMOVED_BY_TGA: 0, NO_RESPONSE: 0, OTHER: 0, NOT_MARKED: 2 }, toChase: 1, toChaseSplit: { manual: 0, stripe: 1 }, receiptsToApprove: 1 }) } });
 mock.module(file("../components/sirah/admin-cohort.tsx"), { namedExports: { SirahAdminCohort: () => React.createElement("span", null, "Cohort settings") } });
 const window = billingMonthWindow(new Date("2026-12-10T07:00:00Z"), DEFAULT_SIRAH_CYCLE);
 mock.module(file("../services/sirah-cohort.service.ts"), { namedExports: { currentSirahBillingMonth: async () => window } });
@@ -188,10 +188,14 @@ test("the leaving form offers the guess only as the empty option; the summary sh
   const chosen = form({ ...failed, leftType: "LEFT_BY_CHOICE" });
   assert.match(chosen, /<option value="LEFT_BY_CHOICE" selected="">Left by choice</);
   assert.doesNotMatch(chosen, /<textarea[^>]* required=""/);
+  const noResponse = form({ ...failed, leftType: "NO_RESPONSE" });
+  assert.match(noResponse, /<option value="NO_RESPONSE" selected="">Removed: no response after follow-ups</);
+  assert.doesNotMatch(noResponse, /<textarea[^>]* required=""/);
   const summary = (o: typeof failed) => renderToStaticMarkup(React.createElement(LeftSummary, { order: { enrolmentState: "CANCELLED", ...o }, now: new Date() }));
   assert.equal(summary(failed), "<p>Card failed (not confirmed)</p>");
   const badge = '<p><span class="ga-admin-status is-neutral">Left</span></p>';
   assert.equal(summary({ ...failed, leftType: "REMOVED_BY_TGA", leftReason: "Repeated absence" }), `${badge}<p>Removed by TGA</p><p>Repeated absence</p>`);
+  assert.equal(summary({ ...failed, leftType: "NO_RESPONSE" }), `${badge}<p>Removed: no response after follow-ups</p>`);
   assert.equal(summary({ ...failed, leftReason: "Moved abroad" }), `${badge}<p>Other</p><p>Moved abroad</p>`);
   assert.equal(summary({ ...failed, paymentState: "PAID" }), `${badge}<p>Reason not set</p>`);
   // Payments stopped, access still open: nothing to show.

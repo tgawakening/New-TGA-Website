@@ -40,7 +40,7 @@ const include = { events: true, ledgerPayments: { select: { id: true } }, paymen
 type Order = Prisma.SirahOrderGetPayload<{ include: typeof include }>;
 type Bucket = "Active" | "Pending" | "Left";
 const BUCKETS: Bucket[] = ["Active", "Pending", "Left"];
-const LEFT_REASONS = ["LEFT_BY_CHOICE", "REMOVED_BY_TGA", "OTHER", "NOT_MARKED"] as const;
+const LEFT_REASONS = ["LEFT_BY_CHOICE", "REMOVED_BY_TGA", "NO_RESPONSE", "OTHER", "NOT_MARKED"] as const;
 const PAYMENT_REASONS = ["CARD_FAILED", "STILL_CONTINUING"];
 const NOT_SETTLED = ["FAILED", "PROCESSING", "AWAITING_REVIEW"];
 
