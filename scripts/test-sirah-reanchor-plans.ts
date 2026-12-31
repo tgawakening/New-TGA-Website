@@ -122,6 +122,39 @@ test("an order with no cohort cycle joins it: the November payer is out, Decembe
   assert.equal(await service.applyPlanReanchor(JAN_1), 0);
 });
 
+/** The old 15-day rule: a late-November joiner's first renewal stored as 7 January. */
+const LATE_CYCLE: Row = { cycleFirstDueAt: pk("2027-01-07T00:00:00"), programmeEnd: pk("2027-12-07T00:00:00"), nextBillingAt: pk("2027-01-07T00:00:00"), accessEndsAt: pk("2027-01-16T00:00:00") };
+
+test("an order whose cycle starts a month late is brought back, whatever access date it holds", async () => {
+  student("november", "2026-11-28", ["2026-11"], LATE_CYCLE);
+  student("december", "2026-11-28", ["2026-11", "2026-12"], LATE_CYCLE);
+  student("cash", "2026-11-28", ["2026-11"], { ...NO_CYCLE, accessEndsAt: pk("2027-02-01T00:00:00") });
+  student("grace", "2026-11-28", ["2026-11"], { ...LATE_CYCLE, graceAccessUntil: JAN_20 });
+  assert.deepEqual(await outcome(JAN_1), { november: "DUE+ PENDING-", december: "PAID+ PAID+", cash: "DUE+ PENDING-", grace: "PAY_LATER+ PAY_LATER+" });
+  assert.equal(await service.applyPlanReanchor(JAN_1), 4);
+  const dates = (id: string) => { const row = orderOf(id); return [row.cycleFirstDueAt, row.nextBillingAt, row.accessEndsAt]; };
+  const due = pk("2026-12-07T00:00:00"), december15 = pk("2026-12-16T00:00:00");
+  assert.deepEqual(dates("november"), [due, due, december15]);
+  assert.deepEqual(dates("cash"), [due, due, december15]);
+  assert.deepEqual(dates("december"), [due, pk("2027-01-07T00:00:00"), pk("2027-01-16T00:00:00")]);
+  // The sweep would email the two bank / JazzCash students whose corrected date has passed; cash students get none anyway.
+  assert.deepEqual(table("sirahNotification").map((row) => [row.orderId, row.kind, row.state]), [["grace", "RENEWAL_DUE", "SUPPRESSED"], ["november", "RENEWAL_DUE", "SUPPRESSED"]]);
+  assert.equal(await service.applyPlanReanchor(JAN_1), 0);
+});
+
+test("a plan already on the cohort day is included when its order has no cohort cycle", async () => {
+  student("nocycle", "2026-11-07", ["2026-11"], NO_CYCLE);
+  student("paid", "2026-11-07", ["2026-11", "2026-12"], NO_CYCLE);
+  student("stopped", "2026-11-07", ["2026-11"], { ...NO_CYCLE, cancelledAt: DEC_20 });
+  student("late", "2026-11-07", ["2026-11"], LATE_CYCLE);
+  assert.deepEqual(await outcome(JAN_1), { nocycle: "DUE+ PENDING-", paid: "PAID+ PAID+" });
+  assert.deepEqual((await service.reviewPlanReanchor(JAN_1)).inPlaceButLate, ["late@example.test"], "reported, not moved");
+  assert.equal(await service.applyPlanReanchor(JAN_1), 2);
+  assert.equal(await canOpen("nocycle", JAN_1), false);
+  assert.equal(await canOpen("paid", JAN_1), true);
+  assert.equal(await service.applyPlanReanchor(JAN_1), 0);
+});
+
 test("afterwards the plan decides: paying a month opens the course, not paying closes it after the grace day", async () => {
   student("november", "2026-11-28", ["2026-11"], NO_CYCLE);
   student("december", "2026-11-28", ["2026-11", "2026-12"], NO_CYCLE);
@@ -135,11 +168,11 @@ test("afterwards the plan decides: paying a month opens the course, not paying c
   assert.equal(await canOpen("december", JAN_20), true, "the order's own dates have passed; the plan is paid");
 });
 
-test("orders left as they are: on the cycle already, charged by a provider, or with nothing counted on them", () => {
+test("orders left as they are: on the right cycle already, charged by a provider, or with nothing counted on them", () => {
   const plan = { billingDay: 7, firstDueAt: utc("2026-11-07"), monthlyMinor: 1, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null, periods: [] };
-  const order = { plan: "MONTHLY", paidCount: 1, providerSubscriptionId: null, programmeStart: utc("2026-12-02") };
+  const order = { plan: "MONTHLY", paidCount: 1, providerSubscriptionId: null, programmeStart: utc("2026-12-02"), accessEndsAt: pk("2026-12-16T00:00:00") };
   const dates = (over: object, paidAt: Date | null = null) => orderCohortDates({ ...order, ...over }, plan, paidAt, C, JAN_1);
-  assert.equal(dates(startCycle(JAN_1, C)), null);
+  assert.equal(dates(startCycle(utc("2026-11-20"), C)), null);
   assert.equal(dates({ providerSubscriptionId: "sub" }), null);
   assert.equal(dates({ paidCount: 0 }), null);
   // Entered in December, but the plan's first month is November: that is what was paid.
@@ -150,12 +183,12 @@ test("orders left as they are: on the cycle already, charged by a provider, or w
 
 test("one unexpected result stops the whole run", async () => {
   student("november", "2026-11-30", ["2026-11"]);
-  student("cash", "2026-11-27", ["2026-11"], { method: "CASH", accessEndsAt: null }); // no paid-through limit of its own
+  student("cash", "2026-11-27", ["2026-11"], { method: "CASH", accessEndsAt: null }); // no access limit of its own
   student("left", "2026-11-27", ["2026-11"], { enrolmentState: "CANCELLED", cancelledAt: DEC_20, leftType: "LEFT_BY_CHOICE" });
   student("later", "2026-11-27", ["2026-11"], { graceAccessUntil: JAN_20 });
   const untouched = stored(), result = await outcome(DEC_20);
-  assert.deepEqual([result.november, result.cash, result.left, result.later], ["DUE+ PENDING-", "DUE+ DUE+ STOP", "LEFT- LEFT- STOP", "PAY_LATER+ PAY_LATER+"]);
-  await assert.rejects(service.applyPlanReanchor(DEC_20), /Nothing was written.*REF-cash/);
+  assert.deepEqual([result.november, result.cash, result.left, result.later], ["DUE+ PENDING-", "DUE+ PENDING-", "LEFT- LEFT- STOP", "PAY_LATER+ PAY_LATER+"]);
+  await assert.rejects(service.applyPlanReanchor(DEC_20), /Nothing was written.*REF-left/);
   assert.equal(stored(), untouched);
 });
 

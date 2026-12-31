@@ -53,23 +53,27 @@ export function withPlanDates<T extends PlanTerms & { periods?: StoredPeriod[] }
 }
 
 export type OrderDates = { cycleBillingDay: number; cycleGraceDay: number; cycleFirstDueAt: Date; programmeEnd: Date; nextBillingAt: Date | null; accessEndsAt: Date };
-export type ReanchorOrder = CycleFields & { plan: string; paidCount: number; providerSubscriptionId: string | null; programmeStart: Date | null };
+export type ReanchorOrder = CycleFields & { plan: string; paidCount: number; providerSubscriptionId: string | null; programmeStart: Date | null; accessEndsAt: Date | null };
 
-/** Whether an order opens the course by dates of its own, off the cohort
- * cycle. Not one already on it, one a provider charges, or one with nothing
- * counted on it (its plan alone gives access). */
-export const orderOffCycle = (order: ReanchorOrder) =>
-  order.plan === "MONTHLY" && order.paidCount > 0 && !order.providerSubscriptionId && !orderCycle(order);
+/** Whether the order counts a month of its own that no provider charges for,
+ * so its own dates can open the course whatever the plan says. */
+const opensByItself = (order: ReanchorOrder) => order.plan === "MONTHLY" && order.paidCount > 0 && !order.providerSubscriptionId;
+
+/** Whether such an order has no cohort cycle at all. */
+export const orderOffCycle = (order: ReanchorOrder) => opensByItself(order) && !orderCycle(order);
 
 /**
  * The order's dates on the cohort cycle, or null when they stay as they are.
+ * They change when it has no cycle, when its cycle starts late (late-November
+ * joiners were given 7 January, not 7 December), or when its access runs past
+ * the months paid. A stored date is only ever a reason to change, never kept.
  * The cycle starts in the first month paid for: the plan's first month, or the
  * month of the first payment if that is earlier. Payments on the plan do not
  * raise paidCount, so the order is paid to whichever is later: the months it
  * counts itself, or the last month paid on the plan. `plan` has its new dates.
  */
 export function orderCohortDates(order: ReanchorOrder, plan: PlanTerms & { periods: StoredPeriod[] }, firstPaidAt: Date | null, cycle: BillingCycle, now: Date): OrderDates | null {
-  if (!orderOffCycle(order)) return null;
+  if (!opensByItself(order)) return null;
   const paidAt = firstPaidAt ?? order.programmeStart;
   const planMonth = plan.firstDueAt.toISOString().slice(0, 7), paidMonth = paidAt ? pakistanCalendarDate(paidAt).slice(0, 7) : planMonth;
   const firstMonth = paidMonth < planMonth ? paidMonth : planMonth;
@@ -77,5 +81,7 @@ export function orderCohortDates(order: ReanchorOrder, plan: PlanTerms & { perio
   const months = Math.max(order.paidCount, lastOnPlan ? monthNumber(lastOnPlan.periodMonth) - monthNumber(firstMonth) + 1 : 0);
   const fields = startCycle(billingMonthWindowOf(firstMonth, cycle).start, cycle);
   const paid = afterCyclePayment(fields, Math.min(months, CYCLE_PAYMENTS))!;
+  const own = orderCycle(order);
+  if (own && own.firstDue <= fields.cycleFirstDueAt && order.accessEndsAt && order.accessEndsAt <= paid.graceEnd) return null;
   return { ...fields, nextBillingAt: paid.nextBillingAt, accessEndsAt: paid.graceEnd };
 }
