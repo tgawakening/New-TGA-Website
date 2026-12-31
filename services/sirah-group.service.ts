@@ -12,7 +12,7 @@ import { sirahCardFailed, sirahHasLeft, sirahIsClosed, sirahLeftBreakdown, sirah
 import { dueAfterPayments } from "@/lib/sirah/billing-cycle";
 import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
 import { auditSirah, SirahError } from "./sirah-registration.service";
-import { canAccessSirahWithPlan } from "./sirah-plan-access.service";
+import { canAccessSirahWithPlan, type SirahReadDb } from "./sirah-plan-access.service";
 import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 
@@ -100,10 +100,10 @@ function stoppedOwesMonth(order: SirahOrder, monthStart: Date) {
 
 /** Whether a student whose payments are not stopped, and who has no access,
  * owes a fee: an unsettled payment, a month due or not paid for, or a ledger plan month unpaid. */
-async function owesFee(order: SirahStandingOrder, now: Date) {
+async function owesFee(order: SirahStandingOrder, now: Date, db: SirahReadDb) {
   if (sirahIsFullScholarship(order) || ["REFUNDED", "REFUND_PENDING"].includes(order.paymentState)) return false;
   if (order.owedMonth || order.paymentState !== "PAID" || (order.nextBillingAt && order.nextBillingAt <= now)) return true;
-  const plan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, include: { periods: { include: { payments: true } } } });
+  const plan = await db.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, include: { periods: { include: { payments: true } } } });
   if (plan && paymentPlanPeriods(plan, plan.periods, now).some((period) => period.dueAt <= now && period.paidMinor < period.amountMinor)) return true;
   // No due date on the order: its paid months have run out.
   return !order.nextBillingAt && order.plan === "MONTHLY" && order.paidCount < 12 && Boolean(order.accessEndsAt && order.accessEndsAt <= now);
@@ -115,11 +115,11 @@ async function owesFee(order: SirahStandingOrder, now: Date) {
  * moves a student who owes to PENDING, and a "pay later" grant lets them back
  * in without changing that. Display only: access itself never reads this.
  */
-export async function sirahStanding(order: SirahStandingOrder, monthStart: Date, now: Date): Promise<SirahStanding> {
+export async function sirahStanding(order: SirahStandingOrder, monthStart: Date, now: Date, db: SirahReadDb = prisma): Promise<SirahStanding> {
   if (sirahHasLeft(order, now)) return "LEFT";
   const closed = sirahIsClosed(order);
-  if (!(await canAccessSirahWithPlan(order, now)))
-    return closed ? (sirahCardFailed(order) ? "PENDING" : "LEFT") : (await owesFee(order, now)) ? "PENDING" : "CHECK";
+  if (!(await canAccessSirahWithPlan(order, now, db)))
+    return closed ? (sirahCardFailed(order) ? "PENDING" : "LEFT") : (await owesFee(order, now, db)) ? "PENDING" : "CHECK";
   if (sirahIsFullScholarship(order)) return "SCHOLARSHIP";
   const everPaid = order.paidCount > 0 || order.paymentState === "PAID";
   if (order.enrolmentState !== "PENDING" && everPaid && !(closed ? stoppedOwesMonth(order, monthStart) : sirahOwesMonth(order, monthStart, now))) return "PAID";

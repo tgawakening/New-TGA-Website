@@ -15,6 +15,8 @@ import { validateSirahReceipt } from "./sirah-receipts.service";
 import { auditSirah, createSirahOrderRecord, ensureSirahCourse, jsonValue, SirahError } from "./sirah-registration.service";
 import { standardMonthlyTerms } from "./sirah-cohort.service";
 import { confirmSirahPaymentInTransaction, serializable } from "./sirah-confirmation.service";
+import { monthlyDueDate } from "@/lib/sirah/payment-plan-dates";
+import { sirahBillingCycle } from "./sirah-billing-cycle.service";
 import { savePaymentPlan } from "./sirah-payment-plan.service";
 import { ADMIN_PAID_PRICING_VERSION, flatAgreedAtRegistration } from "@/lib/sirah/standard-monthly";
 
@@ -98,7 +100,13 @@ export async function createAdminPaidRegistration(input: z.infer<typeof adminPai
     });
     if (receipt) await tx.sirahReceipt.create({ data: { orderId: order.id, revision: 1, ...receipt } });
     await tx.sirahLedgerPayment.create({ data: { orderId: order.id, amountMinor, currency: price.currency, method: input.method, receivedAt, note: input.note || null, createdBy: actor } });
-    if (input.plan === "MONTHLY" && !standard) await savePaymentPlan(tx, order.id, price.currency, { monthly: input.amount, arrearsPart: "0", billingDay: receivedAt.getUTCDate(), firstDue: input.paymentDate, openingArrears: "0", changeAt: "" });
+    // The payment covers the calendar month it was made in, and every month is
+    // due on the cohort's billing day, never the day this student signed up.
+    if (input.plan === "MONTHLY" && !standard) {
+      const { billingDay } = await sirahBillingCycle(tx);
+      const firstDue = monthlyDueDate(receivedAt.getUTCFullYear(), receivedAt.getUTCMonth(), billingDay).toISOString().slice(0, 10);
+      await savePaymentPlan(tx, order.id, price.currency, { monthly: input.amount, arrearsPart: "0", billingDay, firstDue, openingArrears: "0", changeAt: "" });
+    }
     await auditSirah(tx, order.id, actor, "ADMIN_PAID_REGISTRATION_CREATED", { method: input.method, paymentDate: input.paymentDate, amountMinor, currency: price.currency, note: input.note || null, receipt: !!receipt, ledgerPlan: input.plan === "MONTHLY" && !standard, partnerCode: input.partnerCode ?? null });
     await confirmSirahPaymentInTransaction(tx, { orderId: order.id, eventId: `admin-paid:${randomUUID()}`, provider: input.method, amountMinor, currency: price.currency, actor, note: input.note, receivedAt, cycleAnchorAt: receivedAt, suppressNotices: true });
     return { id: order.id, reference: order.reference, newAccount };

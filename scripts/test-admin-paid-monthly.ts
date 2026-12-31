@@ -51,8 +51,8 @@ test("monthly add-registration makes a plan and links its received payment to mo
   assert.equal(order.ledgerFeeMinor, null); assert.equal(order.ledgerFeeCurrency, null);
   assert.equal(order.paymentState, "PAID"); assert.equal(order.enrolmentState, "ACTIVE");
   assert.ok(plan); const created = plan as unknown as { monthlyMinor: number; billingDay: number; firstDueAt: Date };
-  assert.equal(created.monthlyMinor, 150000); assert.equal(created.billingDay, Number(localDate.slice(-2))); assert.equal(created.firstDueAt.toISOString().slice(0, 10), localDate);
-  assert.equal(periods[0].periodMonth, localDate.slice(0, 7)); assert.equal(periods[0].dueAt.toISOString().slice(0, 10), localDate);
+  assert.equal(created.monthlyMinor, 150000); assert.equal(created.billingDay, 7); assert.equal(created.firstDueAt.toISOString().slice(0, 10), `${localDate.slice(0, 7)}-07`);
+  assert.equal(periods[0].periodMonth, localDate.slice(0, 7)); assert.equal(periods[0].dueAt.toISOString().slice(0, 10), `${localDate.slice(0, 7)}-07`);
   assert.equal(payments.length, 1); assert.equal(payments[0].periodId, periods[0].id); assert.equal(payments[0].amountMinor, 150000); assert.equal(payments[0].method, "CASH"); assert.equal(payments[0].receivedAt.toISOString().slice(0, 10), localDate);
   const view = await snapshot(tx as unknown as Prisma.TransactionClient, "order");
   assert.equal(view?.periods[0].status, "PAID"); assert.equal(view?.periods[0].paidMinor, 150000);
