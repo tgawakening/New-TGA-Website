@@ -43,5 +43,5 @@ async function Content({ userId, recordingId }: { userId: string; recordingId: s
   // The student's own notes for this recording, scoped by its id: lib/notes/policy
   // independently re-checks that the student may watch it.
   const note = await studentNote(userId, recordingId);
-  return <RecordingView data={data} notes={note === undefined ? null : <ClassNotesLive sessionId={recordingId} note={note} timeZone={timeZone ?? undefined} />} />;
+  return <RecordingView data={data} notes={note === undefined ? null : <ClassNotesLive userId={userId} sessionId={recordingId} note={note} timeZone={timeZone ?? undefined} />} />;
 }

@@ -91,6 +91,17 @@ Changed:
 - `app/(app)/preview/classwork/page.tsx`, `preview-clients.tsx`: design previews
 - `package.json`: `test:class-notes`
 
+## Unsaved drafts (`lib/notes/draft.ts`)
+
+- Typed text is kept in the browser's `localStorage` on every change, keyed by student id and session (or recording) id. Files are not part of the draft.
+- On load, a draft is restored into the editor. If the note was saved again after the draft was started, the student chooses between the two.
+- The draft is removed only by a confirmed save, by Cancel, or when the student keeps the saved notes instead.
+- Each save sends the version it was started from (`base`). The server refuses to overwrite a newer note.
+
+## "Notes" tasks
+
+Tasks of type `notes` are hidden from a student who has handed nothing in for them (`hiddenFromStudent` in `lib/classwork/status.ts`). Staff views are unchanged.
+
 ## Screenshots
 
 All are in `screenshots/`, named `{screen}-{desktop|mobile}-{light|dark}.png`. Desktop shots are full page. Mobile shots are the 390 px phone viewport.

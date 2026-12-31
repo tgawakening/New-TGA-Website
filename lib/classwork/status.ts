@@ -70,6 +70,15 @@ export function studentMaySubmit(row: { status: unknown; reviewOutcome: unknown 
   return status === "RELEASED" && parseOutcome(row.reviewOutcome) === "REVISE";
 }
 
+/**
+ * Students write their notes in "Your notes" on the class page, so a "notes"
+ * task is hidden from them unless they already handed something in for it.
+ * Staff still see every task.
+ */
+export function hiddenFromStudent(task: { type?: unknown; submissions: readonly unknown[] }) {
+  return parseTaskType(task.type) === "notes" && task.submissions.length === 0;
+}
+
 /** Labels staff see, in workflow order. */
 export const STAFF_STATUS_LABEL: Record<SubmissionStatus, string> = {
   SUBMITTED: "Submitted",

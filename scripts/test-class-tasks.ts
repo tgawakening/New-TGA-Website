@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import test, { before, beforeEach, mock } from "node:test";
 
 const file = (relative: string) => pathToFileURL(path.resolve(__dirname, relative)).href;
-type Row = { id: string; sessionId: string | null; recordingId: string | null; externalRecordingId: string | null; cohort: string | null; targetVisible: boolean; publishedAt: Date | null; title: string; body: string };
+type Row = { id: string; sessionId: string | null; recordingId: string | null; externalRecordingId: string | null; cohort: string | null; targetVisible: boolean; publishedAt: Date | null; title: string; body: string; type?: string | null };
 let rows: Row[] = [];
 let submissions: { taskId: string; studentId: string; answer: string; link: string | null; submittedAt: Date }[] = [];
 let studentWhere = "";
@@ -101,4 +101,14 @@ test("hand-in without typed notes: files or a Google Docs link, and earlier note
   await tasks.submitTask("studentB", "one", null, "https://drive.google.com/file/d/xyz/view");
   assert.equal(submissions[0].answer, "Legacy typed notes");
   assert.equal(submissions[0].link, "https://drive.google.com/file/d/xyz/view");
+});
+
+test("a notes task is hidden from a student with no submission, and kept for one who handed it in", async () => {
+  rows.push({ ...rows[0], id: "notes", type: "notes" }, { ...rows[0], id: "drawing", type: "drawing" });
+  submissions.push({ taskId: "notes", studentId: "studentB", answer: "My notes", link: null, submittedAt: new Date() });
+  assert.deepEqual((await tasks.studentTaskList("studentA")).map(t => t.id), ["one", "standalone", "drawing"], "untyped and other types stay");
+  assert.equal(await tasks.studentTaskDetail("studentA", "notes"), null);
+  assert.equal((await tasks.studentTaskDetail("studentA", "drawing"))?.id, "drawing");
+  assert.ok((await tasks.studentTaskList("studentB")).some(t => t.id === "notes"));
+  assert.equal((await tasks.studentTaskDetail("studentB", "notes"))?.submissions[0].answer, "My notes");
 });

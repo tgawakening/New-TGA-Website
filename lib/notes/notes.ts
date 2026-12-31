@@ -49,14 +49,18 @@ export function cleanBody(value: unknown) {
  * (ids of any other note are ignored), and deletes the note when it ends up
  * with neither text nor files. Returns the new file ids (to queue previews)
  * and the removed files (to delete their objects once the write committed).
+ * `base` is the updatedAt of the note the student started from ("" for none):
+ * a note saved again since then is never overwritten.
  */
-export async function saveStudentNote(userId: string, sessionId: string, input: { body: unknown; add: VerifiedUpload[]; remove: string[] }) {
+export async function saveStudentNote(userId: string, sessionId: string, input: { body: unknown; base?: unknown; add: VerifiedUpload[]; remove: string[] }) {
   const ref = await studentNoteSession(userId, sessionId);
   if (!ref) throw new NotesError("This class is not available.");
   const body = cleanBody(input.body);
   const remove = input.remove.filter(isId);
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.classNote.findUnique({ where: { sessionId_studentUserId: { sessionId, studentUserId: userId } }, select: { id: true } });
+    const existing = await tx.classNote.findUnique({ where: { sessionId_studentUserId: { sessionId, studentUserId: userId } }, select: { id: true, updatedAt: true } });
+    if (existing && typeof input.base === "string" && input.base !== existing.updatedAt.toISOString())
+      throw new NotesError("These notes were saved from another tab or device after you opened them, so nothing was changed. Your text is still here. Reload the page to choose which to keep.");
     const removed = existing && remove.length ? await tx.classNoteFile.findMany({ where: { noteId: existing.id, id: { in: remove } }, select: { id: true, fileKey: true } }) : [];
     if (removed.length) await tx.classNoteFile.deleteMany({ where: { noteId: existing!.id, id: { in: removed.map((f) => f.id) } } });
     const kept = existing ? await tx.classNoteFile.count({ where: { noteId: existing.id } }) : 0;

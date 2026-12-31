@@ -184,3 +184,17 @@ test("staff read every class's notes and can filter by student", async () => {
   assert.deepEqual((await notes.notesIndex(staff!, { cohort: "other-batch" })).students.map((s) => s.name), ["Omar"]);
   assert.equal(all.sessions.find((s) => s.id === "s1")?.teacher, "Ustadh Kareem");
 });
+
+test("a save started from an older version never overwrites a newer saved note", async () => {
+  await notes.saveStudentNote("amina", "s1", { body: "First", base: "", add: [], remove: [] });
+  const base = (await notes.studentNote("amina", "s1"))!.updatedAt;
+  await notes.saveStudentNote("amina", "s1", { body: "Second", base, add: [], remove: [] });
+  // The fake clock may not have moved between two saves; make the newer version distinct.
+  table("classNote")[0].updatedAt = new Date(Date.parse(base) + 5000);
+  for (const stale of [base, ""]) await assert.rejects(notes.saveStudentNote("amina", "s1", { body: "Old draft", base: stale, add: [upload("x")], remove: [] }), /another tab or device/);
+  assert.equal((await notes.studentNote("amina", "s1"))?.body, "Second");
+  assert.equal(table("classNoteFile").length, 0);
+  const current = (await notes.studentNote("amina", "s1"))!.updatedAt;
+  await notes.saveStudentNote("amina", "s1", { body: "Third", base: current, add: [], remove: [] });
+  assert.equal((await notes.studentNote("amina", "s1"))?.body, "Third");
+});

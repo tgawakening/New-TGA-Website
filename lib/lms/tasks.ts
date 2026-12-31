@@ -2,7 +2,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sirahStudentCohortAccess } from "./access";
-import { studentMaySubmit } from "@/lib/classwork/status";
+import { hiddenFromStudent, studentMaySubmit } from "@/lib/classwork/status";
 import { checkHandinLink } from "@/lib/classwork/handin-link";
 
 const marker = "video/x-external-recording";
@@ -53,21 +53,23 @@ export function visibleWhere(cohortId: string, now: Date): Prisma.LmsTaskWhereIn
 export async function studentTaskList(studentId: string, now = new Date()) {
   const access = await sirahStudentCohortAccess(studentId, now);
   if (!access.allowed || !access.cohortId || !(await tasksAvailable())) return [];
-  return prisma.lmsTask.findMany({
+  const tasks = await prisma.lmsTask.findMany({
     where: visibleWhere(access.cohortId, now),
     select: { id: true, title: true, type: true, dueAt: true, sessionId: true, recordingId: true, externalRecordingId: true, submissions: { where: { studentId }, select: { submittedAt: true, status: true, reviewOutcome: true } } },
     orderBy: { createdAt: "asc" },
   });
+  return tasks.filter((task) => !hiddenFromStudent(task));
 }
 
 export async function studentTaskDetail(studentId: string, taskId: string, now = new Date()) {
   if (!idPattern.test(taskId)) return null;
   const access = await sirahStudentCohortAccess(studentId, now);
   if (!access.allowed || !access.cohortId || !(await tasksAvailable())) return null;
-  return prisma.lmsTask.findFirst({
+  const task = await prisma.lmsTask.findFirst({
     where: { id: taskId, ...visibleWhere(access.cohortId, now) },
-    select: { id: true, title: true, body: true, submissions: { where: { studentId }, select: { answer: true, link: true, submittedAt: true, attachments: { select: { id: true, filename: true } } } } },
+    select: { id: true, title: true, body: true, type: true, submissions: { where: { studentId }, select: { answer: true, link: true, submittedAt: true, attachments: { select: { id: true, filename: true } } } } },
   });
+  return task && !hiddenFromStudent(task) ? task : null;
 }
 
 /**
