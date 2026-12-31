@@ -9,7 +9,7 @@ import { DEFAULT_SIRAH_CYCLE as C, startCycle } from "../lib/sirah/billing-cycle
 import { SIRAH_BATCH, SIRAH_SLUG } from "../lib/sirah/catalog";
 import { ledgerCatchUpEventId, sirahOrderReceivedMoney } from "../lib/sirah/course-revenue";
 import { paymentPlanPeriods } from "../lib/sirah/payment-plan";
-import { PLAN_REANCHORED_ACTION, reanchorPlan, withPlanDates } from "../lib/sirah/plan-reanchor";
+import { orderCohortDates, PLAN_REANCHORED_ACTION, reanchorPlan, withPlanDates } from "../lib/sirah/plan-reanchor";
 
 installFakePrisma({ rowLocks: true });
 const pk = (iso: string) => new Date(`${iso}+05:00`), utc = (day: string) => new Date(`${day}T00:00:00Z`);
@@ -86,13 +86,75 @@ test("course revenue reads the same after the move: every payment matched, none 
   assert.deepEqual(revenue(), { received: 900000, ambiguous: 0 });
 });
 
+/** Added by staff as paid in cash: no cohort cycle and no end to the order's own access. */
+const NO_CYCLE: Row = { method: "CASH", cycleBillingDay: null, cycleGraceDay: null, cycleFirstDueAt: null, accessEndsAt: null, programmeEnd: utc("2027-11-28"), nextBillingAt: utc("2026-12-28") };
+const orderOf = (id: string) => table("sirahOrder").find((row) => row.id === id)!;
+const canOpen = async (id: string, now: Date) => (await import("../services/sirah-plan-access.service")).canAccessSirahWithPlan(orderOf(id) as never, now);
+function pay(id: string, month: string, at: Date) {
+  table("sirahPaymentPeriod").push({ id: `${id}-${month}`, planId: `p-${id}`, periodMonth: month, dueAt: utc(`${month}-07`), amountMinor: 300000, arrearsPartMinor: 0 });
+  table("sirahLedgerPayment").push({ id: `l-${id}-${month}`, orderId: id, periodId: `${id}-${month}`, amountMinor: 300000, currency: "PKR", method: "CASH", receivedAt: at });
+}
+
+test("an order with no cohort cycle joins it: the November payer is out, December's payer and a pay-later student stay", async () => {
+  student("november", "2026-11-28", ["2026-11"], NO_CYCLE);
+  student("december", "2026-11-28", ["2026-11", "2026-12"], NO_CYCLE);
+  student("bank", "2026-11-28", ["2026-11", "2026-12"], { ...NO_CYCLE, method: "BANK_TRANSFER" });
+  student("grace", "2026-11-28", ["2026-11"], { ...NO_CYCLE, graceAccessUntil: JAN_20 });
+  student("archived", "2026-11-28", ["2026-11"], { ...NO_CYCLE, archivedAt: DEC_20 });
+  student("excluded", "2026-11-28", ["2026-11"], { ...NO_CYCLE, excludedAt: DEC_20 });
+  const untouched = stored(), expected = { november: "DUE+ PENDING-", december: "PAID+ PAID+", grace: "PAY_LATER+ PAY_LATER+" };
+  // BANK_TRANSFER with no cycle runs a month from the sign-up day: over by 1 January, when the plan alone gives access.
+  assert.deepEqual(await outcome(DEC_20), { ...expected, bank: "PAID+ PAID+" });
+  assert.deepEqual(await outcome(JAN_1), { ...expected, bank: "PAID+ PAID+" });
+  assert.equal(stored(), untouched, "a dry run writes nothing");
+
+  const payments = JSON.stringify(table("sirahLedgerPayment")), others = JSON.stringify([orderOf("archived"), orderOf("excluded")]);
+  assert.equal(await service.applyPlanReanchor(JAN_1), 4);
+  assert.equal(JSON.stringify(table("sirahLedgerPayment")), payments);
+  assert.equal(JSON.stringify([orderOf("archived"), orderOf("excluded")]), others);
+  const dates = (id: string) => { const row = orderOf(id); return [row.cycleBillingDay, row.cycleGraceDay, row.cycleFirstDueAt, row.nextBillingAt, row.accessEndsAt, row.paidCount, row.paymentState, row.enrolmentState]; };
+  const due = pk("2026-12-07T00:00:00");
+  assert.deepEqual(dates("november"), [7, 15, due, due, pk("2026-12-16T00:00:00"), 1, "PAID", "ACTIVE"]);
+  // Paid through December on the plan, though the order itself counts one payment.
+  assert.deepEqual(dates("december"), [7, 15, due, pk("2027-01-07T00:00:00"), pk("2027-01-16T00:00:00"), 1, "PAID", "ACTIVE"]);
+  const audit = table("sirahAudit").find((row) => row.orderId === "november")!.detail as { order: { before: Row } };
+  assert.equal(String(audit.order.before.nextBillingAt).slice(0, 10), "2026-12-28");
+  assert.equal(await service.applyPlanReanchor(JAN_1), 0);
+});
+
+test("afterwards the plan decides: paying a month opens the course, not paying closes it after the grace day", async () => {
+  student("november", "2026-11-28", ["2026-11"], NO_CYCLE);
+  student("december", "2026-11-28", ["2026-11", "2026-12"], NO_CYCLE);
+  await service.applyPlanReanchor(JAN_1);
+  assert.equal(await canOpen("november", JAN_1), false);
+  pay("november", "2026-12", JAN_1);
+  assert.equal(await canOpen("november", JAN_1), true, "December paid late, before January's grace day");
+  assert.equal(await canOpen("december", pk("2027-01-15T23:00:00")), true);
+  assert.equal(await canOpen("december", JAN_20), false);
+  pay("december", "2027-01", JAN_20);
+  assert.equal(await canOpen("december", JAN_20), true, "the order's own dates have passed; the plan is paid");
+});
+
+test("orders left as they are: on the cycle already, charged by a provider, or with nothing counted on them", () => {
+  const plan = { billingDay: 7, firstDueAt: utc("2026-11-07"), monthlyMinor: 1, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null, periods: [] };
+  const order = { plan: "MONTHLY", paidCount: 1, providerSubscriptionId: null, programmeStart: utc("2026-12-02") };
+  const dates = (over: object, paidAt: Date | null = null) => orderCohortDates({ ...order, ...over }, plan, paidAt, C, JAN_1);
+  assert.equal(dates(startCycle(JAN_1, C)), null);
+  assert.equal(dates({ providerSubscriptionId: "sub" }), null);
+  assert.equal(dates({ paidCount: 0 }), null);
+  // Entered in December, but the plan's first month is November: that is what was paid.
+  assert.deepEqual(dates({})!.nextBillingAt, pk("2026-12-07T00:00:00"));
+  assert.deepEqual(dates({ paidCount: 2 })!.nextBillingAt, pk("2027-01-07T00:00:00"));
+  assert.deepEqual(dates({ paidCount: 12 })!.nextBillingAt, null);
+});
+
 test("one unexpected result stops the whole run", async () => {
   student("november", "2026-11-30", ["2026-11"]);
   student("cash", "2026-11-27", ["2026-11"], { method: "CASH", accessEndsAt: null }); // no paid-through limit of its own
   student("left", "2026-11-27", ["2026-11"], { enrolmentState: "CANCELLED", cancelledAt: DEC_20, leftType: "LEFT_BY_CHOICE" });
   student("later", "2026-11-27", ["2026-11"], { graceAccessUntil: JAN_20 });
   const untouched = stored(), result = await outcome(DEC_20);
-  assert.deepEqual([result.november, result.cash, result.left, result.later], ["DUE+ PENDING-", "DUE+ DUE+ STOP", "LEFT- LEFT- STOP", "PAY_LATER+ PAY_LATER+ STOP"]);
+  assert.deepEqual([result.november, result.cash, result.left, result.later], ["DUE+ PENDING-", "DUE+ DUE+ STOP", "LEFT- LEFT- STOP", "PAY_LATER+ PAY_LATER+"]);
   await assert.rejects(service.applyPlanReanchor(DEC_20), /Nothing was written.*REF-cash/);
   assert.equal(stored(), untouched);
 });

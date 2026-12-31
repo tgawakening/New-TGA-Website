@@ -35,7 +35,7 @@ test("legacy maintenance excludes plan-approved orders from its end and renewal 
   // (migration) they follow the cohort cycle, approval audit or not.
   const onPlanApproval = { audits: { some: { action: "MONTHLY_PLAN_ACCESS_APPROVED" } }, paymentPlan: { isNot: null } };
   assert.deepEqual(endedConditions.find((item) => "accessEndsAt" in item)?.NOT, [onPlanApproval, {
-    paymentPlan: { isNot: null }, plan: "MONTHLY", method: { in: ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] }, paidCount: { gt: 0 },
+    paymentPlan: { isNot: null }, plan: "MONTHLY", OR: [{ method: { in: ["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] } }, { providerSubscriptionId: null }], paidCount: { gt: 0 },
     cancelledAt: null, paymentState: { notIn: ["REFUNDED", "REFUND_PENDING"] },
   }]);
   assert.equal(endedConditions.find((item) => "programmeEnd" in item)?.NOT, undefined);
