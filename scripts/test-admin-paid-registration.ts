@@ -78,8 +78,8 @@ test("each supported payment method records its real provider and active course 
     assert.equal(table("sirahOrder")[0].ledgerFeeMinor, null);
     assert.equal(table("sirahPaymentPlan").length, 1);
     assert.equal(table("sirahPaymentPlan")[0].monthlyMinor, 1200000);
-    assert.equal(table("sirahPaymentPlan")[0].billingDay, Number(paymentDate.slice(-2)));
-    assert.equal((table("sirahPaymentPlan")[0].firstDueAt as Date).toISOString().slice(0, 10), paymentDate);
+    assert.equal(table("sirahPaymentPlan")[0].billingDay, 7, "the cohort day, not the sign-up day");
+    assert.equal((table("sirahPaymentPlan")[0].firstDueAt as Date).toISOString().slice(0, 10), `${paymentDate.slice(0, 7)}-07`);
     assert.equal(table("sirahLedgerPayment")[0].periodId, table("sirahPaymentPeriod")[0].id);
     assert.equal(confirmation.canAccessSirah(table("sirahOrder")[0] as Parameters<typeof confirmation.canAccessSirah>[0]), true);
   }

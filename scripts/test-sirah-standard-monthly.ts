@@ -6,6 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { startCycle } from "../lib/sirah/billing-cycle";
+import { sirahOrderReceivedMoney } from "../lib/sirah/course-revenue";
 import { currentCycle, shownDueDate } from "../lib/sirah/current-cycle";
 import {
   flatAgreedAtRegistration,
@@ -275,6 +276,25 @@ test("group B revenue is unchanged: the ledger months become events, each still 
   assert.deepEqual(revenue.before, { received: { PKR: 400000 }, ambiguous: {} });
   assert.deepEqual(revenue.after, { received: { PKR: 400000 }, ambiguous: {} });
   assert.equal(revenue.paired, true);
+});
+
+test("a migrated month stays paired with its own ledger row when the next payment lands the day after it", () => {
+  // The calendar case: a month paid on 1 January (Pakistan), the next paid in the LMS hours later, same amount and method.
+  const row = (id: string, at: string) => ({ id, method: "EASYPAISA", amountMinor: 200000, currency: "PKR", receivedAt: new Date(at) });
+  const paid = (id: string, at: string) => ({ id, provider: "EASYPAISA", amountMinor: 200000, currency: "PKR", createdAt: new Date(at), kind: "RENEWAL" });
+  const rows = [row("l-1", "2026-12-05T12:00:00Z"), row("l-2", "2026-12-31T19:00:00Z")];
+  const counted = rows.map((item) => paid(ledgerCatchUpEventId(item.id), item.receivedAt.toISOString()));
+  const inApp = paid("manual:in-app", "2026-12-31T21:31:00Z");
+  const totals = (events: typeof counted, ledger = rows) => {
+    const money = sirahOrderReceivedMoney(events, ledger);
+    return [money.received.reduce((sum, item) => sum + item.amountMinor, 0), money.ambiguous.map((item) => item.id)];
+  };
+  assert.deepEqual(totals([...counted, inApp]), [600000, []]);
+  // Without a link nothing proves which payment a row is: still left for review.
+  assert.deepEqual(totals([...counted, inApp], [...rows, row("l-3", "2026-12-31T20:00:00Z")]), [600000, ["l-3"]]);
+  assert.deepEqual(totals([counted[0], { ...counted[1], id: "admin-paid:other" }, inApp]), [600000, ["l-2"]]);
+  // A row edited since no longer agrees with its event.
+  assert.deepEqual(totals([...counted, inApp], [rows[0], { ...rows[1], amountMinor: 150000 }]), [600000, ["l-2"]]);
 });
 
 test("after migration the card date, the stored date and the early-pay date are one instant, at every agreed amount", () => {

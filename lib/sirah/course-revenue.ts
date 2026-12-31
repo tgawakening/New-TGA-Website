@@ -55,24 +55,40 @@ export function revenueEntriesMatch(entry: RevenueLedger, event: RevenueEvent) {
   return entry.currency === event.currency && entry.amountMinor === event.amountMinor && ledgerMethod(entry.method) === ledgerMethod(event.provider) && Math.abs(entry.receivedAt.getTime() - event.createdAt.getTime()) < 2 * REVENUE_DAY;
 }
 
+/** Id of the event that counts one ledger row on its order. It names the row,
+ * so the two are known to be one payment. */
+export const ledgerCatchUpEventId = (ledgerPaymentId: string) => `admin-paid:ledger:${ledgerPaymentId}`;
+
 /** What one order contributes to course revenue: each received payment event
  * once, ledger rows only when they are not a known duplicate of an event,
  * and ledger rows that may or may not be the same money as an event kept
- * apart as `ambiguous` for staff review. Refunds are handled by the caller. */
+ * apart as `ambiguous` for staff review. A row and the event that names it are
+ * one payment, whatever else was paid around the same day. Refunds are handled
+ * by the caller. */
 export function sirahOrderReceivedMoney(events: RevenueEvent[], ledgerPayments: RevenueLedger[]) {
   const receivedEvents = events.filter((event) => event.kind !== "REFUND");
   const received: { currency: string; provider: string; amountMinor: number; at: Date }[] = [];
   const ambiguous: RevenueLedger[] = [];
+  const named = new Map<RevenueEvent, RevenueLedger>();
+  for (const entry of ledgerPayments) {
+    const event = receivedEvents.find((item) => item.id === ledgerCatchUpEventId(entry.id));
+    if (event && revenueEntriesMatch(entry, event)) named.set(event, entry);
+  }
+  const namedRows = new Set(named.values());
+  // Only what no link settles is compared by amount, method and date.
+  const openEvents = receivedEvents.filter((event) => !named.has(event));
+  const openRows = ledgerPayments.filter((entry) => !namedRows.has(entry));
   for (const event of receivedEvents) {
-    const matches = ledgerPayments.filter((entry) => revenueEntriesMatch(entry, event));
-    const at = event.id.startsWith("admin-paid:") && matches.length === 1 && receivedEvents.filter((other) => revenueEntriesMatch(matches[0], other)).length === 1 ? matches[0].receivedAt : event.createdAt;
+    const row = named.get(event);
+    const matches = openRows.filter((entry) => revenueEntriesMatch(entry, event));
+    const at = row ? row.receivedAt : event.id.startsWith("admin-paid:") && matches.length === 1 && openEvents.filter((other) => revenueEntriesMatch(matches[0], other)).length === 1 ? matches[0].receivedAt : event.createdAt;
     received.push({ currency: event.currency, provider: event.provider, amountMinor: event.amountMinor, at });
   }
-  for (const entry of ledgerPayments) {
-    const matches = receivedEvents.filter((event) => revenueEntriesMatch(entry, event));
+  for (const entry of openRows) {
+    const matches = openEvents.filter((event) => revenueEntriesMatch(entry, event));
     // Staff-created paid registrations write both records atomically; a
     // unique match is a known duplicate, not additional revenue.
-    if (matches.length === 1 && matches[0].id.startsWith("admin-paid:") && ledgerPayments.filter((other) => revenueEntriesMatch(other, matches[0])).length === 1) continue;
+    if (matches.length === 1 && matches[0].id.startsWith("admin-paid:") && openRows.filter((other) => revenueEntriesMatch(other, matches[0])).length === 1) continue;
     // The legacy ledger has no link proving whether other entries on this
     // order are the same money as an event. Keep them visible for review.
     if (receivedEvents.length) { ambiguous.push(entry); continue; }

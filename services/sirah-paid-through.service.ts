@@ -5,6 +5,7 @@ import { billingMonthKey, billingMonthWindow } from "@/lib/sirah/billing-cycle";
 import { sirahBehind, sirahPaidThrough } from "@/lib/sirah/paid-through";
 import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
 import { publicSirahCohort } from "./sirah-cohort.service";
+import type { SirahReadDb } from "./sirah-plan-access.service";
 
 /**
  * The students who have paid for some months but not the billing month that
@@ -13,10 +14,10 @@ import { publicSirahCohort } from "./sirah-cohort.service";
  * who owes a month reads this, so the badge, the Overview, the filters and the
  * register sheet agree. Read only.
  */
-export async function sirahOwedMonths(where: Prisma.SirahOrderWhereInput, monthStart: Date, now: Date): Promise<Map<string, string>> {
-  const cohort = await publicSirahCohort();
+export async function sirahOwedMonths(where: Prisma.SirahOrderWhereInput, monthStart: Date, now: Date, db: SirahReadDb = prisma): Promise<Map<string, string>> {
+  const cohort = await publicSirahCohort(db);
   const cycle = { billingDay: cohort.billingDay, graceDay: cohort.graceDay };
-  const orders = await prisma.sirahOrder.findMany({
+  const orders = await db.sirahOrder.findMany({
     where: { AND: [where, { plan: "MONTHLY", providerSubscriptionId: null, cancelledAt: null, enrolmentState: { in: ["ACTIVE", "PENDING"] } }] },
     select: {
       id: true, plan: true, paidCount: true, paymentState: true, enrolmentState: true, pricingVersion: true, amountMinor: true,
@@ -25,7 +26,7 @@ export async function sirahOwedMonths(where: Prisma.SirahOrderWhereInput, monthS
     },
   });
   if (!orders.length) return new Map();
-  const plans = new Map((await prisma.sirahPaymentPlan.findMany({
+  const plans = new Map((await db.sirahPaymentPlan.findMany({
     where: { orderId: { in: orders.map((order) => order.id) } },
     include: { periods: { include: { payments: { select: { amountMinor: true } } } } },
   })).map((plan) => [plan.orderId, plan]));
