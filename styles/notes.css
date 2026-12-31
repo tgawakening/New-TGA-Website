@@ -1,0 +1,38 @@
+/* A class note's formatted text: the same in the editor (components/notes/
+ * notes-editor) and wherever it is read (components/notes/note-content).
+ * Each list item is indented on its own reading side, so Urdu, Arabic and
+ * English items can share a list. */
+.note-content { line-height: 1.7; overflow-wrap: anywhere; }
+.note-content > * + * { margin-top: 0.5rem; }
+.note-content p { min-height: 1.7em; }
+.note-content [dir="rtl"] { text-align: right; line-height: 2; }
+.note-content [dir="ltr"] { text-align: left; }
+.note-content h2, .note-content h3 { font-family: inherit; font-weight: 700; line-height: 1.35; }
+.note-content h2 { margin-top: 1rem; font-size: 1.3em; }
+.note-content h3 { margin-top: 0.75rem; font-size: 1.12em; }
+.note-content > :first-child { margin-top: 0; }
+.note-content strong { font-weight: 700; }
+.note-content em { font-style: italic; }
+.note-content u { text-underline-offset: 0.2em; }
+.note-content mark { border-radius: 0.2em; background: #ffe58f; color: #22251d; box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 0.08em 0.12em; }
+.note-content ul, .note-content ol { list-style: none; margin-inline: 0; padding: 0; }
+.note-content li { margin-inline-start: 1.6rem; }
+.note-content li + li { margin-top: 0.15rem; }
+.note-content ul:not([data-type="taskList"]) > li { list-style: disc outside; }
+.note-content ol > li { list-style: decimal outside; }
+.note-content li::marker { color: var(--primary); }
+.note-content ul[data-type="taskList"] > li { display: flex; gap: 0.6rem; margin-inline-start: 0; }
+.note-content ul[data-type="taskList"] > li > label { display: inline-flex; height: 1.7em; flex: none; align-items: center; }
+.note-content ul[data-type="taskList"] > li[dir="rtl"] > label { height: 2em; }
+.note-content ul[data-type="taskList"] > li > div { min-width: 0; flex: 1; }
+.note-content input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: var(--primary); }
+.note-content ul[data-type="taskList"] > li[data-checked="true"] > div { color: var(--muted-foreground); }
+.note-content blockquote { border-inline-start: 3px solid var(--primary); padding-inline-start: 0.9rem; }
+.note-time { display: inline-flex; align-items: center; gap: 0.3em; direction: ltr; unicode-bidi: isolate; margin-inline: 0.1em; border-radius: 999px; background: var(--brand-soft); padding: 0.05em 0.6em 0.05em 0.5em; color: var(--accent-foreground); font-size: 0.86em; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.6; white-space: nowrap; }
+.note-time::before { content: ""; border-block: 0.32em solid transparent; border-inline-start: 0.5em solid currentColor; }
+.ProseMirror .note-time { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.ProseMirror .note-time:hover { text-decoration: underline; }
+.ProseMirror.note-content { min-height: 100%; outline: none; caret-color: var(--primary); }
+.ProseMirror p.is-editor-empty:first-child::before { float: left; height: 0; color: var(--muted-foreground); content: attr(data-placeholder); pointer-events: none; }
+.notes-toolbar { scrollbar-width: none; }
+.notes-toolbar::-webkit-scrollbar { display: none; }

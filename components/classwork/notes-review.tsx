@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { ArrowLeftIcon, ArrowRightIcon, CalendarIcon, EyeIcon, FileTextIcon, NotebookTextIcon, UserRoundIcon, UsersIcon } from "lucide-react";
 import type { NotesIndexData, SessionNotesData } from "@/lib/notes/notes";
+import { isEmptyDoc } from "@/lib/notes/doc";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/app/empty-state";
+import { NoteContent } from "@/components/notes/note-content";
 import { FileTile } from "@/components/files/file-tile";
 import { NOTE_SOURCE, PreviewSourceProvider, type PreviewSource } from "@/components/files/preview-source";
 
@@ -228,7 +230,7 @@ export function SessionNotes({
                       Updated <time dateTime={n.updatedAt}>{fmt.stamp(n.updatedAt)}</time>
                     </span>
                   </div>
-                  {n.body ? <div className="rounded-md bg-muted p-4 text-base leading-relaxed whitespace-pre-wrap text-pretty">{n.body}</div> : <p className="text-base text-muted-foreground">No written notes, only files.</p>}
+                  {!isEmptyDoc(n.doc) ? <NoteContent doc={n.doc} className="rounded-md bg-muted p-4 text-base" /> : <p className="text-base text-muted-foreground">No written notes, only files.</p>}
                   {n.files.length > 0 && (
                     <ul className="grid gap-3 sm:grid-cols-2" aria-label={`${n.studentName}'s note files`}>
                       {n.files.map((f) => (

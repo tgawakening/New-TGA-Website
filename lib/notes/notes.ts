@@ -1,28 +1,39 @@
 import "server-only";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { buildPreviewPayload, PREVIEW_URL_SECONDS } from "@/lib/files/preview-payload";
 import { parsePreviewStatus } from "@/lib/files/preview-status";
 import { fileStore } from "@/lib/files/storage";
 import { removeTargetPreviewObjects, retryTargetPreview } from "@/lib/files/preview-pipeline";
 import { deletePrivateAttachment } from "@/lib/sirah/direct-upload";
-import { isId, type Reviewer } from "@/lib/classwork/policy";
+import { isId, studentCohort, type Reviewer } from "@/lib/classwork/policy";
+import { lmsContentAvailable } from "@/lib/lms/content";
+import { studentStandaloneRecordings } from "@/lib/lms/external-recordings";
+import { cleanDoc, docFromText, isEmptyDoc, MAX_NOTE_JSON, MAX_NOTE_TEXT, noteHash, noteText, type NoteDoc } from "./doc";
 import { noteFileAccess, reviewerMayReadSession, reviewerSessionIds, studentNoteSession } from "./policy";
 
 /* Student class notes: one ClassNote per student per class (LmsSession) or
  * standalone recording (LmsResource id, kept in ClassNote.sessionId),
- * holding a typed body and/or up to MAX_NOTE_FILES uploaded files. Every
+ * holding formatted text and/or up to MAX_NOTE_FILES uploaded files. Every
  * function here runs its lib/notes/policy check FIRST. */
 
 export const MAX_NOTE_FILES = 10;
-export const MAX_NOTE_BODY = 20_000;
 
 export class NotesError extends Error {}
 
 export type NoteFile = { id: string; fileName: string; contentType: string; sizeBytes: number };
-export type StudentNote = { id: string; body: string; updatedAt: string; files: NoteFile[] };
+export type StudentNote = { id: string; doc: NoteDoc; updatedAt: string; files: NoteFile[] };
 
 const FILE_SELECT = { id: true, noteId: true, fileName: true, contentType: true, sizeBytes: true, createdAt: true } as const;
 const toFile = (f: { id: string; fileName: string; contentType: string; sizeBytes: number }): NoteFile => ({ id: f.id, fileName: f.fileName, contentType: f.contentType, sizeBytes: f.sizeBytes });
+
+/** The formatted note, or its plain text when it has none. `body` wins when the
+ * two differ: only code from before formatting writes it on its own. */
+function storedDoc(note: { body: string | null; content: unknown }): NoteDoc {
+  const body = note.body ?? "";
+  const doc = note.content ? cleanDoc(note.content) : null;
+  return doc && noteText(doc) === body.trim() ? doc : docFromText(body);
+}
 
 /* ---------- Student: own note only ---------- */
 
@@ -32,55 +43,108 @@ export async function studentNote(userId: string, sessionId: string): Promise<St
   const note = await prisma.classNote.findUnique({ where: { sessionId_studentUserId: { sessionId, studentUserId: userId } } });
   if (!note) return null;
   const files = await prisma.classNoteFile.findMany({ where: { noteId: note.id }, select: FILE_SELECT, orderBy: { createdAt: "asc" } });
-  return { id: note.id, body: note.body ?? "", updatedAt: note.updatedAt.toISOString(), files: files.map(toFile) };
+  return { id: note.id, doc: storedDoc(note), updatedAt: note.updatedAt.toISOString(), files: files.map(toFile) };
 }
 
 export type VerifiedUpload = { key: string; filename: string; type: string; size: number };
 
-export function cleanBody(value: unknown) {
-  const body = typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : "";
-  if (body.length > MAX_NOTE_BODY) throw new NotesError(`Notes can be up to ${MAX_NOTE_BODY.toLocaleString("en-GB")} characters.`);
-  return body;
+const noteKey = (sessionId: string, userId: string) => ({ sessionId_studentUserId: { sessionId, studentUserId: userId } });
+
+/** The note changed after the version this save was started from. */
+export class NoteConflictError extends Error {}
+
+/**
+ * Save the formatted text of the student's own note (one per student and
+ * class). `base` is the updatedAt of the version it was started from ("" for
+ * none): when the note has changed since, nothing is written. The check and
+ * the write are one statement, so two devices saving at once cannot both win.
+ * Returns the new version, or null when the note ended up with neither text
+ * nor files and is gone.
+ */
+export async function saveNoteDoc(userId: string, sessionId: string, input: { base: string; doc: unknown }): Promise<string | null> {
+  const ref = await studentNoteSession(userId, sessionId);
+  if (!ref) throw new NotesError("This class is not available.");
+  const doc = cleanDoc(input.doc);
+  const body = noteText(doc);
+  if (body.length > MAX_NOTE_TEXT || JSON.stringify(doc).length > MAX_NOTE_JSON) throw new NotesError(`These notes are too long to save. The limit is about ${MAX_NOTE_TEXT.toLocaleString("en-GB")} characters.`);
+  const empty = isEmptyDoc(doc);
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.classNote.findUnique({ where: noteKey(sessionId, userId) });
+    if (!existing) {
+      if (empty) return null;
+      try {
+        const created = await tx.classNote.create({ data: { sessionId, studentUserId: userId, body, content: doc as Prisma.InputJsonValue } });
+        return created.updatedAt.toISOString();
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new NoteConflictError();
+        throw error;
+      }
+    }
+    if (existing.updatedAt.toISOString() !== input.base) throw new NoteConflictError();
+    if (noteHash(storedDoc(existing)) === noteHash(doc)) return input.base;
+    const version = { id: existing.id, updatedAt: existing.updatedAt };
+    if (empty && !(await tx.classNoteFile.count({ where: { noteId: existing.id } }))) {
+      if (!(await tx.classNote.deleteMany({ where: version })).count) throw new NoteConflictError();
+      return null;
+    }
+    // Always later than the version it replaces, so versions never repeat.
+    const updatedAt = new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1));
+    const { count } = await tx.classNote.updateMany({ where: version, data: { body: empty ? null : body, content: doc as Prisma.InputJsonValue, updatedAt } });
+    if (!count) throw new NoteConflictError();
+    return updatedAt.toISOString();
+  });
 }
 
 /**
- * Create or update the student's own note for a class (upsert on session +
- * student). Adds the verified uploads, removes the listed files of THIS note
- * (ids of any other note are ignored), and deletes the note when it ends up
- * with neither text nor files. Returns the new file ids (to queue previews)
- * and the removed files (to delete their objects once the write committed).
- * `base` is the updatedAt of the note the student started from ("" for none):
- * a note saved again since then is never overwritten.
+ * Add the verified uploads to the student's own note and remove the listed
+ * files of THIS note (ids of any other note are ignored). The text and its
+ * version are left alone, so this never collides with autosave. Creates the
+ * note for a first file; deletes it when neither text nor files are left.
  */
-export async function saveStudentNote(userId: string, sessionId: string, input: { body: unknown; base?: unknown; add: VerifiedUpload[]; remove: string[] }) {
+export async function saveNoteFiles(userId: string, sessionId: string, input: { add: VerifiedUpload[]; remove: string[] }) {
   const ref = await studentNoteSession(userId, sessionId);
   if (!ref) throw new NotesError("This class is not available.");
-  const body = cleanBody(input.body);
   const remove = input.remove.filter(isId);
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.classNote.findUnique({ where: { sessionId_studentUserId: { sessionId, studentUserId: userId } }, select: { id: true, updatedAt: true } });
-    if (existing && typeof input.base === "string" && input.base !== existing.updatedAt.toISOString())
-      throw new NotesError("These notes were saved from another tab or device after you opened them, so nothing was changed. Your text is still here. Reload the page to choose which to keep.");
+    const existing = await tx.classNote.findUnique({ where: noteKey(sessionId, userId) });
     const removed = existing && remove.length ? await tx.classNoteFile.findMany({ where: { noteId: existing.id, id: { in: remove } }, select: { id: true, fileKey: true } }) : [];
     if (removed.length) await tx.classNoteFile.deleteMany({ where: { noteId: existing!.id, id: { in: removed.map((f) => f.id) } } });
     const kept = existing ? await tx.classNoteFile.count({ where: { noteId: existing.id } }) : 0;
     if (kept + input.add.length > MAX_NOTE_FILES) throw new NotesError(`A class's notes can have up to ${MAX_NOTE_FILES} files. Remove one to add another.`);
-    if (!body && kept + input.add.length === 0) {
-      if (existing) await tx.classNote.delete({ where: { id: existing.id } });
-      return { noteId: null, addedIds: [] as string[], removed };
+    if (kept + input.add.length === 0) {
+      if (existing && isEmptyDoc(storedDoc(existing))) await tx.classNote.delete({ where: { id: existing.id } });
+      return { addedIds: [] as string[], removed };
     }
-    const note = await tx.classNote.upsert({
-      where: { sessionId_studentUserId: { sessionId, studentUserId: userId } },
-      create: { sessionId, studentUserId: userId, body: body || null },
-      update: { body: body || null, updatedAt: new Date() },
-      select: { id: true },
-    });
+    const note = existing ?? (await tx.classNote.create({ data: { sessionId, studentUserId: userId, body: null } }));
     const addedIds: string[] = [];
     for (const file of input.add) {
       const row = await tx.classNoteFile.create({ data: { noteId: note.id, fileKey: file.key, fileName: file.filename.slice(0, 191), contentType: file.type, sizeBytes: file.size, previewStatus: "PENDING" }, select: { id: true } });
       addedIds.push(row.id);
     }
-    return { noteId: note.id, addedIds, removed };
+    return { addedIds, removed };
+  });
+}
+
+export type MyNote = { id: string; title: string; href: string; date: string; text: string; files: number; updatedAt: string };
+
+/** Every note the student keeps, newest first, for the classes and recordings
+ * they can open now (the rule of studentNoteSession). */
+export async function myNotes(userId: string, now = new Date()): Promise<MyNote[]> {
+  const cohortId = await studentCohort(userId, now);
+  if (!cohortId) return [];
+  const notes = await prisma.classNote.findMany({ where: { studentUserId: userId }, orderBy: { updatedAt: "desc" }, take: 500 });
+  if (!notes.length) return [];
+  const [sessions, recordings, counts] = await Promise.all([
+    prisma.lmsSession.findMany({ where: { id: { in: notes.map((n) => n.sessionId) }, cohortId }, select: { id: true, title: true, startsAt: true, status: true } }),
+    lmsContentAvailable().then((ok) => (ok ? studentStandaloneRecordings(userId, now) : [])),
+    fileCounts(notes.map((n) => n.id)),
+  ]);
+  const places = new Map<string, { title: string; href: string; date: Date }>();
+  for (const r of recordings) places.set(r.id, { title: r.title, href: `/classes/recordings/${encodeURIComponent(r.id)}`, date: r.createdAt });
+  for (const s of sessions) if (s.status !== "CANCELLED") places.set(s.id, { title: s.title, href: `/classes/${encodeURIComponent(s.id)}`, date: s.startsAt });
+  return notes.flatMap((n) => {
+    const place = places.get(n.sessionId);
+    return place ? [{ id: n.id, title: place.title, href: `${place.href}?notes=open`, date: place.date.toISOString(), text: noteText(storedDoc(n)), files: counts.get(n.id) ?? 0, updatedAt: n.updatedAt.toISOString() }] : [];
   });
 }
 
@@ -91,7 +155,7 @@ export async function deleteNoteFileObjects(removed: { id: string; fileKey: stri
 
 /* ---------- Staff and teachers: read-only review ---------- */
 
-export type ReviewNote = { id: string; studentId: string; studentName: string; body: string; createdAt: string; updatedAt: string; files: NoteFile[] };
+export type ReviewNote = { id: string; studentId: string; studentName: string; doc: NoteDoc; createdAt: string; updatedAt: string; files: NoteFile[] };
 export type NotesSessionRow = { id: string; title: string; startsAt: string; cohortId: string; teacher: string; notes: number; files: number; lastUpdatedAt: string };
 export type NotesIndexData = { sessions: NotesSessionRow[]; cohorts: string[]; students: { id: string; name: string }[] };
 export type SessionNotesData = { session: Omit<NotesSessionRow, "notes" | "files" | "lastUpdatedAt">; notes: ReviewNote[]; students: { id: string; name: string }[] };
@@ -170,7 +234,7 @@ export async function sessionNotes(reviewer: Reviewer, sessionId: string, studen
       id: n.id,
       studentId: n.studentUserId,
       studentName: name(n.studentUserId),
-      body: n.body ?? "",
+      doc: storedDoc(n),
       createdAt: n.createdAt.toISOString(),
       updatedAt: n.updatedAt.toISOString(),
       files: files.filter((f) => f.noteId === n.id).map(toFile),

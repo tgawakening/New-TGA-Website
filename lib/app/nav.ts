@@ -30,6 +30,7 @@ export type NavIcon =
   | "today"
   | "classroom"
   | "live"
+  | "notes"
   | "majlis"
   | "notifications"
   | "messages"
@@ -109,6 +110,7 @@ export function navFor(view: AppView, defaultView: AppView, flags: NavFlags = {}
       return [
         today,
         { id: "live", label: "Classes", subtitle: "Live sessions, recordings and tasks", href: "/classes", icon: "live", primary: true },
+        { id: "notes", label: "My notes", subtitle: "Your notes from every class", href: "/notes", icon: "notes" },
         { id: "classroom", label: "Classroom", subtitle: "Course notes, notices and resources", href: "/seerah/classroom", icon: "classroom", primary: true },
         majlis("/majlis"),
         { id: "messages", label: "Messages", subtitle: "Write to your teachers", href: "/seerah/classroom/messages", icon: "messages" },

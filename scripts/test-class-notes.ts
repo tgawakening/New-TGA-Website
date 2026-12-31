@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import test, { before, beforeEach, mock } from "node:test";
 import { installFakePrisma, table, tables } from "./fixtures/fake-prisma";
 installFakePrisma();
+import { docFromText, MAX_NOTE_TEXT, noteText } from "../lib/notes/doc";
 
 const file = (relative: string) => pathToFileURL(path.resolve(__dirname, relative)).href;
 let adminRole: "SUPER_ADMIN" | "MANAGER" | null = null;
@@ -29,6 +30,8 @@ mock.module(file("../lib/lms/access.ts"), {
     isAssignedHost: (who: { email: string } | null, host: { email: string; active: boolean }) => Boolean(who && host.active && who.email.trim().toLowerCase() === host.email.trim().toLowerCase()),
   },
 });
+mock.module(file("../lib/lms/content.ts"), { namedExports: { lmsContentAvailable: async () => true } });
+mock.module(file("../lib/lms/external-recordings.ts"), { namedExports: { studentStandaloneRecordings: async (userId: string) => (cohortOf[userId] ? [{ id: "rec1", title: "Welcome talk", createdAt: new Date("2026-11-01T10:00:00Z") }] : []) } });
 mock.module(file("../lib/files/preview-payload.ts"), {
   namedExports: {
     PREVIEW_URL_SECONDS: 600,
@@ -51,6 +54,13 @@ before(async () => {
   classwork = await import("../lib/classwork/policy");
 });
 
+/** Save text over whatever is saved now, and files, as the panel does. */
+const save = async (userId: string, sessionId: string, input: { body: string; add?: ReturnType<typeof upload>[]; remove?: string[] }) => {
+  const base = table("classNote").find((n) => n.sessionId === sessionId && n.studentUserId === userId)?.updatedAt as Date | undefined;
+  await notes.saveNoteDoc(userId, sessionId, { base: base?.toISOString() ?? "", doc: docFromText(input.body) });
+  return notes.saveNoteFiles(userId, sessionId, { add: input.add ?? [], remove: input.remove ?? [] });
+};
+const textOf = async (userId: string, sessionId: string) => { const note = await notes.studentNote(userId, sessionId); return note && noteText(note.doc); };
 const upload = (name: string) => ({ key: `uploads/${name}`, filename: `${name}.pdf`, type: "application/pdf", size: 1000 });
 const asStudent = (id: string) => (identity = { id, email: `${id}@example.test`, fullName: id[0].toUpperCase() + id.slice(1) });
 const asTeacher = async (email: string, cohorts: string[]) => {
@@ -93,42 +103,58 @@ test("a student may keep notes only for a non-cancelled class of their own paid 
   assert.equal(await policy.studentNoteSession("amina", "s-off"), null, "a cancelled class");
   assert.equal(await policy.studentNoteSession("unpaid", "s1"), null, "not paid + active");
   assert.equal(await policy.studentNoteSession("amina", "../s1"), null, "not an id");
-  await assert.rejects(notes.saveStudentNote("amina", "s-other", { body: "x", add: [], remove: [] }), /not available/);
+  await assert.rejects(notes.saveNoteDoc("amina", "s-other", { base: "", doc: docFromText("x") }), /not available/);
+  await assert.rejects(notes.saveNoteFiles("amina", "s-other", { add: [upload("x")], remove: [] }), /not available/);
+  assert.equal(table("classNote").length, 0);
 });
 
-test("one note per student per class: saving again updates the same row", async () => {
-  const first = await notes.saveStudentNote("amina", "s1", { body: "  Hijrah \r\n dates  ", add: [upload("a1")], remove: [] });
-  const second = await notes.saveStudentNote("amina", "s1", { body: "Updated", add: [upload("a2")], remove: [] });
-  assert.equal(first.noteId, second.noteId);
+test("one note per student per class: formatting is kept, and the plain text beside it", async () => {
+  const rich = { type: "doc", content: [{ type: "paragraph", content: [{ type: "timestamp", attrs: { seconds: 75 } }, { type: "text", text: " Hijrah", marks: [{ type: "bold" }, { type: "script" }] }] }] };
+  const first = await notes.saveNoteDoc("amina", "s1", { base: "", doc: rich });
+  await notes.saveNoteFiles("amina", "s1", { add: [upload("a1")], remove: [] });
+  assert.equal((await notes.studentNote("amina", "s1"))?.updatedAt, first, "files do not change the text's version");
+  assert.equal(table("classNote")[0].body, "[1:15] Hijrah");
+  assert.deepEqual((await notes.studentNote("amina", "s1"))?.doc.content, [{ type: "paragraph", content: [{ type: "timestamp", attrs: { seconds: 75 } }, { type: "text", text: " Hijrah", marks: [{ type: "bold" }] }] }]);
+  await save("amina", "s1", { body: "Updated", add: [upload("a2")] });
   assert.equal(table("classNote").length, 1);
-  const note = await notes.studentNote("amina", "s1");
-  assert.equal(note?.body, "Updated");
-  assert.deepEqual(note?.files.map((f) => f.fileName), ["a1.pdf", "a2.pdf"]);
+  assert.equal(await textOf("amina", "s1"), "Updated");
+  assert.deepEqual((await notes.studentNote("amina", "s1"))?.files.map((f) => f.fileName), ["a1.pdf", "a2.pdf"]);
   assert.equal(table("classNoteFile").every((f) => f.previewStatus === "PENDING"), true, "new files are queued for preview");
 });
 
-test("files only, text only, removal and the 10-file limit", async () => {
-  const saved = await notes.saveStudentNote("bilal", "s1", { body: "", add: [upload("b1"), upload("b2")], remove: [] });
-  assert.ok(saved.noteId, "a note may be files only");
+test("a note from before formatting still shows, line for line, and stored content is never trusted", async () => {
+  table("classNote").push({ id: "old", sessionId: "s1", studentUserId: "amina", body: "Line one\n\n• line two", content: null, createdAt: new Date(), updatedAt: new Date("2026-12-01T10:00:00Z") });
+  assert.equal(await textOf("amina", "s1"), "Line one\n\n• line two");
+  table("classNote")[0].content = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Other" }] }] };
+  assert.equal(await textOf("amina", "s1"), "Line one\n\n• line two", "text written without its formatting wins");
+  table("classNote")[0].body = "Hi";
+  table("classNote")[0].content = { content: [{ type: "paragraph", content: [{ type: "text", text: "Hi", marks: [{ type: "link", attrs: { href: "javascript:1" } }] }] }] };
+  assert.deepEqual((await notes.studentNote("amina", "s1"))?.doc.content, [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }]);
+});
+
+test("files only, text only, removal and the limits", async () => {
+  const saved = await save("bilal", "s1", { body: "", add: [upload("b1"), upload("b2")] });
+  assert.equal(await textOf("bilal", "s1"), "", "a note may be files only");
   const [b1] = saved.addedIds;
-  const removed = await notes.saveStudentNote("bilal", "s1", { body: "", add: [], remove: [b1] });
+  const removed = await save("bilal", "s1", { body: "", remove: [b1] });
   assert.deepEqual(removed.removed.map((f) => f.fileKey), ["uploads/b1"]);
-  await assert.rejects(notes.saveStudentNote("bilal", "s1", { body: "", add: Array.from({ length: 10 }, (_, i) => upload(`x${i}`)), remove: [] }), /up to 10 files/);
-  await assert.rejects(notes.saveStudentNote("bilal", "s1", { body: "x".repeat(20_001), add: [], remove: [] }), /up to 20,000 characters/);
-  // Removing the last file with no text clears the note.
-  const last = table("classNoteFile").find((f) => f.fileKey === "uploads/b2")!.id as string;
-  const cleared = await notes.saveStudentNote("bilal", "s1", { body: "", add: [], remove: [last] });
-  assert.equal(cleared.noteId, null);
+  await assert.rejects(save("bilal", "s1", { body: "", add: Array.from({ length: 10 }, (_, i) => upload(`x${i}`)) }), /up to 10 files/);
+  await assert.rejects(save("bilal", "s1", { body: "x".repeat(MAX_NOTE_TEXT + 1) }), /too long/);
+  // Clearing the text keeps a note with files; removing the last file with no text clears it.
+  await save("bilal", "s1", { body: "Text" });
+  await save("bilal", "s1", { body: "" });
+  assert.equal(table("classNote").length, 1);
+  await save("bilal", "s1", { body: "", remove: [table("classNoteFile").find((f) => f.fileKey === "uploads/b2")!.id as string] });
   assert.equal(await notes.studentNote("bilal", "s1"), null);
 });
 
 test("a student can never touch or read another student's note or files", async () => {
-  const amina = await notes.saveStudentNote("amina", "s1", { body: "Mine", add: [upload("am")], remove: [] });
+  const amina = await save("amina", "s1", { body: "Mine", add: [upload("am")] });
   const fileId = amina.addedIds[0];
   // Bilal tries to remove Amina's file through his own save: ignored.
-  await notes.saveStudentNote("bilal", "s1", { body: "His", add: [], remove: [fileId] });
+  await save("bilal", "s1", { body: "His", remove: [fileId] });
   assert.ok(table("classNoteFile").some((f) => f.id === fileId), "Amina's file is untouched");
-  assert.equal((await notes.studentNote("bilal", "s1"))?.body, "His");
+  assert.equal(await textOf("bilal", "s1"), "His");
 
   asStudent("bilal");
   assert.equal(await policy.noteFileAccess(fileId), null, "same cohort, same class, not the owner");
@@ -146,9 +172,9 @@ test("a student can never touch or read another student's note or files", async 
 });
 
 test("the class's teacher reads its notes; another teacher and other classes stay hidden", async () => {
-  const s1 = await notes.saveStudentNote("amina", "s1", { body: "One", add: [upload("t1")], remove: [] });
-  await notes.saveStudentNote("amina", "s2", { body: "Two", add: [], remove: [] });
-  await notes.saveStudentNote("bilal", "s1", { body: "Bilal one", add: [], remove: [] });
+  const s1 = await save("amina", "s1", { body: "One", add: [upload("t1")] });
+  await save("amina", "s2", { body: "Two" });
+  await save("bilal", "s1", { body: "Bilal one" });
   const fileId = s1.addedIds[0];
 
   const kareem = await asTeacher("kareem@example.test", ["batch"]);
@@ -172,9 +198,9 @@ test("the class's teacher reads its notes; another teacher and other classes sta
 });
 
 test("staff read every class's notes and can filter by student", async () => {
-  await notes.saveStudentNote("amina", "s1", { body: "One", add: [], remove: [] });
-  await notes.saveStudentNote("bilal", "s2", { body: "Two", add: [], remove: [] });
-  await notes.saveStudentNote("omar", "s-other", { body: "Three", add: [], remove: [] });
+  await save("amina", "s1", { body: "One" });
+  await save("bilal", "s2", { body: "Two" });
+  await save("omar", "s-other", { body: "Three" });
   const staff = await asStaff();
   assert.equal(staff?.kind, "staff");
   const all = await notes.notesIndex(staff!);
@@ -186,15 +212,30 @@ test("staff read every class's notes and can filter by student", async () => {
 });
 
 test("a save started from an older version never overwrites a newer saved note", async () => {
-  await notes.saveStudentNote("amina", "s1", { body: "First", base: "", add: [], remove: [] });
-  const base = (await notes.studentNote("amina", "s1"))!.updatedAt;
-  await notes.saveStudentNote("amina", "s1", { body: "Second", base, add: [], remove: [] });
-  // The fake clock may not have moved between two saves; make the newer version distinct.
-  table("classNote")[0].updatedAt = new Date(Date.parse(base) + 5000);
-  for (const stale of [base, ""]) await assert.rejects(notes.saveStudentNote("amina", "s1", { body: "Old draft", base: stale, add: [upload("x")], remove: [] }), /another tab or device/);
-  assert.equal((await notes.studentNote("amina", "s1"))?.body, "Second");
-  assert.equal(table("classNoteFile").length, 0);
-  const current = (await notes.studentNote("amina", "s1"))!.updatedAt;
-  await notes.saveStudentNote("amina", "s1", { body: "Third", base: current, add: [], remove: [] });
-  assert.equal((await notes.studentNote("amina", "s1"))?.body, "Third");
+  const put = (text: string, base: string) => notes.saveNoteDoc("amina", "s1", { base, doc: docFromText(text) });
+  const first = (await put("First", ""))!;
+  const second = (await put("Second", first))!;
+  assert.ok(second > first, "every version is later than the one before, even within a millisecond");
+  for (const stale of [first, "", "nonsense"]) await assert.rejects(put("Old draft", stale), notes.NoteConflictError);
+  for (const stale of [first, ""]) await assert.rejects(put("", stale), notes.NoteConflictError, "nor does an emptied one delete it");
+  assert.equal(await textOf("amina", "s1"), "Second");
+  assert.equal(await put("Second", second), second, "the same text is not a new version");
+  await put("Third", second);
+  assert.equal(await textOf("amina", "s1"), "Third");
+});
+
+test("My notes: the student's own, with the right page for each, and nothing they cannot open", async () => {
+  await save("amina", "s1", { body: "Makkah notes", add: [upload("a")] });
+  await save("amina", "rec1", { body: "Welcome notes" });
+  await save("bilal", "s2", { body: "Bilal's" });
+  table("classNote").push({ id: "gone", sessionId: "s-off", studentUserId: "amina", body: "Cancelled class", updatedAt: new Date() }, { id: "far", sessionId: "s-other", studentUserId: "amina", body: "Another cohort", updatedAt: new Date() });
+  const mine = await notes.myNotes("amina");
+  assert.deepEqual(mine.map((n) => [n.title, n.href, n.text, n.files]).sort(), [["Makkah", "/classes/s1?notes=open", "Makkah notes", 1], ["Welcome talk", "/classes/recordings/rec1?notes=open", "Welcome notes", 0]]);
+  assert.deepEqual(await notes.myNotes("unpaid"), []);
+});
+
+test("teachers read the formatting and times", async () => {
+  await notes.saveNoteDoc("amina", "s1", { base: "", doc: { type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Boycott" }] }, { type: "paragraph", content: [{ type: "timestamp", attrs: { seconds: 60 } }] }] } });
+  const staff = await asStaff();
+  assert.deepEqual((await notes.sessionNotes(staff!, "s1"))?.notes[0].doc.content, [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Boycott" }] }, { type: "paragraph", content: [{ type: "timestamp", attrs: { seconds: 60 } }] }]);
 });

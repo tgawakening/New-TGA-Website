@@ -38,7 +38,7 @@ export function liveFixture(now: Date, withLive = false): LiveClassesData {
     ],
     past: [
       { week: 7, label: "Week 7", classes: [
-        cls("s7", "The boycott of Banū Hāshim", new Date(now.getTime() - 6 * D), 7, { recording: rec("external:r7", false), resourceCount: 3, tasks: [{ id: "t7", title: "Map the boycott years", type: "worksheet", dueAt: null, chip: "needs_another_try" }] }),
+        cls("s7", "The boycott of Banū Hāshim", new Date(now.getTime() - 6 * D), 7, { recording: rec("external:r7", false), resourceCount: 3, tasks: [{ id: "t7", title: "Map the boycott years", type: "worksheet", dueAt: null, chip: "needs_another_try" }, { id: "t7n", title: "Notes: the boycott years", type: "notes", dueAt: null, chip: "not_started", maySubmit: true }] }),
         cls("s7b", "Ḥalaqah: reading circle, Week 7", new Date(now.getTime() - 4 * D), 7, { recording: null, resourceCount: 1 }),
       ] },
       { week: 6, label: "Week 6", classes: [

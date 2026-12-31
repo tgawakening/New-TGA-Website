@@ -12,8 +12,9 @@ import { ReviewWorkspace, type ReviewActions, type WorkspaceData } from "@/compo
 import { RubricLibrary } from "@/components/classwork/rubric-library";
 import type { RubricSummary } from "@/lib/classwork/rubrics";
 import { BUILT_IN_RUBRIC_ID, levelsFromInput } from "@/lib/classwork/status";
-import type { SessionNotesData, StudentNote } from "@/lib/notes/notes";
-import { ClassNotes } from "@/components/classwork/class-notes";
+import type { SessionNotesData } from "@/lib/notes/notes";
+import { SessionView } from "@/components/classwork/session-view";
+import type { NoteTransport } from "@/lib/notes/sync";
 import { NotesIndex, SessionNotes } from "@/components/classwork/notes-review";
 import type { NotesIndexData } from "@/lib/notes/notes";
 
@@ -120,9 +121,21 @@ export function PreviewRubricLibrary({ rubrics, initialEdit }: { rubrics: Rubric
   return <RubricLibrary rubrics={rubrics} actions={actions} backHref="/preview/classwork?screen=queue" initialEdit={initialEdit} />;
 }
 
-export function PreviewClassNotes({ note, editing }: { note: StudentNote | null; editing?: boolean }) {
-  const save = React.useCallback(async () => ({ savedAt: new Date().toISOString(), note }), [note]);
-  return <ClassNotes userId="preview" sessionId="s7" note={note} save={save} fileSource={SAMPLE_SOURCE} uploadEnabled={false} defaultEditing={editing} />;
+/** Saves in the page only: nothing reaches a server. */
+const sampleTransport = (): NoteTransport => {
+  let saved: { doc: Parameters<NoteTransport["save"]>[0]["doc"]; updatedAt: string } | null | undefined;
+  return {
+    load: async () => saved,
+    save: async ({ doc }) => {
+      saved = { doc, updatedAt: new Date().toISOString() };
+      return { kind: "saved", updatedAt: saved.updatedAt };
+    },
+  };
+};
+
+export function PreviewSession({ notes, ...props }: React.ComponentProps<typeof SessionView>) {
+  const [transport] = React.useState(sampleTransport);
+  return <SessionView {...props} notes={notes && { ...notes, transport, fileSource: SAMPLE_SOURCE, sample: true }} />;
 }
 
 const notesPreview = (screen: string, role: string, student: string | null) => `/preview/classwork?screen=${screen}${role}${student ? `&student=${student}` : ""}`;

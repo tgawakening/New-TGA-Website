@@ -20,6 +20,11 @@ const nextConfig: NextConfig = {
   // Server-side PDF thumbnails (lib/files/thumbnail): PDF.js and the native
   // canvas binding load from node_modules at runtime instead of being bundled.
   serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
+  // Class notes as a PDF (lib/notes/pdf) read these fonts from disk.
+  outputFileTracingIncludes: {
+    "/api/classwork/notes/[scopeId]/pdf": ["./public/fonts/amiri/*.ttf", "./public/fonts/montserrat/*.ttf"],
+    "/api/classwork/notes/[scopeId]/hand-in": ["./public/fonts/amiri/*.ttf", "./public/fonts/montserrat/*.ttf"],
+  },
   env: { TGA_BUILD_REVISION: buildRevision() },
   reactStrictMode: true,
   poweredByHeader: false,

@@ -2,7 +2,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sirahStudentCohortAccess } from "./access";
-import { hiddenFromStudent, studentMaySubmit } from "@/lib/classwork/status";
+import { studentMaySubmit } from "@/lib/classwork/status";
 import { checkHandinLink } from "@/lib/classwork/handin-link";
 
 const marker = "video/x-external-recording";
@@ -53,23 +53,21 @@ export function visibleWhere(cohortId: string, now: Date): Prisma.LmsTaskWhereIn
 export async function studentTaskList(studentId: string, now = new Date()) {
   const access = await sirahStudentCohortAccess(studentId, now);
   if (!access.allowed || !access.cohortId || !(await tasksAvailable())) return [];
-  const tasks = await prisma.lmsTask.findMany({
+  return prisma.lmsTask.findMany({
     where: visibleWhere(access.cohortId, now),
     select: { id: true, title: true, type: true, dueAt: true, sessionId: true, recordingId: true, externalRecordingId: true, submissions: { where: { studentId }, select: { submittedAt: true, status: true, reviewOutcome: true } } },
     orderBy: { createdAt: "asc" },
   });
-  return tasks.filter((task) => !hiddenFromStudent(task));
 }
 
 export async function studentTaskDetail(studentId: string, taskId: string, now = new Date()) {
   if (!idPattern.test(taskId)) return null;
   const access = await sirahStudentCohortAccess(studentId, now);
   if (!access.allowed || !access.cohortId || !(await tasksAvailable())) return null;
-  const task = await prisma.lmsTask.findFirst({
+  return prisma.lmsTask.findFirst({
     where: { id: taskId, ...visibleWhere(access.cohortId, now) },
-    select: { id: true, title: true, body: true, type: true, submissions: { where: { studentId }, select: { answer: true, link: true, submittedAt: true, attachments: { select: { id: true, filename: true } } } } },
+    select: { id: true, title: true, body: true, submissions: { where: { studentId }, select: { answer: true, link: true, submittedAt: true, attachments: { select: { id: true, filename: true } } } } },
   });
-  return task && !hiddenFromStudent(task) ? task : null;
 }
 
 /**
@@ -78,12 +76,12 @@ export async function studentTaskDetail(studentId: string, taskId: string, now =
  * forms pass `answer` null, which leaves any notes already saved untouched
  * (a new row stores ""), so earlier submissions still show them. Phase 3 review rules (lib/classwork/status): editable until a
  * teacher starts reviewing, then locked until feedback comes back as "Needs
- * another try". Every (re)submission is status SUBMITTED. Returns the new
+ * another try". `link` null leaves a link already handed in as it was. Every (re)submission is status SUBMITTED. Returns the new
  * attachment ids so the caller can queue their previews.
  */
-export async function submitTask(studentId: string, taskId: string, answer: string | null, link: string, attachments: { key: string; filename: string; type: string; size: number }[] = []) {
+export async function submitTask(studentId: string, taskId: string, answer: string | null, link: string | null, attachments: { key: string; filename: string; type: string; size: number }[] = []) {
   const typed = answer !== null;
-  const input = validateAnswer(answer ?? "", link, true);
+  const input = validateAnswer(answer ?? "", link ?? "", true);
   const access = await sirahStudentCohortAccess(studentId);
   if (!idPattern.test(taskId) || !access.allowed || !access.cohortId || !(await tasksAvailable())) throw new Error("This task is not available.");
   const cohortId = access.cohortId;
@@ -100,7 +98,7 @@ export async function submitTask(studentId: string, taskId: string, answer: stri
     const submission = await tx.lmsTaskSubmission.upsert({
       where: { taskId_studentId: { taskId, studentId } },
       create: { taskId, studentId, ...input, ...cycle },
-      update: { ...(typed ? input : { link: input.link }), ...cycle, submittedAt: new Date() },
+      update: { ...(typed ? { answer: input.answer } : {}), ...(link === null ? {} : { link: input.link }), ...cycle, submittedAt: new Date() },
     });
     const attachmentIds: string[] = [];
     if (attachments.length) {

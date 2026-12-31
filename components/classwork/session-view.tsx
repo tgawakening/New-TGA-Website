@@ -10,7 +10,6 @@ import {
   LinkIcon,
   MessagesSquareIcon,
   NotebookPenIcon,
-  NotebookTextIcon,
   PlayCircleIcon,
   UserRoundIcon,
   VideoIcon,
@@ -24,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { LiveBadge } from "@/components/app/session-card";
 import { StatusChip } from "@/components/app/status-chip";
+import { ClassWorkspace, NotesRow, TaskRowState, type NotesSetup } from "@/components/notes/class-workspace";
 import { FileTile } from "@/components/files/file-tile";
 import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
 import { JoinButton, RecordingPlayer } from "./live-parts";
@@ -59,7 +59,6 @@ export function SessionView({
   track = true,
   community = true,
   notes = null,
-  notesState = null,
 }: {
   data: SessionPageData;
   tab: SessionTab;
@@ -69,12 +68,11 @@ export function SessionView({
   track?: boolean;
   /** The class discussion (The Majlis) is open to this viewer. */
   community?: boolean;
-  /** "Your notes" (components/classwork/class-notes), the student's own notes for this class. */
-  notes?: React.ReactNode;
-  /** For the class content row: has the student saved notes for this class? */
-  notesState?: { saved: boolean } | null;
+  /** The student's own notes for this class, opened beside the recording. */
+  notes?: NotesSetup | null;
 }) {
   const s = data.summary;
+  const playable = !(s.phase === "upcoming" || s.phase === "live") && canPlay(s.recording);
   const upcoming = s.phase === "upcoming" || s.phase === "live";
   const itemCount = 2 + data.resources.length + s.tasks.length + (notes ? 1 : 0);
 
@@ -102,11 +100,14 @@ export function SessionView({
         </p>
       </header>
 
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
-        <div className="flex min-w-0 flex-col gap-8">
-          {tab === "task" && taskPanel}
+      {tab === "task" && taskPanel}
 
-          {upcoming ? (
+      <ClassWorkspace
+        setup={notes}
+        playable={playable}
+        aside={<ProgressPanel summary={s} resources={data.resources.length} />}
+        video={
+          upcoming ? (
             <LivePanel summary={s} icsHref={data.icsHref} track={track} />
           ) : s.recording ? (
             <section id="recording" aria-label="Class recording" className="scroll-mt-24">
@@ -119,8 +120,9 @@ export function SessionView({
               </span>
               <p className="text-base text-muted-foreground">The recording is not ready yet. It will appear here as soon as your teacher shares it, usually within a day of the class.</p>
             </Card>
-          )}
-
+          )
+        }
+      >
           <section aria-labelledby="class-content-title" className="flex flex-col gap-3">
             <div className="flex items-baseline justify-between gap-3">
               <h2 id="class-content-title" className="scroll-mt-24 text-2xl font-semibold">
@@ -139,39 +141,29 @@ export function SessionView({
               ) : (
                 <Row icon={<NotebookPenIcon className="size-5" />} title="Class task" meta="Your teacher will add this class's task here." muted />
               )}
-              {notes && (
-                <Row
-                  icon={<NotebookTextIcon className="size-5" />}
-                  title="Your notes"
-                  meta={notesState?.saved ? "Saved. Only you and your teachers can see them" : "Write or upload your own notes for this class"}
-                  href="#your-notes"
-                  state={notesState?.saved ? <Badge tone="success"><CheckCircle2Icon aria-hidden="true" /> Saved</Badge> : <span className="text-sm font-semibold text-primary">Add notes</span>}
-                />
-              )}
+              {notes && <NotesRow playable={playable} />}
               {community && (
                 <Row icon={<MessagesSquareIcon className="size-5" />} title="Class discussion" meta="Talk about this class with your cohort in The Majlis" href={`${basePath}${basePath.includes("?") ? "&" : "?"}tab=discussion#discussion`} state={<ChevronRightIcon className="size-5 text-muted-foreground" aria-hidden="true" />} />
               )}
             </ol>
           </section>
 
-          {notes}
-
           {tab === "discussion" && community && discussion && (
             <section id="discussion" aria-label="Class discussion" className="scroll-mt-24">
               {discussion}
             </section>
           )}
-        </div>
-
-        <ProgressPanel summary={s} resources={data.resources.length} />
-      </div>
+      </ClassWorkspace>
     </div>
   );
 }
 
+/** A recording that plays on the page, so notes can read and set its time. */
+const canPlay = (recording: ClassSummary["recording"]) => recording?.kind === "bunny" || recording?.kind === "video";
+
 /** A recording that is not tied to one class (e.g. a welcome talk): its own
  * page, laid out like a class page. The player, then its resources and tasks. */
-export function RecordingView({ data, track = true, notes = null }: { data: RecordingPageData; track?: boolean; notes?: React.ReactNode }) {
+export function RecordingView({ data, track = true, notes = null }: { data: RecordingPageData; track?: boolean; notes?: NotesSetup | null }) {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-3">
@@ -193,10 +185,15 @@ export function RecordingView({ data, track = true, notes = null }: { data: Reco
         </p>
       </header>
 
-      <div className="flex min-w-0 max-w-4xl flex-col gap-8">
-        <section id="recording" aria-label="Recording" className="scroll-mt-24">
-          <RecordingPlayer key={data.recording.key} recording={data.recording} title={data.title} track={track} />
-        </section>
+      <ClassWorkspace
+        setup={notes}
+        playable={canPlay(data.recording)}
+        video={
+          <section id="recording" aria-label="Recording" className="scroll-mt-24">
+            <RecordingPlayer key={data.recording.key} recording={data.recording} title={data.title} track={track} />
+          </section>
+        }
+      >
 
         <section aria-labelledby="recording-content-title" className="flex flex-col gap-3">
           <h2 id="recording-content-title" className="text-2xl font-semibold">
@@ -215,9 +212,7 @@ export function RecordingView({ data, track = true, notes = null }: { data: Reco
             <p className="rounded-lg bg-muted px-4 py-3 text-base text-muted-foreground">No resources or tasks have been shared with this recording.</p>
           )}
         </section>
-
-        {notes}
-      </div>
+      </ClassWorkspace>
     </div>
   );
 }
@@ -320,19 +315,13 @@ function RecordingRow({ summary: s }: { summary: ClassSummary }) {
 }
 
 function TaskRow({ task }: { task: TaskLink }) {
-  const action = task.chip === "not_started" ? "Start" : task.chip === "needs_another_try" ? "Try again" : "View";
   return (
     <Row
       icon={<NotebookPenIcon className="size-5" />}
       title={task.title}
       meta={`Task${task.type ? ` · ${TASK_TYPE_LABEL[task.type]}` : ""} · hand in your work here`}
       href={taskHref(task.id)}
-      state={
-        <span className="flex items-center gap-3">
-          <StatusChip status={task.chip} />
-          <span className="hidden text-sm font-semibold text-primary sm:inline">{action}</span>
-        </span>
-      }
+      state={<TaskRowState task={task} />}
     />
   );
 }

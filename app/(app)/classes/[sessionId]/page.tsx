@@ -16,7 +16,7 @@ import { studentTask } from "@/lib/classwork/student-task";
 import { ClassDiscussionPanel } from "@/components/classwork/class-discussion";
 import { majlisActor } from "@/lib/majlis/access";
 import { classDiscussion } from "@/lib/majlis/class-group";
-import { ClassNotesLive } from "@/components/classwork/class-notes-live";
+import { notesTask } from "@/lib/classwork/status";
 import { studentNote } from "@/lib/notes/notes";
 
 export const dynamic = "force-dynamic";
@@ -24,26 +24,26 @@ export const metadata: Metadata = { title: "Class | The Global Awakening" };
 
 /* The Session page. sessionPage() only finds a session in the student's own
  * paid + active cohort; anything else is a 404. */
-export default async function SessionPage({ params, searchParams }: { params: Promise<{ sessionId: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function SessionPage({ params, searchParams }: { params: Promise<{ sessionId: string }>; searchParams: Promise<{ tab?: string; notes?: string }> }) {
   const shell = await classworkShell("student");
   const { sessionId } = await params;
   if (!shell?.userId) redirect(`/login?next=/classes/${encodeURIComponent(sessionId)}`);
   if (!isId(sessionId)) notFound();
-  const requested = (await searchParams).tab;
+  const { tab: requested, notes } = await searchParams;
   const tab = SESSION_TABS.find((t) => t.id === requested)?.id ?? "overview";
   return (
     <AppShell viewer={shell.viewer} activeId="live" forcedView="student">
       <ViewerTimeZoneSync />
       <div className="text-lg">
         <Suspense fallback={<SessionSkeleton />}>
-          <Content userId={shell.userId} name={shell.viewer.name} sessionId={sessionId} tab={tab} community={featureOpen("majlis", shell.viewer.views)} />
+          <Content userId={shell.userId} name={shell.viewer.name} sessionId={sessionId} tab={tab} notesOpen={notes === "open"} community={featureOpen("majlis", shell.viewer.views)} />
         </Suspense>
       </div>
     </AppShell>
   );
 }
 
-async function Content({ userId, name, sessionId, tab, community }: { userId: string; name: string; sessionId: string; tab: SessionTab; community: boolean }) {
+async function Content({ userId, name, sessionId, tab, notesOpen, community }: { userId: string; name: string; sessionId: string; tab: SessionTab; notesOpen: boolean; community: boolean }) {
   const timeZone = await viewerTimeZone();
   const data = await sessionPage(userId, sessionId, classroomClock(timeZone));
   if (!data) notFound();
@@ -61,8 +61,7 @@ async function Content({ userId, name, sessionId, tab, community }: { userId: st
       taskPanel={first ? <TaskPanelLive data={first} /> : null}
       discussion={discussion}
       community={community}
-      notes={note === undefined ? null : <ClassNotesLive userId={userId} sessionId={sessionId} note={note} timeZone={timeZone ?? undefined} />}
-      notesState={note === undefined ? null : { saved: Boolean(note) }}
+      notes={note === undefined ? null : { userId, scopeId: sessionId, note, task: notesTask(data.summary.tasks), open: notesOpen }}
     />
   );
 }

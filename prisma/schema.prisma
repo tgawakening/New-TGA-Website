@@ -1849,7 +1849,11 @@ model ClassNote {
   sessionId     String   @db.VarChar(191)
   /// User.id of the student who wrote it (the only student who may read it).
   studentUserId String   @db.VarChar(191)
+  /// Plain text of the note: search, and notes from before formatting.
   body          String?  @db.Text
+  /// The formatted note (lib/notes/doc), rebuilt through cleanDoc on every
+  /// write and read. Null = only `body`.
+  content       Json?
   createdAt     DateTime @default(now()) @db.DateTime(3)
   updatedAt     DateTime @updatedAt @db.DateTime(3)
 

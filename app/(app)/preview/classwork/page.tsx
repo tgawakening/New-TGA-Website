@@ -5,13 +5,14 @@ import { AppShell } from "@/components/app/app-shell";
 import { ComingSoon } from "@/components/app/coming-soon";
 import type { GatedFeature } from "@/lib/app/launch-flags";
 import { LiveClassesView, type LiveSegment } from "@/components/classwork/live-classes-view";
-import { SessionView, SESSION_TABS, type SessionTab } from "@/components/classwork/session-view";
+import { SESSION_TABS, type SessionTab } from "@/components/classwork/session-view";
 import { ReviewQueue } from "@/components/classwork/review-queue";
 import { LiveClassesSkeleton, ReviewQueueSkeleton, ReviewWorkspaceSkeleton, SessionSkeleton } from "@/components/classwork/skeletons";
 import { liveFixture, queueFixture, rosterFixture, rubricLibraryFixture, sessionFixture, studentTaskFixture, submissionFixture, taskResourcesFixture } from "@/lib/classwork/fixtures";
-import { BUILT_IN_RUBRIC_ID, DEFAULT_COMMENT_BANK } from "@/lib/classwork/status";
-import { PreviewClassNotes, PreviewNotesIndex, PreviewReviewWorkspace, PreviewRubricLibrary, PreviewSessionNotes, PreviewTaskPanel, PreviewThemeSetter, SampleSource } from "./preview-clients";
-import { notesIndexFixture, sessionNotesFixture, studentNoteFixture } from "@/lib/notes/fixtures";
+import { BUILT_IN_RUBRIC_ID, DEFAULT_COMMENT_BANK, notesTask } from "@/lib/classwork/status";
+import { MyNotes } from "@/components/notes/my-notes";
+import { PreviewNotesIndex, PreviewReviewWorkspace, PreviewRubricLibrary, PreviewSession, PreviewSessionNotes, PreviewTaskPanel, PreviewThemeSetter, SampleSource } from "./preview-clients";
+import { myNotesFixture, notesIndexFixture, sessionNotesFixture, studentNoteFixture } from "@/lib/notes/fixtures";
 import { ClassDiscussionPanel } from "@/components/classwork/class-discussion";
 import { classDiscussionFixture } from "@/lib/majlis/fixtures";
 
@@ -24,7 +25,8 @@ export const metadata: Metadata = { title: "Classwork (design preview) | The Glo
  *   ?screen=classes&view=upcoming|live|recordings[&live=1]
  *   ?screen=session&kind=upcoming|past&tab=overview|task|discussion[&task=...][&group=none]
  *     [&community=1]  (the class discussion row, as staff see it; students see it once the Majlis opens)
- *     [&notes=saved|edit|empty]  ("Your notes": saved, editing a saved note, or none yet)
+ *     [&notes=saved|edit|empty]  (notes beside the recording: saved, saved and open, or none yet)
+ *   ?screen=my-notes   (every note of one student)
  *   ?screen=notes[&role=teacher][&student=st1]   ?screen=notes-session[&role=teacher][&student=st1]  (student notes in Review)
  *   &unread=N (the Majlis nav badge)
  *   ?screen=task&state=not_started|submitted|revise|reviewed
@@ -56,13 +58,14 @@ export default async function ClassworkPreview({ searchParams }: { searchParams:
     const state = (["not_started", "submitted", "revise", "reviewed"].includes(p.task ?? "") ? p.task : "not_started") as "not_started";
     body = loading ? <SessionSkeleton /> : (
       <SampleSource>
-        <SessionView data={data} tab={tab} basePath={`/preview/classwork?screen=session&kind=${p.kind === "past" ? "past" : "upcoming"}`} track={false} community={p.community === "1"} taskPanel={<PreviewTaskPanel data={studentTaskFixture(now, state)} />}
-          notes={<PreviewClassNotes note={p.notes === "empty" ? null : studentNoteFixture(now)} editing={p.notes === "edit"} />}
-          notesState={{ saved: p.notes !== "empty" }}
+        <PreviewSession data={data} tab={tab} basePath={`/preview/classwork?screen=session&kind=${p.kind === "past" ? "past" : "upcoming"}`} track={false} community={p.community === "1"} taskPanel={<PreviewTaskPanel data={studentTaskFixture(now, state)} />}
+          notes={{ userId: "preview", scopeId: "s7", note: p.notes === "empty" ? null : studentNoteFixture(now), task: notesTask(data.summary.tasks), open: p.notes === "edit" }}
           discussion={<ClassDiscussionPanel data={p.group === "none" ? { state: "none", canStart: p.staff === "1", startHref: "/majlis/new-group?cohort=x" } : classDiscussionFixture(now)} majlisBase="/preview/majlis" />}
         />
       </SampleSource>
     );
+  } else if (screen === "my-notes") {
+    body = <MyNotes notes={myNotesFixture(now)} />;
   } else if (screen === "notes") {
     const teacher = p.role === "teacher";
     const data = notesIndexFixture(now, !teacher);

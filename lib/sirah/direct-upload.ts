@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListPartsCommand, UploadPartCommand } from "@aws-sdk/client-s3";
+import { CompleteMultipartUploadCommand, CreateMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListPartsCommand, PutObjectCommand, UploadPartCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { contentDisposition, createSpacesClient, safeFilename, type FileSigner } from "./spaces";
 import { recordingSpacesConfig, RecordingStorageConfigError } from "@/lib/lms/recording-storage";
@@ -96,6 +96,13 @@ export async function verifyDirectUpload(token: string, purpose: UploadPurpose, 
   }
   console.error("[direct-upload] verification failed", { stage: "head-after-completion", code: "not-found" });
   throw new SirahError("Upload could not be verified. Please retry.");
+}
+/** Stores a file made on the server in the same private bucket as uploads. */
+export async function storePrivateFile(bytes: Uint8Array, filename: string, type: string) {
+  const { client, bucket } = storage();
+  const key = `uploads/${randomUUID()}/${safeFilename(filename)}`;
+  await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentType: type, ContentLength: bytes.length }));
+  return { key, filename: filename.slice(0, 191), type, size: bytes.length };
 }
 export async function readDirectUpload(key: string) {
   const { client, bucket } = storage();
