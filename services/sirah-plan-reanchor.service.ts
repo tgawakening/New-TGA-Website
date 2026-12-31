@@ -10,13 +10,16 @@ import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { sirahStanding, type SirahStanding } from "./sirah-group.service";
 import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { canAccessSirahWithPlan, type SirahReadDb } from "./sirah-plan-access.service";
+import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
+import { suppressSirahNotice } from "./sirah-notifications.service";
 import { auditSirah } from "./sirah-registration.service";
 import { assertLedgerUnlocked, lockLedgerOrder } from "./sirah-settlement.service";
 
 /* Monthly plans on the student's sign-up day, moved to the cohort billing day
- * (scripts/sirah-reanchor-plans.ts). An order with no cohort cycle opens the
- * course by its own dates whatever its plan says, so it joins the cycle in the
- * same step. Dates only: amounts, arrears, paid counts, states and ledger
+ * (scripts/sirah-reanchor-plans.ts). An order opens the course by its own
+ * dates whatever its plan says, so one with no cohort cycle, or a cycle that
+ * runs late, is put right in the same step; so is an order with no cycle whose
+ * plan is on the cohort day already. Dates only: amounts, arrears, paid counts, states and ledger
  * payments are never written. */
 
 const ACTOR = "system:plan-reanchor";
@@ -25,9 +28,9 @@ export type PlanState = { access: boolean; standing: SirahStanding };
 /** Archived and excluded (test) records are left alone. */
 const COHORT_ORDERS = { batchCode: SIRAH_BATCH, ...INCLUDED_ORDERS };
 
-async function findPlans(db: SirahReadDb, cycle: BillingCycle) {
+async function cohortPlans(db: SirahReadDb) {
   const plans = await db.sirahPaymentPlan.findMany({
-    where: { billingDay: { not: cycle.billingDay }, order: COHORT_ORDERS },
+    where: { order: COHORT_ORDERS },
     include: { periods: { include: { payments: true } } },
   });
   const orders = new Map((await db.sirahOrder.findMany({
@@ -36,7 +39,17 @@ async function findPlans(db: SirahReadDb, cycle: BillingCycle) {
   })).map((order) => [order.id, order]));
   return plans.map((plan) => ({ plan, order: orders.get(plan.orderId)! })).sort((a, b) => a.order.reference.localeCompare(b.order.reference));
 }
-type PlanRow = Awaited<ReturnType<typeof findPlans>>[number]["plan"];
+type Found = Awaited<ReturnType<typeof cohortPlans>>[number];
+type PlanRow = Found["plan"];
+
+/** Plans to move, and plans in place whose order has no cohort cycle. */
+const needsMove = ({ plan, order }: Found, cycle: BillingCycle) =>
+  plan.billingDay !== cycle.billingDay || (!order.cancelledAt && orderOffCycle(order));
+
+const newOrderDates = (order: Found["order"], plan: PlanRow, cycle: BillingCycle, now: Date) => {
+  const received = order.events.filter((event) => ["FIRST", "RENEWAL"].includes(event.kind)).map((event) => event.createdAt.getTime());
+  return orderCohortDates(order, plan, received.length ? new Date(Math.min(...received)) : null, cycle, now);
+};
 
 /** The database as it would read once one plan and its order have their new dates. */
 function withNewDates(db: SirahReadDb, planId: string, change: PlanDates, orderId: string, orderChange: OrderDates | null): SirahReadDb {
@@ -70,19 +83,16 @@ function unexpected(before: PlanState, after: PlanState) {
   return `${before.standing} to ${after.standing} is not an expected result`;
 }
 
-/** Every plan off the cohort day, its and its order's new dates, and the student's state
+/** Every plan to move, its and its order's new dates, and the student's state
  * before and after. Reads only; `after` is worked out in memory. */
 export async function reviewPlanReanchor(now: Date, db: SirahReadDb = prisma) {
   const cycle = await sirahBillingCycle(db);
   const month = await currentSirahBillingMonth(now);
-  const rows = [];
-  for (const { plan, order } of await findPlans(db, cycle)) {
+  const rows = [], found = await cohortPlans(db);
+  for (const { plan, order } of found.filter((item) => needsMove(item, cycle))) {
     const result = reanchorPlan(plan, cycle, now);
     const before = await stateOf(db, order, month.start, now);
-    const received = order.events.filter((event) => ["FIRST", "RENEWAL"].includes(event.kind)).map((event) => event.createdAt.getTime());
-    const orderChange = result.ok
-      ? orderCohortDates(order, withPlanDates(plan, result.after), received.length ? new Date(Math.min(...received)) : null, cycle, now)
-      : null;
+    const orderChange = result.ok ? newOrderDates(order, withPlanDates(plan, result.after), cycle, now) : null;
     const after = result.ok
       ? await stateOf(withNewDates(db, plan.id, result.after, order.id, orderChange), { ...order, ...orderChange }, month.start, now)
       : null;
@@ -91,14 +101,13 @@ export async function reviewPlanReanchor(now: Date, db: SirahReadDb = prisma) {
       problem: result.ok ? unexpected(before, after!) : result.reason,
     });
   }
-  // Reported only. Moved by hand earlier: the plan is on the cohort day but its saved dates are not.
-  const onDay = await db.sirahPaymentPlan.findMany({ where: { billingDay: cycle.billingDay, order: COHORT_ORDERS }, include: { periods: true } });
-  const onDayOrders = await db.sirahOrder.findMany({ where: { id: { in: onDay.map((plan) => plan.orderId) }, cancelledAt: null }, include: { user: { select: { email: true } } } });
+  const inPlace = found.filter((item) => !needsMove(item, cycle));
   return {
     cycle, month, rows,
-    /** Plan already on the cohort day, order still opening the course by its own dates. */
-    onCohortDayOffCycle: onDayOrders.filter(orderOffCycle).map((order) => order.user.email),
-    onCohortDayWithOldDates: onDay.filter((plan) => [plan.firstDueAt, ...plan.periods.map((period) => period.dueAt)].some((date) => date.getUTCDate() !== cycle.billingDay)).length,
+    /** Reported only: plan and cycle are in place, but the order's own dates run later than the months paid. */
+    inPlaceButLate: inPlace.filter(({ plan, order }) => !order.cancelledAt && newOrderDates(order, plan, cycle, now)).map(({ order }) => order.user.email),
+    /** Reported only: moved by hand earlier, so the plan is on the cohort day but its saved dates are not. */
+    onCohortDayWithOldDates: inPlace.filter(({ plan }) => [plan.firstDueAt, ...plan.periods.map((period) => period.dueAt)].some((date) => date.getUTCDate() !== cycle.billingDay)).length,
   };
 }
 export type PlanReanchorReview = Awaited<ReturnType<typeof reviewPlanReanchor>>;
@@ -110,7 +119,7 @@ export class PlanReanchorStopped extends Error {}
 export function applyPlanReanchor(now: Date) {
   return prisma.$transaction(async (tx) => {
     const cycle = await sirahBillingCycle(tx);
-    for (const { order } of await findPlans(tx, cycle)) {
+    for (const { order } of (await cohortPlans(tx)).filter((item) => needsMove(item, cycle))) {
       await lockLedgerOrder(tx, order.id);
       await assertLedgerUnlocked(tx, order.id);
     }
@@ -129,6 +138,9 @@ export function applyPlanReanchor(now: Date) {
       if (orderChange) {
         const joined = await tx.sirahOrder.updateMany({ where: { id: order.id, revision: order.revision, cycleFirstDueAt: order.cycleFirstDueAt }, data: { ...orderChange, revision: { increment: 1 } } });
         if (joined.count !== 1) throw new PlanReanchorStopped(`${order.reference} changed during the run. Nothing was written; run the report again.`);
+        // The new due date has passed, so the next sweep would email a "payment due" for it.
+        if (orderChange.nextBillingAt && orderChange.nextBillingAt <= now && isManualMonthlyMethod(order.method))
+          await suppressSirahNotice(tx, order.id, "RENEWAL_DUE", orderChange.nextBillingAt.toISOString(), "Due date corrected by the payment plan move: staff tell the student.");
       }
       await auditSirah(tx, order.id, ACTOR, PLAN_REANCHORED_ACTION, {
         before: { billingDay: plan.billingDay, firstDueAt: plan.firstDueAt, changeAt: plan.changeAt, periods: plan.periods.map(({ id, periodMonth, dueAt }) => ({ id, periodMonth, dueAt })) },
