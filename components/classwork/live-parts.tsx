@@ -7,7 +7,8 @@ import { JOIN_OPENS_MINUTES_BEFORE } from "@/lib/lms/join-window";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/components/app/countdown";
-import { BunnyPlayer } from "./bunny-player";
+import { useRegisterPlayer, type PlayerControl } from "@/components/notes/player-control";
+import { BunnyPlayer, PINNED_VIDEO } from "./bunny-player";
 import { PlayBadge, RecordingThumb, ThumbPlaceholder } from "./recording-thumb";
 
 /* Client pieces of Live Classes. Join links go to the existing join route,
@@ -51,20 +52,51 @@ export function RecordingPlayer({ recording, title, track = true }: { recording:
   const last = React.useRef(0);
   const [embed, setEmbed] = React.useState<{ src?: string; error?: string } | null>(null);
 
+  const video = React.useRef<HTMLVideoElement>(null);
+  const bunny = React.useRef<PlayerControl | null>(null);
+  const jump = React.useRef<number | null>(null);
+
+  const openBunny = () => {
+    if (recording.kind !== "bunny" || embed?.src) return;
+    setEmbed({});
+    fetch(recording.embed, { cache: "no-store", credentials: "same-origin" })
+      .then(async (r) => {
+        const body = (await r.json().catch(() => ({}))) as { src?: string; error?: string };
+        setEmbed(r.ok && body.src?.startsWith("https://iframe.mediadelivery.net/") ? { src: body.src } : { error: body.error ?? "This recording cannot be played right now." });
+      })
+      .catch(() => setEmbed({ error: "This recording cannot be played right now." }));
+  };
+
+  useRegisterPlayer({
+    time: async () => (recording.kind === "video" ? (video.current?.currentTime ?? null) : ((await bunny.current?.time()) ?? null)),
+    seek: (seconds) => {
+      if (recording.kind === "video") {
+        if (!video.current) return;
+        video.current.currentTime = seconds;
+        void video.current.play().catch(() => undefined);
+      } else if (bunny.current) bunny.current.seek(seconds);
+      else {
+        jump.current = seconds;
+        openBunny();
+      }
+    },
+  });
+
   const mark = async () => {
     if (!track) return setWatched(true);
     if (await report(recording.key, 0, undefined, true)) setWatched(true);
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 max-lg:group-data-notes-open/ws:gap-0">
       {recording.kind === "video" ? (
         <video
+          ref={video}
           src={recording.src}
           controls
           playsInline
           preload="metadata"
-          className="aspect-video w-full rounded-lg bg-black shadow-card"
+          className={cn("aspect-video w-full rounded-lg bg-black shadow-card", PINNED_VIDEO)}
           onLoadedMetadata={(e) => {
             if (recording.position > 10 && recording.position < e.currentTarget.duration - 10) e.currentTarget.currentTime = recording.position;
           }}
@@ -80,20 +112,21 @@ export function RecordingPlayer({ recording, title, track = true }: { recording:
         </video>
       ) : recording.kind === "bunny" ? (
         embed?.src ? (
-          <BunnyPlayer key={embed.src} src={embed.src} title={title} />
+          <BunnyPlayer
+            key={embed.src}
+            src={embed.src}
+            title={title}
+            onControl={(control) => {
+              bunny.current = control;
+              if (control && jump.current !== null) control.seek(jump.current);
+              if (control) jump.current = null;
+            }}
+          />
         ) : (
           <button
             type="button"
-            onClick={() => {
-              setEmbed({});
-              fetch(recording.embed, { cache: "no-store", credentials: "same-origin" })
-                .then(async (r) => {
-                  const body = (await r.json().catch(() => ({}))) as { src?: string; error?: string };
-                  setEmbed(r.ok && body.src?.startsWith("https://iframe.mediadelivery.net/") ? { src: body.src } : { error: body.error ?? "This recording cannot be played right now." });
-                })
-                .catch(() => setEmbed({ error: "This recording cannot be played right now." }));
-            }}
-            className="group relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-black shadow-card"
+            onClick={openBunny}
+            className={cn("group relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-black shadow-card", PINNED_VIDEO)}
           >
             <RecordingThumb src={recording.thumbnail} className="absolute inset-0 h-full w-full object-cover">
               <span className="absolute inset-0 bg-hero text-hero-foreground">
@@ -116,7 +149,7 @@ export function RecordingPlayer({ recording, title, track = true }: { recording:
           {embed.error}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 max-lg:group-data-notes-open/ws:hidden">
         {watched ? (
           <span className="inline-flex items-center gap-1.5 text-base font-semibold text-success">
             <CheckCircle2Icon className="size-5" aria-hidden="true" /> Watched

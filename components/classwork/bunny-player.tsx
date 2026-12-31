@@ -4,6 +4,7 @@ import * as React from "react";
 import { RotateCcwIcon, RotateCwIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import type { PlayerControl } from "@/components/notes/player-control";
 
 /* The Bunny Stream embed with our own 10-second skip controls. Bunny's frame
  * is cross-origin, so seeking goes through its player.js bridge (postMessage).
@@ -15,6 +16,9 @@ import { Button } from "@/components/ui/button";
  * so there its own 10-second controls do the skipping. */
 
 const PLAYER_JS = "https://assets.mediadelivery.net/playerjs/player-0.1.0.min.js";
+/** While notes are open on a phone the video is pinned above them, and gives
+ * up some height when the keyboard leaves little room (components/notes). */
+export const PINNED_VIDEO = "max-lg:group-data-notes-open/ws:max-h-[calc(var(--notes-height,100dvh)*0.38)] max-lg:group-data-notes-open/ws:rounded-none landscape:max-lg:group-data-notes-open/ws:max-h-none";
 const SKIP_SECONDS = 10;
 const DOUBLE_TAP_MS = 300;
 
@@ -130,12 +134,17 @@ function TapZones({ onSkip, onToggle }: { onSkip: (side: Side) => void; onToggle
   ));
 }
 
-/** Give it `key={src}`, so each recording gets its own frame and bridge. */
-export function BunnyPlayer({ src, title }: { src: string; title: string }) {
+/** Give it `key={src}`, so each recording gets its own frame and bridge.
+ * `onControl` receives the way to read and set the time once the bridge is
+ * ready (null when it goes); the frame itself never changes because of it. */
+export function BunnyPlayer({ src, title, onControl }: { src: string; title: string; onControl?: (control: PlayerControl | null) => void }) {
   const iframe = React.useRef<HTMLIFrameElement>(null);
   const frameLoaded = React.useRef(false);
   const player = React.useRef<BridgePlayer | null>(null);
   const pending = React.useRef(0);
+  /** A jump asked for before the first play, which some phones only honour after it. */
+  const startAt = React.useRef<number | null>(null);
+  const notifyControl = React.useEffectEvent((control: PlayerControl | null) => onControl?.(control));
   const [ready, setReady] = React.useState(false);
   const [started, setStarted] = React.useState(false);
   const coarse = useCoarsePointer();
@@ -156,9 +165,32 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
           setReady(true);
           // The tap zones wait for the first play: until then a tap must reach
           // the frame itself, as phones may refuse to start a video from outside it.
-          const start = () => active && setStarted(true);
+          const start = () => {
+            if (!active) return;
+            setStarted(true);
+            if (startAt.current !== null) bridge?.setCurrentTime(startAt.current);
+            startAt.current = null;
+          };
           bridge?.on("play", start);
           bridge?.getPaused((paused) => !paused && start());
+          const ready = bridge;
+          notifyControl({
+            time: () =>
+              new Promise((resolve) => {
+                const timer = window.setTimeout(() => resolve(null), 1500);
+                ready?.getCurrentTime((seconds) => {
+                  window.clearTimeout(timer);
+                  resolve(Number.isFinite(seconds) ? seconds : null);
+                });
+              }),
+            seek: (seconds) => {
+              ready?.getPaused((paused) => {
+                if (paused) startAt.current = seconds;
+                ready.setCurrentTime(seconds);
+                if (paused) ready.play();
+              });
+            },
+          });
         });
       })
       .catch(() => undefined);
@@ -167,6 +199,7 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
       // player.js has no destroy(); its window listener stays, so silence it.
       if (bridge) bridge.receive = () => false;
       player.current = null;
+      notifyControl(null);
       setReady(false);
       setStarted(false);
     };
@@ -199,7 +232,7 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
       role="group"
       aria-label={`Player: ${title}`}
       tabIndex={ready ? 0 : undefined}
-      className="flex flex-col gap-3 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
+      className="flex flex-col gap-3 rounded-lg outline-none max-lg:group-data-notes-open/ws:gap-0 max-lg:group-data-notes-open/ws:rounded-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
       onKeyDown={(event) => {
         if (!ready || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -217,12 +250,12 @@ export function BunnyPlayer({ src, title }: { src: string; title: string }) {
           }}
           allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
           allowFullScreen
-          className="block aspect-video w-full rounded-lg border-0 bg-black shadow-card"
+          className={cn("block aspect-video w-full rounded-lg border-0 bg-black shadow-card", PINNED_VIDEO)}
         />
         {ready && started && coarse && <TapZones onSkip={(side) => skip(side === "back" ? -SKIP_SECONDS : SKIP_SECONDS)} onToggle={togglePlay} />}
       </div>
       {ready && (
-        <div className="flex items-center justify-center gap-3">
+        <div className="flex items-center justify-center gap-3 max-lg:group-data-notes-open/ws:hidden">
           <Button variant="secondary" className="px-4" aria-label="Back 10 seconds" title="Back 10 seconds" onClick={() => skip(-SKIP_SECONDS)}>
             <RotateCcwIcon aria-hidden="true" /> 10
           </Button>

@@ -70,13 +70,11 @@ export function studentMaySubmit(row: { status: unknown; reviewOutcome: unknown 
   return status === "RELEASED" && parseOutcome(row.reviewOutcome) === "REVISE";
 }
 
-/**
- * Students write their notes in "Your notes" on the class page, so a "notes"
- * task is hidden from them unless they already handed something in for it.
- * Staff still see every task.
- */
-export function hiddenFromStudent(task: { type?: unknown; submissions: readonly unknown[] }) {
-  return parseTaskType(task.type) === "notes" && task.submissions.length === 0;
+/** The "notes" task a student's class notes are handed in to: one still open to
+ * hand in, else the first. Null when the class has none. */
+export function notesTask<T extends { type: TaskType | null; maySubmit?: boolean }>(tasks: readonly T[]): T | null {
+  const notes = tasks.filter((task) => task.type === "notes");
+  return notes.find((task) => task.maySubmit) ?? notes[0] ?? null;
 }
 
 /** Labels staff see, in workflow order. */

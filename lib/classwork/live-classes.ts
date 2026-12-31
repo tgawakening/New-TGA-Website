@@ -7,7 +7,7 @@ import { bunnyEmbedPath, bunnyThumbnailUrl } from "@/lib/lms/bunny";
 import { lmsContentAvailable, studentContent, type StudentResource } from "@/lib/lms/content";
 import { studentTaskList } from "@/lib/lms/tasks";
 import type { ClassroomClock } from "@/components/indigo/classroom/clock";
-import { studentChip, parseTaskType, type TaskType } from "./status";
+import { studentChip, studentMaySubmit, parseTaskType, type TaskType } from "./status";
 import type { TaskStatus } from "@/lib/today/types";
 import type { AccessPaused } from "@/lib/sirah/access-paused";
 import { studentAccessPaused } from "@/lib/sirah/access-paused.server";
@@ -22,7 +22,7 @@ export type RecordingInfo =
   | { kind: "bunny"; key: string; embed: string; thumbnail: string | null; watched: boolean }
   | { kind: "link"; key: string; href: string; watched: boolean };
 
-export type TaskLink = { id: string; title: string; type: TaskType | null; dueAt: string | null; chip: TaskStatus };
+export type TaskLink = { id: string; title: string; type: TaskType | null; dueAt: string | null; chip: TaskStatus; /** Work may be handed in (or in again) now. */ maySubmit?: boolean };
 
 export type ClassSummary = {
   id: string;
@@ -90,7 +90,7 @@ async function loadContext(userId: string, now: Date) {
 }
 
 function taskLinks(ctx: Context & object, match: (task: Context extends null ? never : NonNullable<Context>["tasks"][number]) => boolean): TaskLink[] {
-  return ctx.tasks.filter(match).map((task) => ({ id: task.id, title: task.title, type: parseTaskType(task.type), dueAt: task.dueAt?.toISOString() ?? null, chip: studentChip(task.submissions[0] ?? null) }));
+  return ctx.tasks.filter(match).map((task) => ({ id: task.id, title: task.title, type: parseTaskType(task.type), dueAt: task.dueAt?.toISOString() ?? null, chip: studentChip(task.submissions[0] ?? null), maySubmit: studentMaySubmit(task.submissions[0] ?? null) }));
 }
 
 function recordingFor(ctx: NonNullable<Context>, sessionId: string): RecordingInfo | null {

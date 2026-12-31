@@ -103,12 +103,15 @@ test("hand-in without typed notes: files or a Google Docs link, and earlier note
   assert.equal(submissions[0].link, "https://drive.google.com/file/d/xyz/view");
 });
 
-test("a notes task is hidden from a student with no submission, and kept for one who handed it in", async () => {
-  rows.push({ ...rows[0], id: "notes", type: "notes" }, { ...rows[0], id: "drawing", type: "drawing" });
-  submissions.push({ taskId: "notes", studentId: "studentB", answer: "My notes", link: null, submittedAt: new Date() });
-  assert.deepEqual((await tasks.studentTaskList("studentA")).map(t => t.id), ["one", "standalone", "drawing"], "untyped and other types stay");
-  assert.equal(await tasks.studentTaskDetail("studentA", "notes"), null);
-  assert.equal((await tasks.studentTaskDetail("studentA", "drawing"))?.id, "drawing");
-  assert.ok((await tasks.studentTaskList("studentB")).some(t => t.id === "notes"));
-  assert.equal((await tasks.studentTaskDetail("studentB", "notes"))?.submissions[0].answer, "My notes");
+test("a notes task shows like any other, with nothing handed in for it", async () => {
+  rows.push({ ...rows[0], id: "notes", type: "notes" });
+  assert.deepEqual((await tasks.studentTaskList("studentA")).map(t => t.id), ["one", "standalone", "notes"]);
+  assert.equal((await tasks.studentTaskDetail("studentA", "notes"))?.id, "notes");
+});
+
+test("handing in class notes leaves a link handed in earlier as it was", async () => {
+  await tasks.submitTask("studentA", "one", null, "docs.google.com/document/d/abc/edit");
+  await tasks.submitTask("studentA", "one", "typed too", null);
+  const mine = submissions.find(s => s.studentId === "studentA");
+  assert.deepEqual([mine?.link, mine?.answer], ["https://docs.google.com/document/d/abc/edit", "typed too"]);
 });

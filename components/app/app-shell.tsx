@@ -205,6 +205,8 @@ export function AppShell({
               aria-busy={switching}
               className={cn(
                 "app-enter outline-none",
+                // Class notes open beside (or, on phones, over) the page: more width, above the bars.
+                "has-[[data-notes-open]]:relative max-lg:has-[[data-notes-open]]:z-45 lg:has-[[data-notes-open]]:max-w-[96rem] lg:has-[[data-notes-open]]:px-6",
                 layout === "chat"
                   ? "w-full pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0"
                   : "mx-auto w-full max-w-[72rem] pt-8 pr-[max(1.25rem,env(safe-area-inset-right))] pb-32 pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(2rem,env(safe-area-inset-right))] sm:pl-[max(2rem,env(safe-area-inset-left))] lg:px-14 lg:pt-14 lg:pb-24",

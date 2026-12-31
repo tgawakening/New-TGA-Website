@@ -1,6 +1,6 @@
 # Student session notes
 
-Each student can keep their own notes for any class (an `LmsSession`): typed text, uploaded files, or both. They can edit them later and open the files in the shared viewer. Staff and the class's teacher can read the notes in Review. The feature is not behind Coming-soon.
+Each student can keep their own notes for any class (an `LmsSession`) or standalone recording: formatted text with timestamps, uploaded files, or both. They write beside the recording, and can hand the notes in or download them as a PDF. Staff and the class's teacher can read the notes in Review. The feature is not behind Coming-soon.
 
 ## Step 0: plan
 
@@ -73,10 +73,9 @@ New:
 - `lib/notes/policy.ts`: access rules
 - `lib/notes/notes.ts`: student read and save, review queries, viewer payloads
 - `lib/notes/fixtures.ts`: design-preview sample data
-- `app/(app)/classes/notes-actions.ts`: the student's save action
 - `app/(app)/review/notes/page.tsx`, `app/(app)/review/notes/[sessionId]/page.tsx`
 - `app/api/classwork/notes/files/[id]/{preview-url,thumbnail,retry-preview}/route.ts`
-- `components/classwork/class-notes.tsx`, `components/classwork/class-notes-live.tsx`, `components/classwork/notes-review.tsx`
+- `components/classwork/notes-review.tsx`
 - `scripts/test-class-notes.ts` (`npm run test:class-notes`)
 - `docs/session-notes/` (this file and screenshots)
 
@@ -91,20 +90,67 @@ Changed:
 - `app/(app)/preview/classwork/page.tsx`, `preview-clients.tsx`: design previews
 - `package.json`: `test:class-notes`
 
-## Unsaved drafts (`lib/notes/draft.ts`)
+## Digital Notes: writing beside the recording
 
-- Typed text is kept in the browser's `localStorage` on every change, keyed by student id and session (or recording) id. Files are not part of the draft.
-- On load, a draft is restored into the editor. If the note was saved again after the draft was started, the student chooses between the two.
-- The draft is removed only by a confirmed save, by Cancel, or when the student keeps the saved notes instead.
-- Each save sends the version it was started from (`base`). The server refuses to overwrite a newer note.
+This replaced the notes box on the class page. The sections above describe the first version; where they differ, this one is current.
 
-## "Notes" tasks
+### On the page
 
-Tasks of type `notes` are hidden from a student who has handed nothing in for them (`hiddenFromStudent` in `lib/classwork/status.ts`). Staff views are unchanged.
+- `components/notes/class-workspace.tsx` wraps the body of the class page and the recording page. The button by the video opens the notes; so does the "Your notes" content row, and `?notes=open`.
+- **The player is never moved.** Opening, closing and typing only change CSS classes around it, because moving an iframe in the document reloads it. For the same reason nothing here calls `router.refresh()` or a server action.
+- Wide screens: the notes are a column beside the video. Phones: the same block covers the screen, video on top, sized by `visualViewport` so the editor stays above the keyboard.
+- The editor (`notes-editor.tsx`, Tiptap) is downloaded when the panel first opens.
+- Timestamps read and set the time through Bunny's player.js (`player-control.tsx`). Tapping one before the recording has been played starts it there.
+
+### What is stored
+
+`ClassNote.content` holds the formatted note as JSON. `ClassNote.body` still holds the same note as plain text. A note without `content` (every note written before this) is shown from `body`, and gets `content` the next time it is saved.
+
+`cleanDoc` (`lib/notes/doc.ts`) rebuilds the JSON from a short list of allowed blocks, marks and attributes. It runs on every save on the server and on every read. Notes are drawn as React elements (`note-content.tsx`); no HTML is stored or injected. Limits: 21,000 characters, 600 KB of JSON.
+
+Migration `prisma/migrations/202612310001_class_note_content/migration.sql`, additive:
+
+```sql
+ALTER TABLE `ClassNote` ADD COLUMN `content` JSON NULL;
+```
+
+### Saving
+
+- `lib/notes/sync.ts` writes every change to the browser's `localStorage` at once, and to the server 1.5 seconds after typing stops, or every 5 seconds while it goes on.
+- Failed saves are tried again after 4, 10, then every 30 seconds, and when the connection or the tab comes back. The status is "Saving…", "Saved" or "Not saved, kept on this device".
+- Each save names the version it started from. If the server has a newer one it answers 409 and changes nothing, and the student chooses: keep both, the newer one, or this device's.
+- Saving uses plain API routes, not server actions, so a page left open through a deploy can still save.
+
+| Route under `/api/classwork/notes/{class or recording id}` | |
+|---|---|
+| `GET`, `PUT` | the student's own note |
+| `POST /files` | add or remove files |
+| `GET /pdf` | download as PDF |
+| `POST /hand-in` | hand in for the class's "notes" task |
+
+All of them take the student from the session, never from the request, and apply `lib/notes/policy.ts`.
+
+### PDF and handing in
+
+- `lib/notes/pdf.ts` draws the PDF with `@napi-rs/canvas`, which joins Arabic and Urdu letters, using `bidi-js` for direction and the Amiri and Montserrat files in `public/fonts`.
+- Handing in makes the PDF on the server from the saved note and passes it to `submitTask`, so the usual rules decide whether handing in again is allowed. Another hand-in adds a PDF to the submission, up to its limit of 5 files.
+- Only the written notes are handed in, not files attached to them.
+
+### My notes
+
+`/notes` lists all of a student's class notes with a search over titles and text. Search ignores accents, Arabic vowel marks and the letters Arabic and Urdu keyboards type differently.
+
+### Known limit
+
+Review lists notes for classes only, as before. Teachers see notes on a standalone recording when they are handed in.
 
 ## Screenshots
 
 All are in `screenshots/`, named `{screen}-{desktop|mobile}-{light|dark}.png`. Desktop shots are full page. Mobile shots are the 390 px phone viewport.
+
+- `notes-*`, `my-notes-*`: Digital Notes. The class page closed, the panel, the phone keyboard and landscape layouts, saving problems, hand-in, Review, and a PDF
+
+Earlier design, kept for reference:
 
 - `student-notes-*`: "Your notes" with a typed note and two uploaded files (a PDF and a photo)
 - `student-notes-edit-*`: editing, with the remove and keep controls and the upload area
@@ -114,12 +160,13 @@ All are in `screenshots/`, named `{screen}-{desktop|mobile}-{light|dark}.png`. D
 
 Design previews in development:
 
-- `/preview/classwork?screen=session&kind=past&notes=saved|edit|empty`
+- `/preview/classwork?screen=session&kind=past&notes=saved|edit|empty` (`edit` opens the notes)
+- `/preview/classwork?screen=my-notes`
 - `/preview/classwork?screen=notes[&role=teacher]`
 - `/preview/classwork?screen=notes-session[&role=teacher][&student=st1]`
 
 ## Verification
 
-- `npm run test:class-notes`: 6 tests covering the access rules, the upsert, removal, limits, no cross-student access, teacher and staff scope, and that nothing is signed for a refused caller.
+- `npm run test:class-notes`, `npm run test:class-notes-view`: the note format and its cleaning, saving and conflicts, the PDF including Arabic and Urdu, handing in, and how notes are drawn. Also the access rules, the upsert, removal, limits, no cross-student access, teacher and staff scope, and that nothing is signed for a refused caller.
 - Existing suites still pass: `test:classwork`, `test:file-preview`, `test:majlis`, `test:launch-flags`, and the direct-upload tests.
 - `tsc --noEmit`, `eslint` on the changed files, and `npm run build` all pass.
