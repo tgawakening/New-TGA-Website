@@ -9,9 +9,11 @@ const REFUNDED_STATES = ["REFUNDED", "REFUND_PENDING"];
 
 /** A manual monthly student whose first payment was verified as a receipt or
  * added by staff ("add paid registration"), rather than approved from the plan.
- * With a ledger plan, later payments are ledger periods and paidCount stays put. */
-export function isPaidManualMonthly(order: { plan: string; method: string | null; paidCount: number; cancelledAt: Date | null; paymentState: string }) {
-  return order.plan === "MONTHLY" && MANUAL_METHODS.includes(order.method || "") &&
+ * With a ledger plan, later payments are ledger periods and paidCount stays put.
+ * Staff also add students who paid in cash, or by card outside a subscription:
+ * no provider charges them, so their months are staff-recorded just the same. */
+export function isPaidManualMonthly(order: { plan: string; method: string | null; providerSubscriptionId: string | null; paidCount: number; cancelledAt: Date | null; paymentState: string }) {
+  return order.plan === "MONTHLY" && (MANUAL_METHODS.includes(order.method || "") || !order.providerSubscriptionId) &&
     order.paidCount > 0 && !order.cancelledAt && !REFUNDED_STATES.includes(order.paymentState);
 }
 
@@ -19,7 +21,7 @@ export function isPaidManualMonthly(order: { plan: string; method: string | null
 export const PAID_MANUAL_MONTHLY_WITH_PLAN = {
   paymentPlan: { isNot: null },
   plan: "MONTHLY",
-  method: { in: MANUAL_METHODS },
+  OR: [{ method: { in: MANUAL_METHODS } }, { providerSubscriptionId: null }],
   paidCount: { gt: 0 },
   cancelledAt: null,
   paymentState: { notIn: REFUNDED_STATES },
