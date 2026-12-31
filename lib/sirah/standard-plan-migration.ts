@@ -12,14 +12,12 @@
  * applied result against it. */
 
 import { afterCyclePayment, CYCLE_PAYMENTS, startCycle, validCycle, type BillingCycle } from "./billing-cycle";
-import { revenueEntriesMatch, sirahOrderReceivedMoney, type RevenueEvent, type RevenueLedger } from "./course-revenue";
+import { ledgerCatchUpEventId, revenueEntriesMatch, sirahOrderReceivedMoney, type RevenueEvent, type RevenueLedger } from "./course-revenue";
 
 export const STANDARD_PLAN_RETIRED_ACTION = "STANDARD_PLAN_RETIRED";
 export const STANDARD_PLAN_RESTORED_ACTION = "STANDARD_PLAN_RESTORED";
-/** Payment event id for a month already recorded in the ledger. The admin-paid
- * prefix is what course revenue uses to treat the event and its ledger row as
- * one payment (lib/sirah/course-revenue.ts sirahOrderReceivedMoney). */
-export const ledgerCatchUpEventId = (ledgerPaymentId: string) => `admin-paid:ledger:${ledgerPaymentId}`;
+/** Payment event id for a month already recorded in the ledger. */
+export { ledgerCatchUpEventId };
 
 const ledgerMethod = (value: string) => (value === "BANK" ? "BANK_TRANSFER" : value);
 

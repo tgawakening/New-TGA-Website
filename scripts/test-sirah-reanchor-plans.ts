@@ -7,6 +7,7 @@ import { before, beforeEach, test } from "node:test";
 import { defaults, installFakePrisma, table, tables, type Row } from "./fixtures/fake-prisma";
 import { DEFAULT_SIRAH_CYCLE as C, startCycle } from "../lib/sirah/billing-cycle";
 import { SIRAH_BATCH, SIRAH_SLUG } from "../lib/sirah/catalog";
+import { ledgerCatchUpEventId, sirahOrderReceivedMoney } from "../lib/sirah/course-revenue";
 import { paymentPlanPeriods } from "../lib/sirah/payment-plan";
 import { PLAN_REANCHORED_ACTION, reanchorPlan, withPlanDates } from "../lib/sirah/plan-reanchor";
 
@@ -65,6 +66,24 @@ test("apply moves the dates in their own months, keeps every payment and link, a
   assert.equal(audits.length, 2);
   assert.equal((audits[0].detail as { before: { billingDay: number } }).before.billingDay, 29);
   assert.equal(await service.applyPlanReanchor(DEC_20), 0);
+});
+
+test("course revenue reads the same after the move: every payment matched, none left ambiguous", async () => {
+  student("paid", "2026-11-29", ["2026-11", "2026-12"]);
+  const money = { provider: "JAZZCASH", amountMinor: 300000, currency: "PKR" };
+  const ledger = table("sirahLedgerPayment");
+  ledger[1].receivedAt = pk("2026-12-19T00:00:00");
+  tables.set("sirahPaymentEvent", [
+    ...ledger.map((row, index) => ({ id: ledgerCatchUpEventId(row.id as string), orderId: "paid", kind: index ? "RENEWAL" : "FIRST", createdAt: row.receivedAt, ...money })),
+    { id: "manual:in-app", orderId: "paid", kind: "RENEWAL", createdAt: DEC_20, ...money }, // the day after the ledger month
+  ]);
+  const revenue = () => {
+    const read = sirahOrderReceivedMoney(table("sirahPaymentEvent") as never, table("sirahLedgerPayment") as never);
+    return { received: read.received.reduce((sum, item) => sum + item.amountMinor, 0), ambiguous: read.ambiguous.length };
+  };
+  assert.deepEqual(revenue(), { received: 900000, ambiguous: 0 });
+  assert.equal(await service.applyPlanReanchor(DEC_20), 1);
+  assert.deepEqual(revenue(), { received: 900000, ambiguous: 0 });
 });
 
 test("one unexpected result stops the whole run", async () => {
