@@ -13,6 +13,7 @@ import {
   markManualRefundSent,
   markPartnerRemittancePaid,
   saveFxRates,
+  setExpenseCategory,
 } from "@/services/finance-records.service";
 
 const PAGE = "/admin/sirah/finance";
@@ -98,8 +99,12 @@ export async function updateFxRates(form: FormData) {
 
 export async function addExpense(form: FormData) {
   await run(form, "finance-expenses", "Expense recorded.", actor => createExpense({
-    periodMonth: text(form, "periodMonth"), label: text(form, "label"), currency: text(form, "currency"), amount: text(form, "amount"), note: text(form, "note"),
+    periodMonth: text(form, "periodMonth"), category: text(form, "category"), label: text(form, "label"), currency: text(form, "currency"), amount: text(form, "amount"), note: text(form, "note"),
   }, actor));
+}
+
+export async function changeExpenseCategory(form: FormData) {
+  await run(form, "finance-expenses", "Expense category saved.", actor => setExpenseCategory(text(form, "id"), text(form, "category"), actor));
 }
 
 export async function removeExpense(form: FormData) {

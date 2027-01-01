@@ -6,9 +6,10 @@ type ClassName = "headline" | "pair" | "small" | "big" | "mid" | "note" | "lines
  * One month at a glance: Net, Pending and Coming later. The admin Finance page
  * and the teacher Earnings page both render this from financeMonthView, so the
  * labels and figures are the same on each. `classes` styles it for the page.
+ * `splitExpenses` (admin only) shows operating costs and teacher pay apart.
  */
-export function FinanceGlancePanel({ glance, classes: s, netNote }: { glance: FinanceGlance; classes: Partial<Record<ClassName, string>>; netNote: string }) {
-  const { monthName, netGbp, collectedGbp, refundsGbp, expensesGbp, pending, comingLater } = glance;
+export function FinanceGlancePanel({ glance, classes: s, netNote, splitExpenses = false }: { glance: FinanceGlance; classes: Partial<Record<ClassName, string>>; netNote: string; splitExpenses?: boolean }) {
+  const { monthName, netGbp, collectedGbp, refundsGbp, expensesGbp, operatingGbp, teacherPayGbp, pending, comingLater } = glance;
   const less = (pence: number) => (pence ? `−${formatGbp(pence)}` : formatGbp(0));
   return <>
     <div className={s.headline}>
@@ -18,7 +19,8 @@ export function FinanceGlancePanel({ glance, classes: s, netNote }: { glance: Fi
       <dl className={s.lines}>
         <div><dt>Collected for {monthName}</dt><dd>{formatGbp(collectedGbp)}</dd></div>
         <div><dt>− Refunds ({monthName})</dt><dd className={refundsGbp ? s.negative : ""}>{less(refundsGbp)}</dd></div>
-        <div><dt>− Expenses ({monthName})</dt><dd className={expensesGbp ? s.negative : ""}>{less(expensesGbp)}</dd></div>
+        {(splitExpenses ? [["Operating expenses", operatingGbp], ["Teacher pay", teacherPayGbp]] as const : [["Expenses", expensesGbp]] as const).map(([label, pence]) =>
+          <div key={label}><dt>− {label} ({monthName})</dt><dd className={pence ? s.negative : ""}>{less(pence)}</dd></div>)}
         <div className={s.net}><dt>= Net for {monthName}</dt><dd>{formatGbp(netGbp)}</dd></div>
       </dl>
     </div>

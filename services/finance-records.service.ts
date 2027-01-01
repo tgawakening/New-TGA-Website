@@ -5,6 +5,7 @@ import { recordAdminAction } from "@/lib/audit/admin-log";
 import type { StaffActor } from "@/lib/auth/admin-actor";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
+import { EXPENSE_CATEGORIES, type ExpenseCategory } from "@/lib/sirah/finance";
 
 /* Finance records the payment system does not hold: manual refunds, referral
  * partner remittances and the FX rates. Every change is validated here and
@@ -171,18 +172,37 @@ export async function saveFxRates(input: Record<string, string>, actor: StaffAct
 
 /* ---------- Expenses ---------- */
 
-export type ExpenseInput = { periodMonth: string; label: string; currency: string; amount: string; note: string };
+export type ExpenseInput = { periodMonth: string; category: string; label: string; currency: string; amount: string; note: string };
+
+function expenseCategoryInput(value: string): ExpenseCategory {
+  const category = EXPENSE_CATEGORIES.find(item => item === value);
+  if (!category) throw new FinanceRecordError("Choose a category: Operating or Teacher pay.");
+  return category;
+}
 
 export async function createExpense(input: ExpenseInput, actor: StaffActor) {
   const periodMonth = monthKey(input.periodMonth);
+  const category = expenseCategoryInput(input.category);
   const label = input.label.trim();
   if (!label || label.length > 191) throw new FinanceRecordError("Enter what the expense is for, for example Claude or Talha.");
   const currency = currencyCode(input.currency);
   const minor = amountMinor(input.amount, currency);
   return prisma.$transaction(async tx => {
-    const row = await tx.expense.create({ data: { periodMonth, label, currency, amountMinor: minor, note: note(input.note), createdBy: actorLabel(actor) }, select: { id: true } });
-    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_ADDED", targetType: "Expense", targetId: row.id, details: { periodMonth, label, currency, amountMinor: minor } }, tx);
+    const row = await tx.expense.create({ data: { periodMonth, category, label, currency, amountMinor: minor, note: note(input.note), createdBy: actorLabel(actor) }, select: { id: true } });
+    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_ADDED", targetType: "Expense", targetId: row.id, details: { periodMonth, category, label, currency, amountMinor: minor } }, tx);
     return row;
+  });
+}
+
+/** Re-tag an expense, e.g. teacher pay first recorded as Operating. Nothing else on it changes. */
+export async function setExpenseCategory(id: string, value: string, actor: StaffActor) {
+  const category = expenseCategoryInput(value);
+  return prisma.$transaction(async tx => {
+    const row = await tx.expense.findUnique({ where: { id }, select: { category: true, label: true, periodMonth: true } });
+    if (!row) throw new FinanceRecordError("That expense no longer exists.");
+    if (row.category === category) return;
+    await tx.expense.update({ where: { id }, data: { category } });
+    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_CATEGORY_SET", targetType: "Expense", targetId: id, details: { periodMonth: row.periodMonth, label: row.label, from: row.category, to: category } }, tx);
   });
 }
 
@@ -191,6 +211,6 @@ export async function deleteExpense(id: string, actor: StaffActor) {
     const row = await tx.expense.findUnique({ where: { id } });
     if (!row) throw new FinanceRecordError("That expense no longer exists.");
     await tx.expense.delete({ where: { id } });
-    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_REMOVED", targetType: "Expense", targetId: id, details: { periodMonth: row.periodMonth, label: row.label, currency: row.currency, amountMinor: row.amountMinor } }, tx);
+    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_REMOVED", targetType: "Expense", targetId: id, details: { periodMonth: row.periodMonth, category: row.category, label: row.label, currency: row.currency, amountMinor: row.amountMinor } }, tx);
   });
 }
