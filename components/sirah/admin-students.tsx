@@ -281,6 +281,7 @@ export function SirahAdminStudents({
   canManageRecords = false,
   canExcludeRecords = false,
   fullDetail = false,
+  canSendPaymentLink = false,
   initialExcluded = false,
   initialArchived = false,
   initialPartner,
@@ -305,6 +306,8 @@ export function SirahAdminStudents({
    * panel. Without it (Managers, Community Leads) View Details shows only
    * "Allow LMS access without payment"; the endpoints refuse the rest. */
   fullDetail?: boolean;
+  /** Super Admin, Admins and Managers. */
+  canSendPaymentLink?: boolean;
   initialExcluded?: boolean;
   initialArchived?: boolean;
   /** Referral partner filter (lib/sirah/partners.ts). The Students view
@@ -1512,7 +1515,7 @@ export function SirahAdminStudents({
                       <strong>{student.user.fullName}</strong>
                       <p className={styles.email} title={student.user.email}>{student.user.email}</p>
                       <p>{student.phoneE164}</p>
-                      <PaymentLinkCell student={student} monthStart={data.billingMonth.start} canSend={fullDetail} onSend={() => void markLinkSent(student)} />
+                      <PaymentLinkCell student={student} monthStart={data.billingMonth.start} canSend={canSendPaymentLink} onSend={() => void markLinkSent(student)} />
                     </div>
                     <div className={styles.cAmount}>
                       <span className={styles.cellLabel}>Agreed fee</span>
@@ -1810,6 +1813,13 @@ export function SirahAdminStudents({
                 Close
               </button>
             </div>
+            {data && (selected.paymentLink || selected.paymentLinkSentAt) && (
+              <section className="ga-admin-modal-section">
+                <h4>Payment link</h4>
+                <PaymentLinkCell full student={selected} monthStart={data.billingMonth.start} canSend={canSendPaymentLink} onSend={() => void markLinkSent(selected)} />
+                {linkError && <p className="ga-admin-error-banner" role="alert">{linkError}</p>}
+              </section>
+            )}
             {fullDetail && (<>
             <section className="ga-admin-modal-section">
               <h4>Student information</h4>
@@ -1834,13 +1844,6 @@ export function SirahAdminStudents({
                 </p>
               </div>
             </section>
-            {data && (selected.paymentLink || selected.paymentLinkSentAt) && (
-              <section className="ga-admin-modal-section">
-                <h4>Payment link</h4>
-                <PaymentLinkCell full student={selected} monthStart={data.billingMonth.start} canSend={fullDetail} onSend={() => void markLinkSent(selected)} />
-                {linkError && <p className="ga-admin-error-banner" role="alert">{linkError}</p>}
-              </section>
-            )}
             <section className="ga-admin-modal-section">
               <h4>Payment and enrolment</h4>
               <div className="ga-admin-modal-grid">
@@ -2111,10 +2114,11 @@ export function SirahAdminStudents({
                           Record received funds of{" "}
                           <strong>
                             {formatSirahMoney(
-                              selected.planMonthlyMinor ?? selected.amountMinor,
+                              selected.planReceipt?.dueMinor ?? selected.planMonthlyMinor ?? selected.amountMinor,
                               selected.currency,
                             )}
                           </strong>
+                          {selected.planReceipt ? ` for ${selected.planReceipt.label}, on the student’s payment plan` : ""}
                           .{" "}
                           {selected.cancelledAt ||
                           selected.enrolmentState === "CANCELLED"
@@ -2144,8 +2148,10 @@ export function SirahAdminStudents({
                         <details>
                           <summary>Optional payment details</summary>
                           <p>
+                            {selected.planReceipt ? "Leave the amount empty to record the full amount above, or enter less for a part payment." : <>
                             The saved fee and student’s receipt reference are
                             used automatically. For a reduced fee, enter the actual transfer reference below if the student did not supply it. For a monthly ledger plan, enter the amount and reference of a payment already recorded in the current paid period, or in the previous paid month during the grace period.
+                            </>}
                           </p>
                           <div className={styles.amountFields}>
                             <label>
@@ -2154,7 +2160,7 @@ export function SirahAdminStudents({
                                 name="verifiedAmount"
                                 inputMode="decimal"
                                 placeholder={minorToDecimal(
-                                  selected.planMonthlyMinor ?? selected.amountMinor,
+                                  selected.planReceipt?.dueMinor ?? selected.planMonthlyMinor ?? selected.amountMinor,
                                   selected.currency,
                                 )}
                               />

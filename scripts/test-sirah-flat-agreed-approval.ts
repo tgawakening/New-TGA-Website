@@ -10,7 +10,7 @@ import { installFakePrisma, table, tables } from "./fixtures/fake-prisma";
 import { dueAfterPayments } from "../lib/sirah/billing-cycle";
 import { sirahOrderReceivedMoney } from "../lib/sirah/course-revenue";
 import { sirahEvidenceSchema } from "../lib/sirah/validation";
-installFakePrisma();
+installFakePrisma({ rowLocks: true });
 
 let add: typeof import("../services/sirah-admin-paid-registration.service");
 let admin: typeof import("../services/sirah-admin.service");
@@ -114,14 +114,14 @@ test("a fee-reduced student's second month approves through the plain confirmati
   assert.deepEqual(revenueOf(order.id), { received: 400000, ambiguous: 0 });
 });
 
-test("a student still on a ledger plan: an in-app month is refused with 'migrate first', nothing recorded", async () => {
+test("a student still on a ledger plan: a receipt is never counted as an in-app month beside the plan", async () => {
   delete process.env.SIRAH_MONTHLY_TERMS_JSON; // no terms to lock: the add flow keeps the plan
   const order = await addStudent("BANK_TRANSFER", "2000");
   assert.equal(table("sirahPaymentPlan").length, 1);
   order.paymentState = "AWAITING_REVIEW";
   order.revision += 1;
-  await assert.rejects(() => approve(order, { transactionReference: "TX-PLAN", verifiedAmount: "2000", currency: "PKR" }), (error: Error & { status?: number }) =>
-    /still on a monthly ledger plan/.test(error.message) && /Migrate them off the plan first/.test(error.message) && error.status === 409);
+  // Recorded against its plan month instead (scripts/test-sirah-plan-receipt.ts).
+  await approve(order, { transactionReference: "TX-PLAN" });
   assert.equal(order.paidCount, 1);
   assert.equal(table("sirahPaymentEvent").filter((row) => row.orderId === order.id).length, 1);
 });

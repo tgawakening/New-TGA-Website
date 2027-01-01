@@ -100,6 +100,9 @@ function attach(row: Row, shape?: Row) {
     if (relationTable[key] && `${key}Id` in row) {
       const related = table(relationTable[key]).find((r) => r.id === row[`${key}Id`]);
       out[key] = related ? { ...related } : null;
+    } else if (key === "paymentPlan" && !(key in row)) {
+      const plan = table("sirahPaymentPlan").find((r) => r.orderId === row.id);
+      out[key] = plan ? { ...plan } : null;
     } else if (key === "periods" && "orderId" in row) {
       out[key] = table("sirahPaymentPeriod").filter((period) => period.planId === row.id).map((period) => ({ ...period, payments: table("sirahLedgerPayment").filter((payment) => payment.periodId === period.id).map((payment) => ({ ...payment })) }));
     } else if (!(key in row)) {
@@ -111,7 +114,14 @@ function attach(row: Row, shape?: Row) {
 }
 function delegate(name: string) {
   const rows = () => table(name);
-  const first = (args: Row = {}) => rows().find((r) => matches(r, args.where as Row));
+  /** `orderBy: { createdAt }` is honoured; rows written in the same millisecond count as in insertion order. */
+  const first = (args: Row = {}) => {
+    const hit = rows().filter((r) => matches(r, args.where as Row));
+    const by = [args.orderBy ?? []].flat()[0] as { createdAt?: string } | undefined;
+    if (!by?.createdAt || hit.some((r) => !(r.createdAt instanceof Date))) return hit[0];
+    hit.sort((a, b) => (a.createdAt as Date).getTime() - (b.createdAt as Date).getTime());
+    return by.createdAt === "desc" ? hit.at(-1) : hit[0];
+  };
   const api = {
     findUnique: async (args: Row) => { const r = first(args); return r ? attach(r, (args.include || args.select) as Row) : null; },
     findFirst: async (args: Row = {}) => { const r = first(args); return r ? attach(r, (args.include || args.select) as Row) : null; },

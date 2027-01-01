@@ -46,6 +46,8 @@ const FULL_ADMIN = {
   // ledger, receipts, agreement, archive, group status) and the Partners
   // reports. Managers and Community Leads get the grace-access section only.
   fullStudentAccess: true,
+  // Send a student their payment link on WhatsApp.
+  canSendPaymentLink: true,
   // Assign students to managers and see every manager's reviewing.
   canAssignReviewers: true,
 };
@@ -84,6 +86,7 @@ export async function getSirahWorkspaceAccess(request?: Request) {
     // View Details shows only "Allow LMS access without payment" for these
     // roles; every other student-record action is refused server-side.
     fullStudentAccess: false,
+    canSendPaymentLink: manager,
     canAssignReviewers: reviewLead,
   };
 }

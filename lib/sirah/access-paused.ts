@@ -63,11 +63,12 @@ export function accessPausedReason(order: AccessPausedOrder | null, cycle: Curre
 
   if (order.paymentState === "AWAITING_REVIEW") {
     const month = cycle?.state === "PENDING_VERIFICATION" ? cycle.month : null;
-    return { reason: "VERIFYING", month, first: order.paidCount < 1 };
+    return { reason: "VERIFYING", month, first: order.paidCount < 1 && !cycle };
   }
   if (order.paymentState === "PROCESSING") return { reason: "PROCESSING" };
 
-  if (order.paidCount < 1) {
+  // A student let in from a staff payment plan has a month owed, not a first payment.
+  if (order.paidCount < 1 && cycle?.state !== "DUE") {
     if (order.scholarship) return { reason: "UNDER_REVIEW" };
     return { reason: "FIRST_PAYMENT", rejected: order.paymentState === "REJECTED", failed: order.paymentState === "FAILED" };
   }

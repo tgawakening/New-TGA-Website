@@ -121,17 +121,20 @@ test("clicking records who and when, in the student's history, and changes nothi
   assert.equal(table("moderationAuditLog").length, 2);
 });
 
-test("only the Super Admin and Admins may send or edit the message, from our own site", async () => {
+test("Managers may send a link, recorded as theirs; only full admins edit the message; nobody else does either", async () => {
   const row = order();
-  for (const role of ["SIRAH_REVIEWER", "SIRAH_VIEWER", "STUDENT"]) {
-    const as = { session: await createSession(person(role).id, 12) as unknown as string };
-    assert.equal((await markSent(req("/x", as, { orderId: row.id }))).status, 403, role);
+  for (const role of ["SIRAH_VIEWER", "STUDENT", "SIRAH_REVIEWER"]) {
+    const staff = person(role);
+    const as = { session: await createSession(staff.id, 12) as unknown as string };
+    const manager = role === "SIRAH_REVIEWER";
+    assert.equal((await markSent(req("/x", as, { orderId: row.id }))).status, manager ? 200 : 403, role);
+    assert.equal(row.paymentLinkSentBy, manager ? staff.email : null, role);
     assert.equal((await messageGet(req("/x", as))).status, 401, role);
     assert.equal((await messagePost(req("/x", as, { revision: 0, message: "{link}", cardMessage: "{link}" }))).status, 401, role);
   }
   assert.equal((await markSent(req("/x", { superAdmin: true, origin: "https://evil.example" }, { orderId: row.id }))).status, 403);
   assert.equal((await markSent(req("/x", { superAdmin: true }, { orderId: "nope" }))).status, 404);
-  assert.equal(row.paymentLinkSentAt, null);
+  assert.equal(table("sirahAudit").filter((entry) => entry.action === "PAYMENT_LINK_SENT").length, 1);
 });
 
 test("the filter: sent counts for the current fee month only, and not-sent lists just those still to contact", async () => {

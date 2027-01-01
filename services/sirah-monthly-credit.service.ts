@@ -142,7 +142,7 @@ function parseInput(input: MonthlyCreditInput, now: Date) {
 }
 
 /** Refuse a reference already used to credit or approve any manual payment. */
-async function assertReferenceUnused(db: Db, reference: string) {
+export async function assertReferenceUnused(db: Db, reference: string) {
   for (const method of MANUAL_MONTHLY_METHODS) {
     const id = manualPaymentEventId(method, reference);
     const seen = await db.sirahPaymentEvent.findUnique({ where: { id }, select: { orderId: true } });

@@ -12,6 +12,8 @@ import { prisma } from "@/lib/prisma";
 
 import { sirahEvidenceSchema } from "@/lib/sirah/validation";
 import { earlyPayEligible, manualReceiptDueMinor } from "@/lib/sirah/current-cycle";
+import { paysPlanByReceipt } from "@/lib/sirah/plan-activation";
+import { planMonthToPay } from "./sirah-plan-receipt.service";
 import { readFlatAgreedFacts } from "./sirah-bespoke-signals.service";
 import { z } from "zod";
 import {
@@ -193,6 +195,9 @@ async function recordedAccessConsents(orderId: string, termsVersion: string) {
  *   - consents: the choices already on record for these terms. A first
  *     payment (no month paid yet) still needs them complete, sent or on
  *     record; a later month's receipt reuses what the first payment recorded.
+ * On a staff payment plan (paysPlanByReceipt) the receipt is for the plan month
+ * owed, or the next one early, with that month's amount; staff already let the
+ * student in, so locked terms and consents are not required.
  */
 export async function submitSirahEvidence(
   orderId: string,
@@ -214,19 +219,20 @@ export async function submitSirahEvidence(
   const route = input.route ?? "UPLOAD";
   const revision = input.revision ?? order.revision;
   const terms = order.terms as SirahTerms | null;
-  if (!terms?.version || (acceptedTermsVersion && terms.version !== acceptedTermsVersion))
+  const onPlan = paysPlanByReceipt(order, !!(await prisma.sirahPaymentPlan.findUnique({ where: { orderId }, select: { id: true } })));
+  if (onPlan ? terms?.version && acceptedTermsVersion && terms.version !== acceptedTermsVersion : !terms?.version || (acceptedTermsVersion && terms.version !== acceptedTermsVersion))
     throw new SirahError(
       "Review and accept your locked payment terms before submitting evidence.",
     );
   if (
-    terms.requiresConfirmedCommencement &&
+    !onPlan && terms?.requiresConfirmedCommencement &&
     (!terms.cohortCommencementDate ||
       !Number.isFinite(Date.parse(terms.cohortCommencementDate)))
   )
     throw new SirahError(
       "A confirmed course commencement date is required before a new payment submission. Contact support if you already transferred.",
     );
-  const recorded = sentConsents
+  const recorded = sentConsents || !terms?.version
     ? null
     : await recordedAccessConsents(orderId, terms.version);
   const accessConsents: SirahAccessConsents =
@@ -234,6 +240,7 @@ export async function submitSirahEvidence(
   // Choices the student makes now are always checked. Left out, the first
   // payment still needs them on record; a later month does not ask again.
   if (
+    !onPlan && terms &&
     (sentConsents || order.paidCount < 1) &&
     !sirahAccessConsentsComplete(terms, accessConsents)
   )
@@ -249,15 +256,38 @@ export async function submitSirahEvidence(
     : null;
   // The order's current due, not a figure typed into the form. Approval
   // records its own verified amount (sirah-admin.service), unchanged.
-  const claimedAmount = manualReceiptDueMinor(order);
+  let claimedAmount = manualReceiptDueMinor(order);
   // Early payment: the receipt for the next cycle while the order still reads
   // PAID (lib/sirah/current-cycle.ts earlyPayEligible). Only with a receipt.
   const early = input.cycleDueAt !== undefined;
   if (early && !receipt)
     throw new SirahError("Please attach your payment receipt to continue.");
   let earlyMonth = null as string | null;
+  let planMonth = null as Awaited<ReturnType<typeof planMonthToPay>>;
   await serializable(async (tx) => {
-    if (early) {
+    if (onPlan) {
+      planMonth = await planMonthToPay(tx, order, new Date());
+      if (!planMonth || (input.cycleDueAt !== undefined && planMonth.dueAt.getTime() !== Date.parse(input.cycleDueAt)))
+        throw new SirahError("This month's payment has changed. Reload the page to see what is due now.", 409);
+      const updated = await tx.sirahOrder.updateMany({
+        where: {
+          id: orderId,
+          userId,
+          revision,
+          paymentState: { in: ["PAID", "UNPAID", "REJECTED", "FAILED"] },
+          enrolmentState: order.enrolmentState,
+          cancelledAt: null,
+        },
+        data: { paymentState: "AWAITING_REVIEW", revision: { increment: 1 } },
+      });
+      if (updated.count !== 1)
+        throw new SirahError(
+          "This submission has changed or is already being reviewed. Reload before resubmitting.",
+          409,
+        );
+      claimedAmount = planMonth.dueMinor;
+      earlyMonth = planMonth.label;
+    } else if (early) {
       const current = await tx.sirahOrder.findFirst({
         where: { id: orderId, userId },
         include: { paymentPlan: { select: { id: true } } },
@@ -345,13 +375,13 @@ export async function submitSirahEvidence(
         data: { orderId, revision: revision + 1, ...receipt },
       });
     await auditSirah(tx, orderId, `student:${userId}`, "EVIDENCE_SUBMITTED", {
-      termsVersion: terms.version,
-      cohortCommencementDate: terms.cohortCommencementDate || null,
-      cohortRevision: terms.cohortRevision ?? null,
+      termsVersion: terms?.version ?? null,
+      cohortCommencementDate: terms?.cohortCommencementDate || null,
+      cohortRevision: terms?.cohortRevision ?? null,
       earlyServiceRequested: accessConsents.earlyServiceRequested === true,
       digitalContentConsented: accessConsents.digitalContentConsented === true,
-      earlyServiceRequestText: terms.earlyServiceRequestText || null,
-      digitalContentConsentText: terms.digitalContentConsentText || null,
+      earlyServiceRequestText: terms?.earlyServiceRequestText || null,
+      digitalContentConsentText: terms?.digitalContentConsentText || null,
       // Carried from this order's earlier record when the request sent none.
       ...(recorded ? { accessConsentsFrom: recorded.auditId } : {}),
       route,
@@ -366,6 +396,7 @@ export async function submitSirahEvidence(
       receiptHash: receipt?.sha256 || null,
       // Same action, so admin approval reads it as usual; marks a payment
       // sent before the sweep made its cycle due.
+      ...(planMonth ? { periodMonth: planMonth.periodMonth } : {}),
       ...(early ? { early: true, cycleDueAt: input.cycleDueAt } : {}),
     });
     await queueSirahNotice(

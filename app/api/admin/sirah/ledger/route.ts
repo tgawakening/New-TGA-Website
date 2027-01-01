@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { PERIOD_CORRECTED_ACTION } from "@/lib/sirah/plan-activation";
+import { paysPlanByReceipt, PERIOD_CORRECTED_ACTION } from "@/lib/sirah/plan-activation";
 import { paysMonthlyInApp } from "@/lib/sirah/standard-monthly";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 import { checkSirahOrigin, privateJson, sirahFullStudentStaff, sirahFullAdmin, sirahReadAccess, sirahResponseError, sirahSuperAdmin } from "@/lib/sirah/http";
@@ -10,6 +10,7 @@ import { assertLedgerUnlocked, lockLedgerOrder } from "@/services/sirah-settleme
 import { getActiveFeeReduction } from "@/services/sirah-agreed-fee.service";
 import { auditSirah, SirahError } from "@/services/sirah-registration.service";
 import { sirahBillingCycle } from "@/services/sirah-billing-cycle.service";
+import { clearRejectedPlanReceipt } from "@/services/sirah-plan-receipt.service";
 import { freezePeriods, planSnapshot, savePaymentPlan } from "@/services/sirah-payment-plan.service";
 import { requestStripeDeferral, settleStripeDeferrals, withdrawStripeDeferral } from "@/services/sirah-stripe-deferral.service";
 import { addChargeMonths, chargeMonth, isStripeSubscriptionId, PAID_MONTH } from "@/lib/sirah/stripe-deferral";
@@ -150,9 +151,12 @@ export async function POST(request: Request) {
       await serializable(async (tx) => {
         await lockLedgerOrder(tx, order.id);
         await assertLedgerUnlocked(tx, order.id);
-        const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, select: { id: true, currency: true, plan: true, method: true, terms: true, amountMinor: true, providerSubscriptionId: true, cancelledAt: true } });
+        const current = await tx.sirahOrder.findUniqueOrThrow({ where: { id: order.id }, select: { id: true, currency: true, plan: true, method: true, terms: true, amountMinor: true, providerSubscriptionId: true, cancelledAt: true, paidCount: true, paymentState: true, enrolmentState: true } });
         if (current.currency !== order.currency) throw new SirahError("Registration currency changed. Try again.", 409);
         const plan = await freezePeriods(tx, order.id);
+        const planReceipts = paysPlanByReceipt(current, !!plan);
+        if (planReceipts && current.paymentState === "AWAITING_REVIEW")
+          throw new SirahError("The student has a submitted receipt waiting for review. Approve or reject that receipt first, so the month is counted once. Nothing was recorded.", 409);
         // The student pays each month in the LMS and staff approve the receipt,
         // which counts the month. A ledger row as well would count it twice.
         if (!plan && paysMonthlyInApp({ plan: current.plan, method: current.method, hasTerms: current.terms !== null, hasPaymentPlan: false }))
@@ -167,6 +171,7 @@ export async function POST(request: Request) {
           if (amount > period.amountMinor - period.paidMinor) throw new SirahError("The payment exceeds the amount remaining for this period.", 409);
           periodId = period.id;
           if (amount === period.amountMinor - period.paidMinor) settledMonth = period.periodMonth;
+          if (planReceipts && settledMonth) await clearRejectedPlanReceipt(tx, order.id, actor);
         } else if (isStripeSubscriptionId(current.providerSubscriptionId) && !current.cancelledAt) {
           if (body.periodMonth !== "NONE" && !PAID_MONTH.test(String(body.periodMonth ?? "")))
             throw new SirahError("This student has an active card subscription. Choose the month this payment covers, so the card is not charged for it as well. Nothing was recorded.");

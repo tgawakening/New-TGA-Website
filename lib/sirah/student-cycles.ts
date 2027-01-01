@@ -1,9 +1,9 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
-import { currentCycle, displayedDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
+import { currentCycle, displayedDueDate, planReceiptHorizon, type CurrentCycle } from "@/lib/sirah/current-cycle";
 import { sirahIsFullScholarship } from "@/lib/sirah/fee-status";
-import { isPaidManualMonthly } from "@/lib/sirah/plan-activation";
+import { isPaidManualMonthly, paysPlanByReceipt } from "@/lib/sirah/plan-activation";
 import { sirahSchemaAvailable } from "@/lib/sirah/readiness";
 import { readFlatAgreedFacts } from "@/services/sirah-bespoke-signals.service";
 import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
@@ -75,8 +75,8 @@ export async function cyclesForOrders(orders: CycleOrder[], userId: string, now:
     // A free place has no month to pay, whatever an earlier paying plan left on it.
     if (sirahIsFullScholarship(order)) continue;
     const cancelled = !!order.cancelledAt;
-    const onLedger = !!order.paymentPlan && isPaidManualMonthly(order);
-    const ledger = onLedger ? (await planSnapshot(prisma, order.id, now).catch(() => null))?.periods ?? null : null;
+    const onLedger = !!order.paymentPlan && (isPaidManualMonthly(order) || paysPlanByReceipt(order, true));
+    const ledger = onLedger ? (await planSnapshot(prisma, order.id, planReceiptHorizon(now)).catch(() => null))?.periods ?? null : null;
     // A ledger plan that cannot be read shows nothing rather than a wrong "Paid".
     if (onLedger && !ledger) continue;
     const cycle = { cycleBillingDay: order.cycleBillingDay, cycleGraceDay: order.cycleGraceDay, cycleFirstDueAt: order.cycleFirstDueAt };

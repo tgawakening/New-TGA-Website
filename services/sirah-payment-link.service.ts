@@ -9,6 +9,7 @@ import type { FullAdminActor, StaffActor } from "@/lib/auth/admin-actor";
 import { recordAdminAction } from "@/lib/audit/admin-log";
 import { isAdminCustomOrder } from "@/lib/sirah/admin-custom";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
+import { paysPlanByReceipt } from "@/lib/sirah/plan-activation";
 import { settlementSessionMatches } from "@/lib/sirah/settlement-check";
 import {
   DEFAULT_CARD_PAYMENT_LINK_MESSAGE, DEFAULT_PAYMENT_LINK_MESSAGE, parsePaymentLinkMessage,
@@ -100,7 +101,7 @@ export async function recordPaymentLinkSent(orderId: string, actor: StaffActor, 
 }
 
 const PAGE_ORDER = {
-  id: true, method: true, paymentState: true, paidCount: true, pricingVersion: true, discount: true, providerOrderId: true, checkoutToken: true,
+  id: true, plan: true, method: true, paymentState: true, enrolmentState: true, cancelledAt: true, paymentPlan: { select: { id: true } }, paidCount: true, pricingVersion: true, discount: true, providerOrderId: true, checkoutToken: true,
 } satisfies Prisma.SirahOrderSelect;
 type PageOrder = Prisma.SirahOrderGetPayload<{ select: typeof PAGE_ORDER }>;
 
@@ -141,5 +142,5 @@ export async function paymentLinkDestination(orderId: string, userId: string, st
     return null;
   });
   if (issued) return issued;
-  return order.paidCount < 1 ? `/seerah/register?order=${encodeURIComponent(order.id)}` : "/dashboard#payments";
+  return order.paidCount < 1 && !paysPlanByReceipt(order, !!order.paymentPlan) ? `/seerah/register?order=${encodeURIComponent(order.id)}` : "/dashboard#payments";
 }

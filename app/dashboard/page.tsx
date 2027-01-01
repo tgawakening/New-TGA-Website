@@ -25,6 +25,7 @@ import { TEACHER_ACCOUNT_HREF } from "@/lib/app/nav";
 import { resolveTodayViewer } from "@/lib/today/viewer";
 import { classroomClock } from "@/components/indigo/classroom/clock";
 import { displayedDueDate, type CurrentCycle } from "@/lib/sirah/current-cycle";
+import { paysPlanByReceipt } from "@/lib/sirah/plan-activation";
 import { cyclesForOrders } from "@/lib/sirah/student-cycles";
 import {
   processDueManualSubscriptions,
@@ -199,9 +200,9 @@ export default async function DashboardPage() {
             // Server-only: which registration row the order wrote and its
             // provider and plan links (not sent to the page).
             const { registrationId, providerSubscriptionId, paymentPlan, programmeEnd, pricingVersion, refundedMinor, terms, ...order } = row;
+            const onPlan = paysPlanByReceipt({ ...order, cancelledAt }, !!paymentPlan);
             void registrationId;
             void providerSubscriptionId;
-            void paymentPlan;
             void programmeEnd;
             void pricingVersion;
             void refundedMinor;
@@ -212,7 +213,8 @@ export default async function DashboardPage() {
             cancelled: !!cancelledAt,
             // A month owed on an order still marked paid is what is due next.
             nextBillingAt: (order.paymentState === "PAID" ? owedSince(order.id) : null) ?? displayedDueDate({ plan: order.plan, paymentState: order.paymentState, paidCount: order.paidCount, cancelled: !!cancelledAt, nextBillingAt, cycle: { cycleBillingDay, cycleGraceDay, cycleFirstDueAt } })?.toISOString() ?? null,
-            accessEndsAt: accessEndsAt?.toISOString() ?? null,
+            // On a payment plan its months decide access; the date on the order is out of date.
+            accessEndsAt: onPlan ? null : accessEndsAt?.toISOString() ?? null,
             renewalCycle: orderCycle({ cycleBillingDay, cycleGraceDay, cycleFirstDueAt })
               ? { billingDay: cycleBillingDay!, graceDay: cycleGraceDay! }
               : null,

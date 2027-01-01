@@ -1,4 +1,4 @@
-import { MANUAL_MONTHLY_METHODS } from "./standard-monthly";
+import { isManualMonthlyMethod, MANUAL_MONTHLY_METHODS } from "./standard-monthly";
 
 export const PLAN_ACTIVATION_ACTION = "MONTHLY_PLAN_ACCESS_APPROVED";
 export const PERIOD_CORRECTED_ACTION = "LEDGER_PAYMENT_PERIOD_CORRECTED";
@@ -15,6 +15,18 @@ const REFUNDED_STATES = ["REFUNDED", "REFUND_PENDING"];
 export function isPaidManualMonthly(order: { plan: string; method: string | null; providerSubscriptionId: string | null; paidCount: number; cancelledAt: Date | null; paymentState: string }) {
   return order.plan === "MONTHLY" && (MANUAL_METHODS.includes(order.method || "") || !order.providerSubscriptionId) &&
     order.paidCount > 0 && !order.cancelledAt && !REFUNDED_STATES.includes(order.paymentState);
+}
+
+/** A student on a staff payment plan who pays each month by receipt: a manual
+ * method, and already let in (a verified first payment, or approved from the
+ * plan itself). Their receipt is for a plan month, not for the order. */
+export function paysPlanByReceipt(
+  order: { plan: string; method: string | null; paidCount: number; enrolmentState: string; cancelledAt: Date | null; paymentState: string },
+  hasPaymentPlan: boolean,
+) {
+  return hasPaymentPlan && order.plan === "MONTHLY" && isManualMonthlyMethod(order.method) && !order.cancelledAt &&
+    !REFUNDED_STATES.includes(order.paymentState) &&
+    (order.enrolmentState === "ACTIVE" || (order.enrolmentState === "PENDING" && order.paidCount > 0));
 }
 
 /** The same rule as a query, limited to orders that have a ledger plan. */

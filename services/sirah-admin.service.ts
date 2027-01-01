@@ -72,8 +72,9 @@ import { SIRAH_LEFT_GROUPS, sirahLeftWhere, sirahNeedsAttentionWhere, sirahStand
 import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { sirahStandingIds } from "./sirah-group.service";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
-import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
+import { paysPlanByReceipt, PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
 import { planSnapshot } from "./sirah-payment-plan.service";
+import { approvePlanReceipt, planReceiptForReview } from "./sirah-plan-receipt.service";
 import { isManualMonthlyMethod, MANUAL_MONTHLY_METHODS } from "@/lib/sirah/standard-monthly";
 /** Payment-ledger kinds that move money: a verified payment received (first or
  * renewal) and a recorded refund. FAILED events carry no money. */
@@ -367,6 +368,10 @@ export async function listSirahAdmin(search: URLSearchParams) {
   const keptIds = new Set(keptArchives.map(entry => entry.orderId));
   const ledgerIds = new Set(ledgerOrders.map(entry => entry.orderId));
   const planMonthly = new Map(planOrders.map(entry => [entry.orderId, currentMonthlyMinor(entry)]));
+  // A plan student's receipt waiting for approval: the month and amount it is for.
+  const planReceipts = new Map(await Promise.all(rows
+    .filter(row => row.paymentState === "AWAITING_REVIEW" && paysPlanByReceipt(row, planMonthly.has(row.id)))
+    .map(async row => [row.id, await planReceiptForReview(prisma, row, now)] as const)));
   const adminUploads = new Map<string, { actor: string; at: Date }>();
   for (const entry of receiptUploads) {
     const receiptId = (entry.detail as { receiptId?: unknown } | null)?.receiptId;
@@ -395,6 +400,7 @@ export async function listSirahAdmin(search: URLSearchParams) {
         receipts: row.receipts.map(receipt => ({ ...receipt, adminUpload: adminUploads.get(receipt.id) ?? null })),
         hasMonthlyPlan: planMonthly.has(row.id),
         planMonthlyMinor: planMonthly.get(row.id) ?? null,
+        planReceipt: planReceipts.get(row.id) ?? null,
         // Their payments do not reach the current billing month: its name, for the payment pill.
         owedMonth: owed.get(row.id) ?? null,
         // The WhatsApp link that sends their payment page; null when they have nothing to pay.
@@ -974,14 +980,16 @@ async function applySirahOrderAction(
         !!input.verifiedTransfer,
     };
     const hasPlan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } });
-    // A plan approves a student's FIRST access only. A later month from a
-    // student still on a ledger plan cannot be counted here: it would be a
-    // second schedule beside the plan's periods. Move them off the plan first.
-    if (hasPlan && (order.paidCount > 0 || order.enrolmentState === "ACTIVE"))
-      throw new SirahError(
-        "This student is still on a monthly ledger plan, so an in-app payment cannot be approved for them yet. Migrate them off the plan first (npm run sirah:migrate-standard-monthly), then approve this payment. Nothing was recorded.",
-        409,
-      );
+    // Below, a plan approves a student's FIRST access. A later month's receipt
+    // is recorded against its plan month instead (one ledger payment), never as
+    // a counted payment: that would be a second schedule beside the plan.
+    if (hasPlan && (order.paidCount > 0 || order.enrolmentState === "ACTIVE")) {
+      const result = await approvePlanReceipt({
+        orderId: order.id, revision: input.revision, method, amountMinor: input.verifiedAmount ? amount : null, currency,
+        reference, eventId, actor, note: input.note?.trim() || null,
+      });
+      return afterSirahPaymentConfirmed(order.id, result);
+    }
     if (hasPlan) {
       if (reduction) throw new SirahError("Clear or reconcile the reduced fee before approving the monthly plan.", 409);
       if (!input.verifiedAmount || (!input.transactionReference?.trim() && !submittedReference) || /^TGA-REVIEW-/i.test(reference))
