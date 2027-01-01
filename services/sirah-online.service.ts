@@ -15,6 +15,8 @@ import {
 } from "@/lib/sirah/catalog";
 import { methodAvailable, termsFor, paypalMonthlyPlanId } from "@/lib/sirah/config";
 import {
+  addCycles,
+  CYCLE_PAYMENTS,
   cycleDateLabel,
   cycleGraceEnd,
   cycleProgrammeEnd,
@@ -474,6 +476,11 @@ export async function startSirahCheckout(
       ?.href,
   };
 }
+/** Does a trial end fall on one of the order's own cycle dates? */
+function onCycleSchedule(trialEnd: number | null, cycle: NonNullable<ReturnType<typeof orderCycle>>) {
+  return Array.from({ length: CYCLE_PAYMENTS }, (_, n) => addCycles(cycle.firstDue, n, cycle))
+    .some((due) => trialEnd === Math.floor(due.getTime() / 1000));
+}
 export async function verifySirahStripeSession(
   orderId: string,
   sessionId: string,
@@ -544,10 +551,12 @@ export async function verifySirahStripeSession(
     // The order follows the cohort cycle only if Stripe really bills it that
     // way: its trial must end on the stored first renewal. Otherwise (e.g. an
     // admin-issued link paid instead of the student's own checkout) Stripe
-    // renews on the anniversary, and so must our dates.
+    // renews on the anniversary, and so must our dates. The trial end is a later
+    // cycle date once the card has skipped a month paid another way
+    // (services/sirah-stripe-deferral.service.ts); it is the same schedule.
     const stored = orderCycle(order);
     const cycle =
-      stored && sub.trial_end === Math.floor(stored.firstDue.getTime() / 1000)
+      stored && onCycleSchedule(sub.trial_end, stored)
         ? stored
         : null;
     const end =

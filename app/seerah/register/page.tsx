@@ -9,6 +9,8 @@ import { IndigoRoot, INDIGO_THEME_COLOR } from "@/components/indigo/indigo-root"
 import { RegisterPage } from "@/components/indigo/register/register-page";
 import { RegistrationClosedPage } from "@/components/indigo/register/registration-closed";
 import { isRegistrationClosed } from "@/lib/registration-status";
+import { ManualNoticeBanner } from "@/components/sirah/manual-notice-banner";
+import { manualPaymentDetails } from "@/services/sirah-manual-payment.service";
 import { detectedResidence } from "@/lib/sirah/geolocation";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 
@@ -48,7 +50,8 @@ export default async function SirahRegisterPage({
       select: { id: true },
     });
     if (!registration) redirect("/seerah/register");
-    return <LegacyRegistration />;
+    const { accounts, notice } = await manualPaymentDetails();
+    return <LegacyRegistration accounts={accounts} notice={notice} />;
   }
   // A dedicated page: no course landing page behind it and no dialog. The
   // form reads ?order=, #payment= and the session itself, exactly as before.
@@ -66,12 +69,14 @@ export default async function SirahRegisterPage({
   if (isRegistrationClosed() && !params.order) {
     return (
       <IndigoRoot>
-        <RegistrationClosedPage {...formProps} />
+        <ManualNoticeBanner />
+      <RegistrationClosedPage {...formProps} />
       </IndigoRoot>
     );
   }
   return (
     <IndigoRoot>
+      <ManualNoticeBanner />
       <RegisterPage {...formProps} />
     </IndigoRoot>
   );

@@ -4,6 +4,8 @@ import { IndigoRoot, INDIGO_THEME_COLOR } from "@/components/indigo/indigo-root"
 import { ScholarshipPage } from "@/components/indigo/scholarship/scholarship-page";
 import type { ScholarshipCardOption } from "@/lib/sirah/scholarship-card";
 import { scholarshipCardOption } from "@/lib/sirah/scholarship-card";
+import { ManualNoticeBanner } from "@/components/sirah/manual-notice-banner";
+import { manualPaymentDetails } from "@/services/sirah-manual-payment.service";
 import { detectedResidence } from "@/lib/sirah/geolocation";
 
 /* /seerah/scholarship and its aliases (/seerah/fee-waiver, /seerah/free-warrior,
@@ -25,7 +27,8 @@ export default async function ScholarshipRoute() {
   }
   return (
     <IndigoRoot>
-      <ScholarshipPage countries={countryList} cardOptions={cardOptions} detectedCountry={await detectedResidence()} />
+      <ManualNoticeBanner />
+      <ScholarshipPage accounts={(await manualPaymentDetails()).accounts} countries={countryList} cardOptions={cardOptions} detectedCountry={await detectedResidence()} />
     </IndigoRoot>
   );
 }

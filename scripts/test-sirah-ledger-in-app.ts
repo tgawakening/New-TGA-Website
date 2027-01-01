@@ -12,7 +12,8 @@ import { pathToFileURL } from "node:url";
 
 const file = (relative: string) => pathToFileURL(path.resolve(__dirname, relative)).href;
 class TestError extends Error { constructor(message: string, public status = 400) { super(message); } }
-let order: { plan: string; method: string | null; terms: unknown };
+let order: { plan: string; method: string | null; terms: unknown; amountMinor?: number; providerSubscriptionId?: string };
+const deferrals: Array<{ month: string; source: string }> = [];
 let onPlan = false;
 const payments: Record<string, unknown>[] = [];
 const plan = { periods: [{ id: "period-a", periodMonth: "2026-11", amountMinor: 200000, paidMinor: 0 }] };
@@ -44,9 +45,14 @@ mock.module(file("../services/sirah-monthly-credit.service.ts"), { namedExports:
   previewMonthlyCredit: async () => null,
 } });
 mock.module(file("../services/sirah-payment-plan.service.ts"), { namedExports: { freezePeriods: async () => (onPlan ? plan : null), planSnapshot: async () => null, savePaymentPlan: async () => {} } });
+mock.module(file("../services/sirah-stripe-deferral.service.ts"), { namedExports: {
+  requestStripeDeferral: async (_tx: unknown, _order: unknown, input: { month: string; source: string }) => { deferrals.push({ month: input.month, source: input.source }); return true; },
+  settleStripeDeferrals: async () => deferrals.map(({ month }) => ({ month, status: "DEFERRED", message: `moved past ${month}` })),
+  withdrawStripeDeferral: async () => false,
+} });
 let post: typeof import("../app/api/admin/sirah/ledger/route").POST;
 before(async () => { ({ POST: post } = await import("../app/api/admin/sirah/ledger/route")); });
-beforeEach(() => { payments.length = 0; credits.length = 0; onPlan = false; order = { plan: "MONTHLY", method: "JAZZCASH", terms: { version: "T" } }; });
+beforeEach(() => { payments.length = 0; deferrals.length = 0; credits.length = 0; onPlan = false; order = { plan: "MONTHLY", method: "JAZZCASH", terms: { version: "T" } }; });
 const record = (method: string, reference?: string) =>
   post(new Request("https://example.test/api/admin/sirah/ledger", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ id: "order-a", action: "payment", amount: "2000", method, date: "2026-11-07", periodMonth: "2026-11", reference }) }));
@@ -80,4 +86,33 @@ test("a student on a plan, without locked terms, or on cash / annual is recorded
   }
   assert.equal(payments.length, 4);
   assert.equal((await record("UNKNOWN")).status, 400);
+});
+
+const recordWith = (fields: Record<string, unknown>) =>
+  post(new Request("https://example.test/api/admin/sirah/ledger", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "order-a", action: "payment", amount: "2000", method: "BANK", date: "2026-11-07", ...fields }) }));
+
+test("a manual month recorded for a card student asks for the card to skip it; the month must be chosen and fully paid", async () => {
+  order = { plan: "MONTHLY", method: "STRIPE", terms: { version: "T" }, amountMinor: 200000, providerSubscriptionId: "sub_a" };
+  const unasked = await recordWith({});
+  assert.equal(unasked.status, 400);
+  assert.match((await unasked.json()).error, /Choose the month this payment covers/);
+  assert.equal((await recordWith({ amount: "500", periodMonth: "2026-12" })).status, 400, "part of a month cannot skip the card");
+  assert.equal(payments.length, 0, "refused before anything is recorded");
+
+  const saved = await recordWith({ periodMonth: "2026-12" });
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).cardCharge, "moved past 2026-12");
+  assert.deepEqual(deferrals, [{ month: "2026-12", source: "ledger:p0" }]);
+  assert.equal((await recordWith({ amount: "500", periodMonth: "NONE" })).status, 200);
+  assert.equal(deferrals.length, 1, "not for a monthly fee: the card is left alone");
+});
+
+test("on a staff plan the card skips the month only when the period is paid in full", async () => {
+  onPlan = true;
+  order = { plan: "MONTHLY", method: "STRIPE", terms: { version: "T" }, amountMinor: 200000, providerSubscriptionId: "sub_a" };
+  await recordWith({ amount: "500", periodMonth: "2026-11" });
+  assert.equal(deferrals.length, 0);
+  await recordWith({ periodMonth: "2026-11" });
+  assert.deepEqual(deferrals, [{ month: "2026-11", source: "ledger:p1" }]);
 });

@@ -143,6 +143,11 @@ async function create(country = "PK", plan: "MONTHLY" | "ANNUAL" = "MONTHLY") {
   const value = await registerSirah(input);
   return { ...value, input };
 }
+/** The receiving account, as staff save it in the admin (synthetic). */
+async function saveAccount() {
+  const row = { bankName: "Synthetic Bank", accountTitle: "Synthetic Title", accountNumber: "SYNTHETIC-1", iban: "", noticeText: "Synthetic notice", updatedBy: "admin:test" };
+  await prisma.sirahManualPaymentSettings.upsert({ where: { id: "current" }, create: { id: "current", ...row }, update: row });
+}
 async function manualOrder() {
   enableManual();
   const result = await create();
@@ -211,6 +216,7 @@ beforeEach(async () => {
       delete process.env[key];
   process.env.ADMIN_NOTIFICATION_EMAIL = "admin@example.test";
   await resetSirahTables(prisma);
+  await saveAccount();
 });
 after(async () => {
   global.fetch = originalFetch;
@@ -685,6 +691,60 @@ test("a monthly Stripe order on the cohort cycle ends its subscription on the cy
   assert.equal(paid.programmeEnd?.getTime(), cycle.programmeEnd.getTime());
   assert.equal(paid.cycleFirstDueAt?.getTime(), cycle.cycleFirstDueAt.getTime());
   assert.equal(paid.nextBillingAt?.getTime(), cycle.cycleFirstDueAt.getTime());
+});
+test("a month paid by transfer while a card subscription is active is not charged to the card: recorded at once, moved once by the sweep", async () => {
+  const saved = await manualOrder();
+  await approve(await evidence(saved.order, saved.userId), "first-month");
+  const before = await prisma.sirahOrder.update({ where: { id: saved.orderId }, data: { providerSubscriptionId: "sub_guard", paymentState: "UNPAID", revision: { increment: 1 } } });
+  // The second month's charge is the card's next one.
+  const next = before.nextBillingAt!;
+  const sub = { id: "sub_guard", status: "active", cancel_at: null, cancel_at_period_end: false, trial_end: null as number | null, metadata: { sirahOrderId: saved.orderId } as Record<string, string>, latest_invoice: null, items: { data: [{ current_period_end: next.getTime() / 1000 }] } };
+  let moves = 0;
+  const stripe = {
+    accounts: { retrieve: async () => ({ id: "acct_synthetic" }) },
+    subscriptions: {
+      retrieve: async () => structuredClone(sub),
+      update: async (_id: string, params: { trial_end: number; metadata: Record<string, string> }) => {
+        moves++;
+        sub.trial_end = sub.items.data[0].current_period_end = params.trial_end;
+        Object.assign(sub.metadata, params.metadata);
+        return structuredClone(sub);
+      },
+    },
+  } as unknown as Stripe;
+  // No Stripe key here: the approval still counts, and the request stays open.
+  await approve(await evidence(await publicSirahOrder(saved.orderId, saved.userId), saved.userId), "second-month");
+  const paid = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: saved.orderId } });
+  assert.equal(paid.paidCount, 2);
+  const audits = (action: string) => prisma.sirahAudit.findMany({ where: { orderId: saved.orderId, action } });
+  assert.equal((await audits("STRIPE_DEFERRAL_REQUESTED")).length, 1, "the first month had no subscription");
+  assert.equal((await audits("STRIPE_CHARGE_DEFERRED")).length, 0);
+
+  process.env.SIRAH_STRIPE_ACCOUNT_ID = "acct_synthetic";
+  await maintainSirahOrders({ stripe });
+  await maintainSirahOrders({ stripe });
+  assert.equal(moves, 1);
+  assert.equal(sub.trial_end, addCycles(next, 1, DEFAULT_SIRAH_CYCLE).getTime() / 1000);
+  const [done] = await audits("STRIPE_CHARGE_DEFERRED");
+  assert.equal((done.detail as { month: string }).month, new Date(next.getTime() + 5 * 3600 * 1000).toISOString().slice(0, 7));
+  const after = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: saved.orderId } });
+  assert.deepEqual([after.paidCount, after.paidMinor, after.nextBillingAt], [2, paid.paidMinor, paid.nextBillingAt], "no money and no manual date changed");
+});
+
+test("a card that skipped a month keeps the cohort cycle on re-check, and Stripe's zero invoice records nothing", async () => {
+  const result = await stripeOrder("MONTHLY");
+  const order = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: result.orderId } });
+  const cycle = startCycle(new Date(), DEFAULT_SIRAH_CYCLE);
+  await prisma.sirahOrder.update({ where: { id: order.id }, data: { cycleBillingDay: cycle.cycleBillingDay, cycleGraceDay: cycle.cycleGraceDay, cycleFirstDueAt: cycle.cycleFirstDueAt } });
+  const skipped = addCycles(cycle.cycleFirstDueAt, 1, DEFAULT_SIRAH_CYCLE);
+  const fake = fakeStripe(order, "paid", skipped.getTime() / 1000);
+  await verifySirahStripeSession(order.id, "cs_synthetic", fake.client);
+  const kept = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+  assert.deepEqual(kept.cycleFirstDueAt, cycle.cycleFirstDueAt);
+  const invoice = { id: "in_zero", status: "paid", total: 0, amount_paid: 0, currency: "gbp", parent: { subscription_details: { subscription: "sub_synthetic" } } };
+  (fake.client as unknown as { invoices: { retrieve: unknown } }).invoices.retrieve = async () => invoice;
+  assert.equal(await handleSirahStripeEvent({ id: "evt_zero", type: "invoice.paid", data: { object: invoice } } as unknown as Stripe.Event, fake.client), true);
+  assert.equal(await prisma.sirahPaymentEvent.count({ where: { orderId: order.id } }), 1);
 });
 test("a Stripe subscription that does not bill on the cycle keeps the anniversary schedule", async () => {
   const result = await stripeOrder("MONTHLY");
@@ -2858,7 +2918,10 @@ test("pricing withholds new receiving instructions until the selected plan and e
   assert.deepEqual(result.manualAccounts, []);
   enableManual();
   result = await quote();
-  assert.deepEqual(result.manualAccounts.map((a: {method: string}) => a.method), ["BANK_TRANSFER", "JAZZCASH"]);
+  // One receiving bank account; JazzCash is not offered beside bank transfer.
+  assert.deepEqual(result.methods, ["BANK_TRANSFER"]);
+  assert.deepEqual(result.manualAccounts.map((a: {account: string}) => a.account), ["SYNTHETIC-1"]);
+  assert.equal(result.manualNotice, "Synthetic notice");
   assert.equal(result.pricing.amountMinor, 350000);
   process.env.SIRAH_JAZZCASH_VERIFIED = "false";
   result = await quote();
@@ -4987,24 +5050,9 @@ test("EasyPaisa end to end: groups A and B migrate as flat agreed (never unknown
   await assert.rejects(approve(await publicSirahOrder(b.id, b.userId), "easypaisa-in-app-again"));
   assert.equal((await prisma.sirahOrder.findUniqueOrThrow({ where: { id: b.id } })).paidCount, 3);
 
-  // Its own account card: shown only once the EasyPaisa account is configured,
-  // and only to EasyPaisa students.
+  // Every manual payer is shown the one receiving bank account.
   const jazz = await addMonthlyStudent("2000", "JAZZCASH");
-  const methods = async (orderId: string, userId: string) => (await publicSirahOrder(orderId, userId)).manualAccounts.map((account) => account.method);
-  try {
-    delete process.env.SIRAH_EASYPAISA_HOLDER;
-    delete process.env.SIRAH_EASYPAISA_ACCOUNT;
-    assert.ok(!(await methods(b.id, b.userId)).includes("EASYPAISA"), "no EasyPaisa card without configured details");
-    process.env.SIRAH_EASYPAISA_HOLDER = "Synthetic EasyPaisa Holder";
-    process.env.SIRAH_EASYPAISA_ACCOUNT = "03000000000";
-    const card = (await publicSirahOrder(b.id, b.userId)).manualAccounts.find((account) => account.method === "EASYPAISA");
-    assert.deepEqual([card?.service, card?.holder, card?.account], ["EasyPaisa", "Synthetic EasyPaisa Holder", "03000000000"]);
-    assert.ok(!(await methods(jazz.id, jazz.userId)).includes("EASYPAISA"), "JazzCash students do not see the EasyPaisa card");
-    process.env.SIRAH_EASYPAISA_VERIFIED = "false";
-    assert.ok(!(await methods(b.id, b.userId)).includes("EASYPAISA"), "an unverified EasyPaisa account is not shown");
-  } finally {
-    delete process.env.SIRAH_EASYPAISA_HOLDER;
-    delete process.env.SIRAH_EASYPAISA_ACCOUNT;
-    delete process.env.SIRAH_EASYPAISA_VERIFIED;
-  }
+  const accounts = async (orderId: string, userId: string) => (await publicSirahOrder(orderId, userId)).manualAccounts.map((account) => account.account);
+  assert.deepEqual(await accounts(b.id, b.userId), ["SYNTHETIC-1"]);
+  assert.deepEqual(await accounts(jazz.id, jazz.userId), ["SYNTHETIC-1"]);
 });

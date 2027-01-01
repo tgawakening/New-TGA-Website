@@ -35,6 +35,7 @@ import {
 import { sirahRegistrationSchema } from "@/lib/sirah/validation";
 import { PasswordFields } from "./password-fields";
 import { AnnualPriceSummary } from "./annual-price-summary";
+import { ManualAccount } from "./manual-account";
 import { PaymentMethods } from "./payment-methods";
 import { ManualPaymentFields } from "./manual-payment-fields";
 import { UploadedFilePreview } from "./uploads/direct-upload";
@@ -488,6 +489,7 @@ export function SirahRegistrationForm({
     methods: SirahMethod[];
     terms: Order["terms"];
     manualAccounts: Order["manualAccounts"];
+    manualNotice: Order["manualNotice"];
     cohort: Order["cohort"];
   } | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<SirahMethod | "">("");
@@ -609,6 +611,7 @@ export function SirahRegistrationForm({
             cohort: result.cohort,
             terms: result.terms,
             manualAccounts: result.manualAccounts || [],
+            manualNotice: result.manualNotice ?? null,
           });
         }
       })
@@ -1100,7 +1103,7 @@ export function SirahRegistrationForm({
           ? "Payment verified. Your enrolment status is shown below."
           : result.settlementPending
             ? "We are confirming your payment, this updates automatically."
-            : "Your payment is not completed yet. If you just paid it will update shortly. Otherwise you can retry or choose another method like JazzCash or Meezan.",
+            : "Your payment is not completed yet. If you just paid it will update shortly. Otherwise you can retry or choose another method, such as bank transfer.",
       );
     });
   }
@@ -2148,7 +2151,7 @@ export function SirahRegistrationForm({
                 <p className={styles.notice} role="note">
                   Paying from Pakistan? Card payments are often declined by
                   Pakistani banks on international transactions. For a smooth
-                  payment we recommend JazzCash or Meezan Bank transfer.
+                  payment we recommend bank transfer.
                 </p>
               )}
               <PaymentMethods
@@ -2199,33 +2202,13 @@ export function SirahRegistrationForm({
                 quote.plan === plan &&
                 quote.method === selectedMethod && (
                   <div className={styles.manualPayment}>
-                    {quote.manualAccounts
-                      .filter((account) => account.method === selectedMethod)
-                      .map((account) => (
-                        <div className={styles.notice} key={account.method}>
-                          <strong>{account.service}</strong>
-                          <p>
-                            Account holder: <strong>{account.holder}</strong>
-                            <br />
-                            Account number: <strong>{account.account}</strong>
-                            {account.iban && (
-                              <>
-                                <br />
-                                IBAN: <strong>{account.iban}</strong>
-                              </>
-                            )}
-                          </p>
-                          <p>
-                            Transfer{" "}
-                            {formatSirahMoney(
-                              quote.amountMinor,
-                              quote.currency,
-                            )}
-                            . Include SIRAH BEYOND CHRONOLOGY and your full name
-                            in the payment remarks.
-                          </p>
-                        </div>
-                      ))}
+                    <ManualAccount accounts={quote.manualAccounts} notice={quote.manualNotice} />
+                    {quote.manualAccounts.length > 0 && (
+                      <p className={styles.notice}>
+                        Transfer {formatSirahMoney(quote.amountMinor, quote.currency)}. Include SIRAH BEYOND CHRONOLOGY
+                        and your full name in the payment remarks.
+                      </p>
+                    )}
                     <ManualPaymentFields
                       onScope={(scope) => { requestKey.current = scope; }}
                       onFileChange={setReceiptFile}
@@ -2320,7 +2303,7 @@ export function SirahRegistrationForm({
                 {order.methods.some((method) =>
                   ["JAZZCASH", "BANK_TRANSFER"].includes(method),
                 )
-                  ? "Otherwise complete the payment below, or switch to JazzCash or Meezan bank transfer and upload your receipt."
+                  ? "Otherwise complete the payment below, or switch to bank transfer and upload your receipt."
                   : "Otherwise complete the payment below, or change payment method."}
               </p>
             ))}
@@ -2492,7 +2475,7 @@ export function SirahRegistrationForm({
                         >
                           {method === "JAZZCASH"
                             ? "Pay with JazzCash instead"
-                            : "Pay by Meezan Bank transfer instead"}
+                            : "Pay by bank transfer instead"}
                         </button>
                       ))}
                     </div>
@@ -2540,7 +2523,7 @@ export function SirahRegistrationForm({
                           <p className={styles.notice} role="note">
                             Paying from Pakistan? Card payments are often declined by
                             Pakistani banks on international transactions. For a smooth
-                            payment we recommend JazzCash or Meezan Bank transfer.
+                            payment we recommend bank transfer.
                           </p>
                         )}
                         <PaymentMethods
@@ -2638,38 +2621,8 @@ export function SirahRegistrationForm({
                       )}
                     {orderManual && (
                         <>
+                          <ManualAccount accounts={order.manualAccounts} notice={order.manualNotice} />
                           <div className={styles.notice}>
-                            {order.manualAccounts
-                              .filter((a) => a.method === order.method)
-                              .map((account) => (
-                                <div key={account.method}>
-                                  <h3>{account.service}</h3>
-                                  {[
-                                    ["Account holder", account.holder],
-                                    ["Account number", account.account],
-                                    ...(account.iban ? [["IBAN", account.iban]] : []),
-                                  ].map(([label, value]) => (
-                                    <p key={label}>
-                                      {label}: <strong>{value}</strong>{" "}
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          void navigator.clipboard
-                                            .writeText(value)
-                                            .then(() => setMessage(`${label} copied.`))
-                                            .catch(() =>
-                                              setError(
-                                                "Copy failed. Select and copy the account detail manually.",
-                                              ),
-                                            )
-                                        }
-                                      >
-                                        Copy
-                                      </button>
-                                    </p>
-                                  ))}
-                                </div>
-                              ))}
                             <p>
                               {selectedRouteAvailable
                                 ? "Put this in the payment remarks, then upload your receipt below:"

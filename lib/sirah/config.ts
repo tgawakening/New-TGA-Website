@@ -94,40 +94,18 @@ export function termsFor(plan: SirahPlan, country?: string): SirahTerms | null {
     return null;
   }
 }
-// These exact account details exist in the project's previous registration page.
-// Keep them behind explicit verification, not an invented or inferred merchant approval.
-export function manualAccounts() {
-  const verified = (method: "BANK_TRANSFER" | "JAZZCASH" | "EASYPAISA") => {
-    const override = process.env[`SIRAH_${method}_VERIFIED`]?.trim();
-    return override
-      ? override === "true"
-      : process.env.SIRAH_MANUAL_ACCOUNTS_VERIFIED === "true";
-  };
-  return [
-    {
-      method: "BANK_TRANSFER" as const,
-      service: "Meezan Bank",
-      holder: process.env.SIRAH_MEEZAN_HOLDER || "AREEJ FATIMA",
-      account: process.env.SIRAH_MEEZAN_ACCOUNT || "98900114432111",
-      iban: process.env.SIRAH_MEEZAN_IBAN || "PK96MEZN0098900114432111",
-    },
-    {
-      method: "JAZZCASH" as const,
-      service: "JazzCash",
-      holder: process.env.SIRAH_JAZZCASH_HOLDER || "Areej Fatima",
-      account: process.env.SIRAH_JAZZCASH_ACCOUNT || "03244517741",
-      iban: null,
-    },
-    // EasyPaisa has no account on record to fall back to: shown only once its
-    // holder and number are configured and it is verified (SIRAH_EASYPAISA_*).
-    {
-      method: "EASYPAISA" as const,
-      service: "EasyPaisa",
-      holder: process.env.SIRAH_EASYPAISA_HOLDER?.trim() || "",
-      account: process.env.SIRAH_EASYPAISA_ACCOUNT?.trim() || "",
-      iban: null,
-    },
-  ].filter((account) => verified(account.method) && !!account.holder && !!account.account);
+/** Has the operator switched this manual method on? The account itself is not
+ * configured here: staff enter it in the admin
+ * (services/sirah-manual-payment.service.ts). */
+export function manualMethodVerified(method: "BANK_TRANSFER" | "JAZZCASH" | "EASYPAISA") {
+  const override = process.env[`SIRAH_${method}_VERIFIED`]?.trim();
+  return override ? override === "true" : process.env.SIRAH_MANUAL_ACCOUNTS_VERIFIED === "true";
+}
+/** The methods to offer for a new payment. Fees are received in the bank
+ * account only, so JazzCash is not offered beside bank transfer; an order that
+ * already carries JazzCash keeps it. */
+export function offeredMethods<T extends string>(available: readonly T[], current?: string | null): T[] {
+  return available.filter((method) => method !== "JAZZCASH" || current === "JAZZCASH" || !(available as readonly string[]).includes("BANK_TRANSFER"));
 }
 const PAYPAL_CURRENCIES = new Set([
   "GBP",
@@ -238,7 +216,7 @@ export function methodAvailable(
         .split(",")
         .map((value) => value.trim().toUpperCase())
         .includes("PK:PKR") &&
-      manualAccounts().some((account) => account.method === method)
+      manualMethodVerified(method)
     );
   // A verified GBP checkout must not enable every unlisted country billed in GBP.
   const live =

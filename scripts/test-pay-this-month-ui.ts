@@ -53,7 +53,8 @@ function live(over: Partial<LiveOrder> = {}): LiveOrder {
   return {
     id: "order-1", reference: "SBC-TEST1", method: "JAZZCASH", revision: 4, paymentState: "UNPAID", amountMinor: 300000, currency: "PKR",
     methods: ["BANK_TRANSFER", "JAZZCASH"], manualEvidenceAllowed: true,
-    manualAccounts: [{ method: "JAZZCASH", service: "JazzCash", holder: "TGA", account: "03000000000" }],
+    manualAccounts: [{ method: "BANK_TRANSFER", service: "Example Bank", holder: "TGA", account: "SYNTHETIC-1", iban: null, qrUrl: "/api/sirah/manual-payment/qr?v=abc" }],
+    manualNotice: "Pay into the bank account shown.",
     paymentSupportUrl: "https://wa.me/000", fullName: "Receipt Student", terms: { version: "TEST-MONTHLY-TERMS" }, ...over,
   };
 }
@@ -87,7 +88,21 @@ test("Meezan Bank, JazzCash and EasyPaisa: unpaid, rejected or failed, each rend
       const html = render(due(reported({ method, paymentState })), live({ method, paymentState }));
       assert.match(html, /Submit receipt for verification/, `${method} ${paymentState}`);
       assert.match(html, /type="file"/, `${method} ${paymentState}`);
+      // One receiving account, whichever manual method the order carries.
+      for (const shown of ["Example Bank", "SYNTHETIC-1", "/api/sirah/manual-payment/qr?v=abc", "Pay into the bank account shown."])
+        assert.ok(html.includes(shown), `${method} shows ${shown}`);
     }
+});
+
+test("no bank account saved yet: the student is told not to transfer, not shown an old account", () => {
+  const html = render(due(reported()), live({ manualAccounts: [] }));
+  assert.match(html, /contact payment support before sending any transfer/);
+});
+
+test("a card student is told the bank transfer notice is not for them, and sees no account", () => {
+  const html = render(due(reported({ method: "STRIPE", hasBillingProfile: true, paymentState: "FAILED" })), live({ method: "STRIPE", manualEvidenceAllowed: false, manualAccounts: [] }));
+  assert.match(html, /does not apply to you/);
+  assert.ok(!html.includes("Example Bank") && !html.includes('type="file"'));
 });
 
 test("submitting posts to the existing evidence endpoint, which holds it for review", () => {

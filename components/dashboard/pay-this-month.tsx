@@ -6,7 +6,8 @@ import type { CurrentCycle, EarlyPay } from "@/lib/sirah/current-cycle";
 import { cycleDateLabel } from "@/lib/sirah/billing-cycle";
 import { formatSirahMoney, type SirahMethod } from "@/lib/sirah/catalog";
 import { PAYMENT_SUPPORT_URL } from "@/lib/sirah/support";
-import { PaymentMethods } from "@/components/sirah/payment-methods";
+import { ManualAccount } from "@/components/sirah/manual-account";
+import type { ManualPaymentAccount } from "@/lib/sirah/manual-payment";
 import { ReceiptUploadField } from "@/components/sirah/manual-payment-fields";
 import { UploadedFilePreview } from "@/components/sirah/uploads/direct-upload";
 import { RegistrationStylesProvider } from "@/components/sirah/registration-styles";
@@ -33,7 +34,8 @@ export type LiveOrder = {
   currency: string;
   methods: SirahMethod[];
   manualEvidenceAllowed: boolean;
-  manualAccounts: Array<{ method: string; service: string; holder: string; account: string; iban?: string | null }>;
+  manualAccounts: ManualPaymentAccount[];
+  manualNotice?: string | null;
   paymentSupportUrl: string;
   fullName: string;
   terms: { version: string; earlyServiceRequestText?: string; digitalContentConsentText?: string } | null;
@@ -116,7 +118,7 @@ function CycleCard({ cycle }: { cycle: CurrentCycle }) {
           {cycle.autoCharge ? (
             <p className={s.muted}>
               Your {cycle.method === "PAYPAL" ? "PayPal subscription" : "card"} is charged automatically on that date, so there is
-              nothing to pay here.
+              nothing to pay here. Notices about bank transfers and receipts are for students who pay manually.
             </p>
           ) : cycle.earlyPay ? (
             <EarlyPayment orderId={cycle.orderId} earlyPay={cycle.earlyPay} />
@@ -221,7 +223,7 @@ export function DueCycleView({ cycle, order, loadError }: { cycle: DueCycleState
         <>
           <p className={s.muted}>
             Your automatic {cycle.method === "PAYPAL" ? "PayPal" : "card"} payment for {cycle.month} didn&rsquo;t go through. It is retried
-            on your existing subscription, so there is no separate payment to make here. Update your payment details so the retry
+            on your existing subscription, so there is no separate payment to make here, and any notice about bank transfers and receipts does not apply to you. Update your payment details so the retry
             succeeds.
           </p>
           <div className={`${s.actions} ${s.cardActions}`}>
@@ -232,7 +234,7 @@ export function DueCycleView({ cycle, order, loadError }: { cycle: DueCycleState
         </>
       ) : screen === "SUPPORT" ? (
         <>
-          <ManualAccounts order={order} />
+          <ManualAccount accounts={order.manualAccounts} notice={order.manualNotice} />
           <p className={s.muted}>
             Your monthly payments are recorded by the TGA team. After paying, send your receipt and your reference{" "}
             <strong>{order.reference}</strong> to payment support.
@@ -379,10 +381,7 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
 
   return (
     <form onSubmit={submitReceipt} className={p.form} aria-label={`Receipt for ${month}`}>
-      {order.methods.includes(order.method as SirahMethod) ? (
-        <PaymentMethods methods={order.methods.filter((method) => method === order.method)} value={order.method as SirahMethod} onChange={() => {}} />
-      ) : null}
-      <ManualAccounts order={order} />
+      <ManualAccount accounts={order.manualAccounts} notice={order.manualNotice} />
       <p className={s.muted}>
         Put <strong>SIRAH BEYOND CHRONOLOGY {order.reference}</strong> in the payment remarks, then upload your receipt below. The team
         verifies it before it counts as paid.
@@ -401,49 +400,5 @@ function ManualReceiptForm({ order, month, cycleDueAt }: { order: LiveOrder; mon
         </button>
       </div>
     </form>
-  );
-}
-
-/** The transfer accounts for the order's method, from the same server list the
- * registration page shows (publicSirahOrder().manualAccounts): bank transfer,
- * JazzCash or EasyPaisa, each its own card. */
-function ManualAccounts({ order }: { order: LiveOrder }) {
-  const [copied, setCopied] = useState<string | null>(null);
-  const accounts = order.manualAccounts.filter((account) => !order.method || account.method === order.method);
-  if (!accounts.length) return null;
-  return (
-    <div className={p.accounts}>
-      {accounts.map((account) => (
-        <dl key={account.method} className={p.account}>
-          <p className={p.accountTitle}>{account.service}</p>
-          {(
-            [
-              ["Account holder", account.holder],
-              ["Account number", account.account],
-              ...(account.iban ? [["IBAN", account.iban]] : []),
-            ] as Array<[string, string]>
-          ).map(([label, value]) => (
-            <div key={label} className={p.accountRow}>
-              <dt>{label}</dt>
-              <dd>
-                <span>{value}</span>
-                <button
-                  type="button"
-                  className={p.copy}
-                  onClick={() =>
-                    void navigator.clipboard
-                      .writeText(value)
-                      .then(() => setCopied(value))
-                      .catch(() => setCopied(null))
-                  }
-                >
-                  {copied === value ? "Copied" : "Copy"}
-                </button>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ))}
-    </div>
   );
 }

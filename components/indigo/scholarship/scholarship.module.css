@@ -638,79 +638,6 @@
   color: var(--dim);
 }
 
-.accounts {
-  display: grid;
-  gap: 10px;
-}
-
-.account {
-  padding: 14px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-md);
-  background: var(--paper);
-}
-
-.accountTitle {
-  margin: 0 0 8px;
-  font-size: var(--fs-2xs);
-  font-weight: 700;
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--tealb);
-}
-
-.account dl {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-}
-
-.accountRow {
-  display: grid;
-  gap: 2px;
-}
-
-.accountRow dt {
-  font-size: var(--fs-xs);
-  color: var(--faint);
-}
-
-.accountRow dd {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0;
-}
-
-.accountRow code {
-  min-width: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--sand);
-  overflow-wrap: anywhere;
-}
-
-.copy {
-  flex: none;
-  min-width: 64px;
-  min-height: 34px;
-  padding: 4px 12px;
-  border: 1px solid var(--line2);
-  border-radius: var(--r-xs);
-  background: #ffffff;
-  color: var(--tealb);
-  font: inherit;
-  font-size: var(--fs-xs);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.copy:hover {
-  border-color: var(--tealb);
-}
-
 .steps {
   display: grid;
   gap: 4px;
@@ -1173,7 +1100,6 @@
   }
 
   .grid,
-  .accounts,
   .amounts,
   .segmented,
   .choices {

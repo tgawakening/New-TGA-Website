@@ -38,10 +38,12 @@ import { normalizeSirahPhone } from "@/lib/sirah/phone";
 import {
   methodAvailable,
   termsFor,
-  manualAccounts,
+  manualMethodVerified,
+  offeredMethods,
   PAYMENT_SUPPORT_URL,
   type SirahTerms,
 } from "@/lib/sirah/config";
+import { manualPaymentDetails } from "./sirah-manual-payment.service";
 import { sirahRegistrationSchema } from "@/lib/sirah/validation";
 import {
   queueSirahNotice,
@@ -290,18 +292,28 @@ export async function publicSirahOrder(orderId: string, userId: string) {
     termsFor(order.plan as SirahPlan, order.countryCode),
     cohort,
   );
-  const methods = (
-    ["BANK_TRANSFER", "JAZZCASH", "STRIPE", "PAYPAL"] as SirahMethod[]
-  ).filter(
-    (method) =>
-      commencementReady &&
-      methodAvailable(
-        method,
-        order.countryCode,
-        order.currency,
-        order.plan as SirahPlan,
-      ),
+  const methods = offeredMethods(
+    (["BANK_TRANSFER", "JAZZCASH", "STRIPE", "PAYPAL"] as SirahMethod[]).filter(
+      (method) =>
+        commencementReady &&
+        methodAvailable(
+          method,
+          order.countryCode,
+          order.currency,
+          order.plan as SirahPlan,
+        ),
+    ),
+    order.method,
   );
+  // The receiving bank account, when a manual route is offered or the order is
+  // on EasyPaisa (never a public route, but staff can add an order on it). Every
+  // manual payer pays into this one account, whatever method the order carries.
+  const manual =
+    order.countryCode === "PK" &&
+    (methods.some((m) => ["BANK_TRANSFER", "JAZZCASH"].includes(m)) ||
+      (order.method === "EASYPAISA" && manualMethodVerified("EASYPAISA")))
+      ? await manualPaymentDetails()
+      : null;
   const student = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
     select: { fullName: true, email: true },
@@ -347,14 +359,8 @@ export async function publicSirahOrder(orderId: string, userId: string) {
       isManualMonthlyMethod(order.method) &&
       !!order.terms,
     methods,
-    // The receiving accounts for the routes offered, plus the order's own
-    // manual method: EasyPaisa is never a public route, but an order staff
-    // added on EasyPaisa pays its months into the EasyPaisa account.
-    manualAccounts:
-      order.countryCode === "PK" &&
-      (methods.some((m) => ["BANK_TRANSFER", "JAZZCASH"].includes(m)) || order.method === "EASYPAISA")
-        ? manualAccounts().filter((account) => (methods as string[]).includes(account.method) || account.method === order.method)
-        : [],
+    manualAccounts: manual?.accounts ?? [],
+    manualNotice: manual?.notice ?? null,
     paymentSupportUrl: PAYMENT_SUPPORT_URL,
     // Deliberately no course-group URL. The confirmed endpoint checks entitlement.
   };

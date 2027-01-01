@@ -1,12 +1,11 @@
 /** Read-only operational audit, except an explicit idempotent email to configured admins.
  * Run in the existing App Platform runtime. Never prints student identities or credentials.
  */
-import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { prisma } from "../lib/prisma";
 import { sendTransactionalEmail } from "../lib/email";
 import { paypalRequest } from "../services/sirah-online.service";
-import { manualAccounts, termsFor } from "../lib/sirah/config";
+import { manualMethodVerified, termsFor } from "../lib/sirah/config";
 
 async function main() {
   const report: Record<string, unknown> = {};
@@ -15,18 +14,10 @@ async function main() {
   report.notifications = await prisma.sirahNotification.groupBy({ by: ["kind", "state"], _count: true });
   report.monthlyTermsConfigured = !!termsFor("MONTHLY");
   report.annualTermsConfigured = !!termsFor("ANNUAL");
-  const legacy = await readFile("components/sirah/legacy-registration.tsx", "utf8");
-  report.receivingDetailsMatchExistingRecords = ["SIRAH_MEEZAN_HOLDER", "SIRAH_MEEZAN_ACCOUNT", "SIRAH_MEEZAN_IBAN", "SIRAH_JAZZCASH_HOLDER", "SIRAH_JAZZCASH_ACCOUNT"].every(key => {
-    const value = process.env[key]?.trim();
-    return !!value && legacy.toUpperCase().includes(value.toUpperCase());
-  });
-  report.approvedManualAccounts = manualAccounts().map(a => a.method);
-  // EasyPaisa has no earlier record to match: report only whether it is set
-  // up (holder and number present) and whether it is shown (verified).
-  report.easypaisaAccount = {
-    detailsConfigured: !!process.env.SIRAH_EASYPAISA_HOLDER?.trim() && !!process.env.SIRAH_EASYPAISA_ACCOUNT?.trim(),
-    shownToStudents: manualAccounts().some(a => a.method === "EASYPAISA"),
-  };
+  // The receiving account lives in the admin settings: report only whether it is there.
+  const manualSettings = await prisma.sirahManualPaymentSettings.findUnique({ where: { id: "current" }, select: { bannerEnabled: true, qrSha256: true } });
+  report.manualAccount = { saved: !!manualSettings, qr: !!manualSettings?.qrSha256, banner: !!manualSettings?.bannerEnabled };
+  report.approvedManualMethods = (["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] as const).filter(manualMethodVerified);
   // Read existing provider records only. No order, capture, or subscription is created.
   const orders = await prisma.payment.findMany({ where: { provider: "PAYPAL", providerOrderId: { not: null } }, select: { providerOrderId: true }, orderBy: { createdAt: "desc" }, take: 5 });
   let merchantVerified = false;

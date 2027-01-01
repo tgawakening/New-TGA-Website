@@ -63,8 +63,7 @@ New settings are documented as empty/disabled fields in `.env.example`:
 | Setting | Required decision / value |
 | --- | --- |
 | `SIRAH_MONTHLY_TERMS_JSON`, `SIRAH_ANNUAL_TERMS_JSON` | Approved JSON fields: `version`, `commitment`, `cancellation`, `refund`, `access`, `tax`; plus `cancellationTiming` (`IMMEDIATE` / `PERIOD_END`), `failedPaymentAccess` (`KEEP` / `PAUSE`), `refundAccess` (`KEEP` / `REVOKE`), and `refundBilling` (`CANCEL` / `CONTINUE`). Values are not invented. |
-| `SIRAH_MANUAL_ACCOUNTS_VERIFIED` | Finance confirmation of the existing Meezan/JazzCash details. Existing account holder/number/IBAN were found in the previous registration source and are preserved behind this gate. |
-| `SIRAH_MEEZAN_*`, `SIRAH_JAZZCASH_*` | Optional server overrides if finance supplies corrected account details. The proof-submission WhatsApp number must not be substituted for the JazzCash wallet number. |
+| `SIRAH_MANUAL_ACCOUNTS_VERIFIED` | Turns the manual payment routes on. Set it only after staff have saved the receiving account in Admin > Course settings > Manual payment account. |
 | `SIRAH_STRIPE_ACCOUNT_ID` and `SIRAH_STRIPE_MONTHLY_CURRENCIES`, `SIRAH_STRIPE_ANNUAL_CURRENCIES` | Verified merchant account and explicitly tested presentment currencies for each plan. |
 | `SIRAH_PK_RECURRING_VERIFIED` | Confirmation that the intended Pakistan recurring card route works. Off by default. |
 | `SIRAH_PAYPAL_MERCHANT_ID`, `SIRAH_PAYPAL_WEBHOOK_ID`, `SIRAH_PAYPAL_PRODUCT_ID` | Verified merchant, configured webhook, and monthly product. Existing PayPal client credentials/environment remain in use. |

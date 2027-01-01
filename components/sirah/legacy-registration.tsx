@@ -12,6 +12,8 @@ import {
 } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
+import { ManualAccount } from "@/components/sirah/manual-account";
+import type { ManualPaymentAccount } from "@/lib/sirah/manual-payment";
 import { DirectUpload } from "@/components/sirah/uploads/direct-upload";
 import { Header } from "@/components/home/sections/header";
 import {
@@ -155,7 +157,9 @@ function getDynamicPhoneCountries(): PhoneCountry[] {
     .sort((a, b) => a.countryName.localeCompare(b.countryName));
 }
 
-function SeerahRegisterContent() {
+type ManualDetails = { accounts: ManualPaymentAccount[]; notice: string };
+
+function SeerahRegisterContent({ accounts, notice }: ManualDetails) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -502,16 +506,6 @@ function SeerahRegisterContent() {
   useEffect(() => {
     void fetchPricing();
   }, [fetchPricing]);
-
-  async function copyToClipboard(value: string, label: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setInfo(`${label} copied.`);
-      setError(null);
-    } catch {
-      setError(`Could not copy ${label.toLowerCase()}.`);
-    }
-  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1472,221 +1466,7 @@ function SeerahRegisterContent() {
                       </a>{" "}
                       so your payment can be confirmed from the backend.
                     </div>
-                    {form.paymentMethod === PaymentMethod.BANK_TRANSFER ? (
-                      <div
-                        style={{
-                          background: "#fff",
-                          border: "1px solid #cfe0ee",
-                          borderRadius: 7,
-                          padding: "0.7rem",
-                          display: "grid",
-                          gap: "0.45rem",
-                        }}
-                      >
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: "0.74rem",
-                            fontWeight: 800,
-                            color: "#1f4f73",
-                          }}
-                        >
-                          [BANK] Meezan Bank
-                        </p>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: "0.6rem",
-                            alignItems: "center",
-                          }}
-                        >
-                          <span
-                            style={{ fontSize: "0.74rem", color: "#2d4a67" }}
-                          >
-                            Account Title: AREEJ FATIMA
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyToClipboard(
-                                "AREEJ FATIMA",
-                                "Account title",
-                              )
-                            }
-                            style={{
-                              border: "1px solid #bfd4e6",
-                              background: "#eff7fd",
-                              borderRadius: 6,
-                              padding: "0.25rem 0.6rem",
-                              cursor: "pointer",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                            }}
-                          >
-                            Copy
-                          </button>
-                        </div>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: "0.6rem",
-                            alignItems: "center",
-                          }}
-                        >
-                          <span
-                            style={{ fontSize: "0.74rem", color: "#2d4a67" }}
-                          >
-                            Account Number: 98900114432111
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyToClipboard(
-                                "98900114432111",
-                                "Account number",
-                              )
-                            }
-                            style={{
-                              border: "1px solid #bfd4e6",
-                              background: "#eff7fd",
-                              borderRadius: 6,
-                              padding: "0.25rem 0.6rem",
-                              cursor: "pointer",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                            }}
-                          >
-                            Copy
-                          </button>
-                        </div>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: "0.6rem",
-                            alignItems: "center",
-                          }}
-                        >
-                          <span
-                            style={{ fontSize: "0.74rem", color: "#2d4a67" }}
-                          >
-                            IBAN: PK96MEZN0098900114432111
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyToClipboard(
-                                "PK96MEZN0098900114432111",
-                                "IBAN",
-                              )
-                            }
-                            style={{
-                              border: "1px solid #bfd4e6",
-                              background: "#eff7fd",
-                              borderRadius: 6,
-                              padding: "0.25rem 0.6rem",
-                              cursor: "pointer",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                            }}
-                          >
-                            Copy
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div
-                        style={{
-                          background: "#fff",
-                          border: "1px solid #cfe0ee",
-                          borderRadius: 7,
-                          padding: "0.7rem",
-                          display: "grid",
-                          gap: "0.45rem",
-                        }}
-                      >
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: "0.74rem",
-                            fontWeight: 800,
-                            color: "#1f4f73",
-                          }}
-                        >
-                          [JAZZ] JazzCash
-                        </p>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: "0.6rem",
-                            alignItems: "center",
-                          }}
-                        >
-                          <span
-                            style={{ fontSize: "0.74rem", color: "#2d4a67" }}
-                          >
-                            Areej Fatima
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyToClipboard(
-                                "Areej Fatima",
-                                "JazzCash account name",
-                              )
-                            }
-                            style={{
-                              border: "1px solid #bfd4e6",
-                              background: "#eff7fd",
-                              borderRadius: 6,
-                              padding: "0.25rem 0.6rem",
-                              cursor: "pointer",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                            }}
-                          >
-                            Copy
-                          </button>
-                        </div>
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: "0.6rem",
-                            alignItems: "center",
-                          }}
-                        >
-                          <span
-                            style={{ fontSize: "0.74rem", color: "#2d4a67" }}
-                          >
-                            03244517741
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void copyToClipboard(
-                                "03244517741",
-                                "JazzCash number",
-                              )
-                            }
-                            style={{
-                              border: "1px solid #bfd4e6",
-                              background: "#eff7fd",
-                              borderRadius: 6,
-                              padding: "0.25rem 0.6rem",
-                              cursor: "pointer",
-                              fontSize: "0.72rem",
-                              fontWeight: 700,
-                            }}
-                          >
-                            Copy
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <ManualAccount accounts={accounts} notice={notice} />
                     <div
                       style={{
                         fontSize: "0.73rem",
@@ -1850,10 +1630,10 @@ function SeerahRegisterContent() {
   );
 }
 
-export default function SeerahRegisterPage() {
+export default function SeerahRegisterPage(props: ManualDetails) {
   return (
     <Suspense fallback={null}>
-      <SeerahRegisterContent />
+      <SeerahRegisterContent {...props} />
     </Suspense>
   );
 }

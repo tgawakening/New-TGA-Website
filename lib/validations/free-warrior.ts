@@ -79,7 +79,7 @@ export const freeWarriorApplicationSchema = z
       ctx.addIssue({ code: "custom", path: ["contributionRoute"], message: "A card payment is only for a partial contribution." });
     }
     if (!card && value.contributionPreference === "PARTIAL_CONTRIBUTION" && !value.manualPaymentMethod) {
-      ctx.addIssue({ code: "custom", path: ["manualPaymentMethod"], message: "Choose Meezan Bank or JazzCash for your transfer." });
+      ctx.addIssue({ code: "custom", path: ["manualPaymentMethod"], message: "Choose bank transfer as your payment method." });
     }
     if (value.contributionPreference === "PARTIAL_CONTRIBUTION" && !value.monthlyContributionPkr) {
       ctx.addIssue({

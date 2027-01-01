@@ -5,6 +5,7 @@ import { SeerahPage } from "@/components/indigo/seerah/seerah-page";
 import { activeCampaign, courseConfig } from "@/components/seerah/course-config";
 import { SIRAH_TITLE } from "@/lib/sirah/catalog";
 import { methodAvailable } from "@/lib/sirah/config";
+import { ManualNoticeBanner } from "@/components/sirah/manual-notice-banner";
 import { detectedResidence } from "@/lib/sirah/geolocation";
 import { planAvailability } from "@/lib/sirah/payment-display";
 
@@ -67,6 +68,7 @@ export default async function SeerahRoute({
       : undefined;
   return (
     <IndigoRoot>
+      <ManualNoticeBanner />
       <SeerahPage
         visitorCountry={await detectedResidence()}
         availability={planAvailability()}

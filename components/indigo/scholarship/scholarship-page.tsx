@@ -11,6 +11,8 @@ import { Wordmark } from "../nav";
 import { Rosette } from "../ornaments";
 import { Eyebrow } from "../section-heading";
 import { liveLinks } from "../site-links";
+import { ManualAccount } from "@/components/sirah/manual-account";
+import type { ManualPaymentAccount } from "@/lib/sirah/manual-payment";
 import s from "./scholarship.module.css";
 
 type Details = {
@@ -88,17 +90,6 @@ const initialForm = (cardCountry: string): FormState => ({
   genuineFinancialNeed: false,
 });
 
-/* The manual transfer accounts, exactly as the page has always shown them. */
-const meezan = [
-  { label: "Account title", value: "AREEJ FATIMA" },
-  { label: "Account number", value: "98900114432111" },
-  { label: "IBAN", value: "PK96MEZN0098900114432111" },
-];
-const jazzcash = [
-  { label: "Account name", value: "Areej Fatima" },
-  { label: "Mobile account", value: "03244517741" },
-];
-
 /* The form's steps, one section at a time, as on /seerah/register. `short`
  * is the stepper label; the last step reviews the answers and submits. */
 const steps = [
@@ -122,11 +113,14 @@ const controlsOf = (root: HTMLElement | null) =>
 export function ScholarshipPage({
   countries,
   cardOptions,
+  accounts,
   detectedCountry,
 }: {
   countries: Array<{ code: string; name: string }>;
   /** Countries where the Sīrah Stripe config allows a one-time card payment. */
   cardOptions: Record<string, ScholarshipCardOption>;
+  /** The receiving bank account staff saved in the admin; empty until then. */
+  accounts: ManualPaymentAccount[];
   detectedCountry?: string;
 }) {
   const cardEnabled = Object.keys(cardOptions).length > 0;
@@ -234,7 +228,7 @@ export function ScholarshipPage({
       return;
     }
     if (byCard && !cardOption) {
-      setError("Card payment is not available for the selected country. Choose Meezan Bank or JazzCash, or a full scholarship.");
+      setError("Card payment is not available for the selected country. Choose bank transfer, or a full scholarship.");
       return;
     }
     if (isManual && !form.manualSenderName.trim()) {
@@ -539,7 +533,7 @@ export function ScholarshipPage({
                         <div className={s.segmented} role="radiogroup" aria-label="Payment route">
                           <label data-active={!byCard || undefined}>
                             <input type="radio" name="contributionRoute" value="MANUAL" checked={!byCard} onChange={() => chooseRoute("MANUAL")} />
-                            <span><strong>Meezan Bank or JazzCash</strong><small>Pakistan · PKR transfer now, with a receipt</small></span>
+                            <span><strong>Bank transfer</strong><small>Pakistan · PKR transfer now, with a receipt</small></span>
                           </label>
                           <label data-active={byCard || undefined}>
                             <input type="radio" name="contributionRoute" value="CARD" checked={byCard} onChange={() => chooseRoute("CARD")} />
@@ -561,7 +555,7 @@ export function ScholarshipPage({
                         </div>
                         {form.cardCountry && !cardOption ? (
                           <p className={s.warn} role="status">
-                            Card payment is not available for {cardCountryName || "this country"} yet. If you are in Pakistan, choose Meezan Bank or JazzCash; otherwise you can apply for a complete scholarship.
+                            Card payment is not available for {cardCountryName || "this country"} yet. If you are in Pakistan, choose bank transfer; otherwise you can apply for a complete scholarship.
                           </p>
                         ) : null}
                         {cardOption ? (
@@ -604,12 +598,9 @@ export function ScholarshipPage({
                         <div className={s.step}>
                           <p className={s.stepTitle}><span aria-hidden="true">{cardEnabled ? "c" : "b"}</span>Send your transfer</p>
                           <p className={s.hint}>Use your payment reference in the transfer note and then complete the verification fields below clearly.</p>
-                          <div className={s.accounts}>
-                            <Account title="Meezan Bank" rows={meezan} />
-                            <Account title="JazzCash" rows={jazzcash} />
-                          </div>
+                          <ManualAccount accounts={accounts} />
                           <ol className={s.steps}>
-                            <li>Send payment to Areej via Meezan Bank or JazzCash.</li>
+                            <li>Send your payment to the bank account shown above.</li>
                             <li>Keep your sender details ready.</li>
                             <li>Fill sender name, sender number, and transfer reference clearly below.</li>
                           </ol>
@@ -620,8 +611,7 @@ export function ScholarshipPage({
                           <Field label="Manual payment method" required>
                             <select name="manualPaymentMethod" value={form.manualPaymentMethod} onChange={text("manualPaymentMethod")} required>
                               <option value="">Select the method you used</option>
-                              <option value="BANK_TRANSFER">Meezan Bank transfer</option>
-                              <option value="JAZZCASH">JazzCash</option>
+                              <option value="BANK_TRANSFER">Bank transfer</option>
                             </select>
                           </Field>
                           <div className={s.grid}>
@@ -635,7 +625,7 @@ export function ScholarshipPage({
                           <Field label="Transfer reference ID" required>
                             <input name="manualReferenceKey" value={form.manualReferenceKey} onChange={text("manualReferenceKey")} placeholder="Transaction / reference id" required />
                           </Field>
-                          <Field label="Payment receipt evidence" required hint="Upload a clear JPG, PNG, WebP or PDF. Images up to 20 MB are resized automatically; PDFs must be under 4 MB. Required for both Meezan Bank and JazzCash; staff must verify receipt before confirming payment. No receipt is needed for a full scholarship.">
+                          <Field label="Payment receipt evidence" required hint="Upload a clear JPG, PNG, WebP or PDF. Images up to 20 MB are resized automatically; PDFs must be under 4 MB. Staff must verify receipt before confirming payment. No receipt is needed for a full scholarship.">
                             <ReceiptDrop
                               inputKey={receiptKey}
                               file={receipt}
@@ -679,7 +669,7 @@ export function ScholarshipPage({
                       : isPartialContribution
                         ? byCard
                           ? `Card, ${cardCountryName ?? "country not chosen"}${form.monthlyContributionPkr ? `, tier ${form.monthlyContributionPkr}` : ""}`
-                          : `${form.monthlyContributionPkr ? `${form.monthlyContributionPkr} PKR monthly` : "Amount not chosen"}${form.manualPaymentMethod ? ` · ${form.manualPaymentMethod === "JAZZCASH" ? "JazzCash" : "Meezan Bank"}` : ""}`
+                          : `${form.monthlyContributionPkr ? `${form.monthlyContributionPkr} PKR monthly` : "Amount not chosen"}${form.manualPaymentMethod ? ` · ${"Bank transfer"}` : ""}`
                         : ""
                   }
                   onEdit={() => goTo(4)}
@@ -781,37 +771,6 @@ function Agreement({ name, checked, onChange, children }: { name: string; checke
       <input name={name} type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} required />
       <span>{children}</span>
     </label>
-  );
-}
-
-function Account({ title, rows }: { title: string; rows: Array<{ label: string; value: string }> }) {
-  const [copied, setCopied] = useState("");
-  async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(value);
-      setTimeout(() => setCopied((current) => (current === value ? "" : current)), 1600);
-    } catch {
-      setCopied("");
-    }
-  }
-  return (
-    <div className={s.account}>
-      <p className={s.accountTitle}>{title}</p>
-      <dl>
-        {rows.map((row) => (
-          <div key={row.value} className={s.accountRow}>
-            <dt>{row.label}</dt>
-            <dd>
-              <code>{row.value}</code>
-              <button type="button" className={s.copy} onClick={() => void copy(row.value)} aria-label={copied === row.value ? `Copied ${title} ${row.label.toLowerCase()}` : `Copy ${title} ${row.label.toLowerCase()}`}>
-                {copied === row.value ? "Copied" : "Copy"}
-              </button>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
   );
 }
 

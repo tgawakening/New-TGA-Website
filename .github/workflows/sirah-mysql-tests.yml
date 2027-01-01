@@ -110,6 +110,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:sirah-lms-receipt-review
 
+      - name: test:sirah-stripe-deferral
+        # In-memory database and Stripe: a month paid manually is not charged
+        # to the student's card as well, and the charge date moves only once.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-stripe-deferral
+
+      - name: test:sirah-manual-payment
+        # In-memory database: the manual payment account, QR code and notice.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-manual-payment
+
       - name: test:pay-this-month-ui
         # Rendered to HTML: a manual-method student owing this month with no
         # staff plan gets the receipt upload, posted to the evidence endpoint.

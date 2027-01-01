@@ -66,12 +66,12 @@ export async function submitFreeWarriorApplication(input: FreeWarriorApplication
   const partial = input.contributionPreference === "PARTIAL_CONTRIBUTION";
   const byCard = partial && input.contributionRoute === "CARD";
   const manual = partial && !byCard;
-  if (manual && (!file || !input.manualPaymentMethod)) throw new SirahError("Select Meezan Bank or JazzCash and upload your payment receipt.");
+  if (manual && (!file || !input.manualPaymentMethod)) throw new SirahError("Select bank transfer and upload your payment receipt.");
   if (!manual && file) throw new SirahError("Receipt evidence is only needed for a manual contribution.");
   // A card contribution is re-priced here from country and tier, through the
   // same Stripe route rules as registration. Nothing is charged now.
   const card = byCard ? resolveScholarshipCardContribution(input.cardCountry || "", input.monthlyContributionPkr || "") : null;
-  if (byCard && !card) throw new SirahError("Card payment is not available for this country yet. Choose Meezan Bank or JazzCash, or apply for a full scholarship.", 409);
+  if (byCard && !card) throw new SirahError("Card payment is not available for this country yet. Choose bank transfer, or apply for a full scholarship.", 409);
   const receipt = file ? await validateSirahReceipt(file.data, file.name) : null;
   const existingPending = await prisma.freeWarriorApplication.findFirst({
     where: {

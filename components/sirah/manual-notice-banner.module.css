@@ -1,0 +1,44 @@
+.banner {
+  position: relative;
+  overflow: hidden;
+  padding-right: 3rem;
+  background: #7a2e12;
+  color: #fff;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.track {
+  display: flex;
+  width: max-content;
+  animation: notice-scroll 60s linear infinite;
+}
+.banner:hover .track,
+.banner[data-paused] .track { animation-play-state: paused; }
+.text {
+  flex: none;
+  margin: 0;
+  padding: 0.625rem 4rem 0.625rem 1.25rem;
+  white-space: nowrap;
+}
+.toggle {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  border: 0;
+  background: #7a2e12;
+  color: inherit;
+  cursor: pointer;
+}
+.toggle:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+/* The track holds the notice twice, so half its width is one full turn. */
+@keyframes notice-scroll { to { transform: translateX(-50%); } }
+
+/* Without motion the whole notice is simply there to read. */
+@media (prefers-reduced-motion: reduce) {
+  .banner { padding-right: 0; }
+  .track { display: block; width: auto; animation: none; }
+  .text { padding-right: 1.25rem; white-space: normal; }
+  .text[data-copy], .toggle { display: none; }
+}

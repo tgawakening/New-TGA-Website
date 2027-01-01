@@ -97,6 +97,5 @@ npm run prisma:generate
 4. Confirm or reject each pending submission.
 
 ## Manual payment details shown to Pakistan users
-- JazzCash: Areej Fatima 03244517741
-- Easypaisa: Irshad Ahmad 03326725419
+- The bank account, QR code and notice staff saved in Admin > Course settings > Manual payment account.
 - User must submit transfer reference for admin matching.
