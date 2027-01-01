@@ -1,8 +1,8 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { billingMonthKey, billingMonthWindow } from "@/lib/sirah/billing-cycle";
-import { sirahBehind, sirahPaidThrough } from "@/lib/sirah/paid-through";
+import { billingMonthKey, billingMonthWindow, billingMonthWindowOf } from "@/lib/sirah/billing-cycle";
+import { planNextUnpaidMonth, sirahBehind, sirahPaidThrough } from "@/lib/sirah/paid-through";
 import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
 import { publicSirahCohort } from "./sirah-cohort.service";
 import type { SirahReadDb } from "./sirah-plan-access.service";
@@ -45,3 +45,39 @@ export async function sirahOwedMonths(where: Prisma.SirahOrderWhereInput, monthS
   }
   return owed;
 }
+
+/**
+ * Until when each payment-plan student is paid: order id to the billing day of
+ * the next month their plan has to pay. Recording a plan payment leaves the
+ * order's nextBillingAt and paymentState as they were, so whatever shows or
+ * counts who owes the month reads this beside them. Paid for the month that
+ * starts at `monthStart` when the date is after it. Students with no month
+ * paid on a plan, stopped or refunded are left out. Read only; access never
+ * reads it.
+ */
+export async function sirahPlanPaidTo(where: Prisma.SirahOrderWhereInput, monthStart: Date, now: Date, db: SirahReadDb = prisma): Promise<Map<string, Date>> {
+  const orders = await db.sirahOrder.findMany({
+    where: { AND: [where, { cancelledAt: null, enrolmentState: { in: ["ACTIVE", "COMPLETED", "PENDING"] }, paymentState: { notIn: ["REFUNDED", "REFUND_PENDING"] } }] },
+    select: { id: true },
+  });
+  const paidTo = new Map<string, Date>();
+  if (!orders.length) return paidTo;
+  const plans = await db.sirahPaymentPlan.findMany({
+    where: { orderId: { in: orders.map((order) => order.id) } },
+    include: { periods: { include: { payments: { select: { amountMinor: true } } } } },
+  });
+  if (!plans.length) return paidTo;
+  const cohort = await publicSirahCohort(db);
+  const cycle = { billingDay: cohort.billingDay, graceDay: cohort.graceDay };
+  const month = billingMonthKey(monthStart, cycle);
+  for (const plan of plans) {
+    const paid = paymentPlanPeriods(plan, plan.periods, now, cycle).filter((period) => period.status === "PAID" && period.paidMinor > 0);
+    const next = planNextUnpaidMonth(paid.map((period) => period.periodMonth), month);
+    if (next) paidTo.set(plan.orderId, billingMonthWindowOf(next, cycle).start);
+  }
+  return paidTo;
+}
+
+/** The ids in `paidTo` (sirahPlanPaidTo) whose plan has the month paid. */
+export const sirahPlanPaidIds = (paidTo: Map<string, Date>, monthStart: Date) =>
+  [...paidTo].filter(([, until]) => until > monthStart).map(([id]) => id);

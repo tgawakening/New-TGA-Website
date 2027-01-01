@@ -1,6 +1,6 @@
 import { type BillingCycle, type CycleFields } from "./billing-cycle";
 import { sirahIsFullScholarship } from "./fee-status";
-import { monthNumber, paidCyclesFrom } from "./finance";
+import { monthNumber, paidCyclesFrom, shiftMonth } from "./finance";
 import { CONVERTED_PAYING_PRICING_VERSION } from "./standard-monthly";
 
 /* Which month a monthly student has paid through, for every badge, count and
@@ -47,6 +47,21 @@ export function sirahPaidThrough(
   const counted = start ? paidCyclesFrom(order, start, order.paidCount, cycle) : null;
   const paidThrough = [...paid.ledgerMonths, ...(counted ? [counted.paidThrough] : [])].sort().at(-1);
   return paidThrough ? { paidThrough, lastOwed: counted?.lastOwed ?? null } : null;
+}
+
+/**
+ * The billing month ("2027-01") a payment plan is paid up to: the one after the
+ * latest month fully paid by `month`, and after any paid ahead in a row. Null
+ * when no month up to `month` is paid. A later month paid on its own does not
+ * count: the one before it is still owed. An older unpaid month stays arrears
+ * on the plan, as in sirahPaidThrough.
+ */
+export function planNextUnpaidMonth(paidMonths: string[], month: string) {
+  const latest = paidMonths.filter((paid) => monthNumber(paid) <= monthNumber(month)).sort().at(-1);
+  if (!latest) return null;
+  let next = shiftMonth(latest, 1);
+  while (paidMonths.includes(next)) next = shiftMonth(next, 1);
+  return next;
 }
 
 /** Whether `month` is after the months paid for, within the programme. */

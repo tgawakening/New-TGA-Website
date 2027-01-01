@@ -20,16 +20,19 @@ export function sirahIsFullScholarship(order: { pricingVersion: string; amountMi
  * too. A student who has not paid for the current billing month
  * (`owedMonth`, from services/sirah-paid-through.service.ts) owes it whatever
  * the date or payment flag says: older monthly records keep "PAID" from an
- * earlier month. Otherwise null when the order has no next billing date.
+ * earlier month. Payments on a staff plan do not move the next billing date, so
+ * a later `planPaidTo` (sirahPlanPaidTo, same service) replaces it. Otherwise
+ * null when the order has no next billing date.
  */
 export function sirahDueMonthStatus(
-  order: { nextBillingAt: Date | string | null; paidCount: number; owedMonth: string | null },
+  order: { nextBillingAt: Date | string | null; paidCount: number; owedMonth: string | null; planPaidTo: Date | string | null },
   now: Date | string,
 ): { paid: true } | { paid: false; label: string } | null {
   const owed = order.owedMonth ? { paid: false as const, label: `${order.owedMonth} pending` } : null;
   if (!order.nextBillingAt) return owed;
-  const due = new Date(order.nextBillingAt);
-  if (due.getTime() <= new Date(now).getTime() || !(order.paidCount > 0))
+  const billed = new Date(order.nextBillingAt), planned = order.planPaidTo ? new Date(order.planPaidTo) : null;
+  const due = planned && planned > billed ? planned : billed;
+  if (due.getTime() <= new Date(now).getTime() || !(order.paidCount > 0 || planned))
     return { paid: false, label: `${dueMonth.format(due)} pending` };
   return owed ?? { paid: true };
 }

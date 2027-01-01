@@ -102,7 +102,8 @@ function attach(row: Row, shape?: Row) {
       out[key] = related ? { ...related } : null;
     } else if (key === "paymentPlan" && !(key in row)) {
       const plan = table("sirahPaymentPlan").find((r) => r.orderId === row.id);
-      out[key] = plan ? { ...plan } : null;
+      const nested = spec as { include?: Row; select?: Row };
+      out[key] = plan ? attach(plan, nested.include || nested.select) : null;
     } else if (key === "periods" && "orderId" in row) {
       out[key] = table("sirahPaymentPeriod").filter((period) => period.planId === row.id).map((period) => ({ ...period, payments: table("sirahLedgerPayment").filter((payment) => payment.periodId === period.id).map((payment) => ({ ...payment })) }));
     } else if (!(key in row)) {

@@ -12,7 +12,7 @@ import { matchesPartnerFilter } from "@/lib/sirah/partners";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
 import { sirahBillingMonthSets } from "./sirah-group.service";
-import { sirahOwedMonths } from "./sirah-paid-through.service";
+import { sirahOwedMonths, sirahPlanPaidIds, sirahPlanPaidTo } from "./sirah-paid-through.service";
 import { sirahCsvCell } from "./sirah-admin.service";
 
 /**
@@ -34,7 +34,9 @@ import { sirahCsvCell } from "./sirah-admin.service";
  */
 export async function sirahFeeMonthRows(now = new Date(), scope?: { cohorts: string[] }) {
   const window = await currentSirahBillingMonth(now);
-  const sets = sirahBillingMonthSets(window.start, "all", [...(await sirahOwedMonths({ course: { slug: SIRAH_SLUG } }, window.start, now)).keys()]);
+  const students = { course: { slug: SIRAH_SLUG } };
+  const [owed, paidTo] = await Promise.all([sirahOwedMonths(students, window.start, now), sirahPlanPaidTo(students, window.start, now)]);
+  const sets = sirahBillingMonthSets(window.start, "all", [...owed.keys()], sirahPlanPaidIds(paidTo, window.start));
   // Optional cohort filter (order.batchCode) for a teacher's own cohorts. Filtering only.
   const cohortWhere = scope ? { batchCode: { in: scope.cohorts } } : {};
   const select = {
@@ -55,12 +57,13 @@ export async function sirahFeeMonthRows(now = new Date(), scope?: { cohorts: str
       select: { amountMinor: true },
     },
   } satisfies Prisma.SirahOrderSelect;
-  const [paid, pending] = await Promise.all([
+  const [paid, paidOnPlan, pending] = await Promise.all([
     prisma.sirahOrder.findMany({ where: { ...sets.paid, ...cohortWhere }, select, orderBy: { reference: "asc" } }),
+    prisma.sirahOrder.findMany({ where: { ...sets.paidOnPlan, ...cohortWhere }, select, orderBy: { reference: "asc" } }),
     prisma.sirahOrder.findMany({ where: { ...sets.pending, ...cohortWhere }, select, orderBy: { reference: "asc" } }),
   ]);
   const rows = [
-    ...paid.map((order) => ({ order, paid: true })),
+    ...[...paid, ...paidOnPlan].map((order) => ({ order, paid: true })),
     ...pending.map((order) => ({ order, paid: false })),
   ].map(({ order, paid: isPaid }) => ({
     order,

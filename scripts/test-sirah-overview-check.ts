@@ -193,14 +193,16 @@ test("the Pending card opens exactly the students it counts, never a paid one on
 
 /** Paid November only, on a record from before the cohort cycle. */
 const legacy = { paidCount: 1, programmeStart: pk("2026-11-20T10:00:00"), programmeEnd: pk("2027-11-20T10:00:00") };
-const badgeOf = async (reference: string) => {
+const badgeOf = async (reference: string, at = NOW) => {
   const { listSirahAdmin } = await import("../services/sirah-admin.service");
   const { sirahMonthPill } = await import("../lib/sirah/month-owing");
   const { rows } = await listSirahAdmin(new URLSearchParams({ partner: "direct" }));
   const row = rows.find((item) => item.reference === reference)!;
-  const { sirahOwedMonths } = await import("../services/sirah-paid-through.service");
-  const owedMonth = (await sirahOwedMonths({ id: row.id }, DEC_7, NOW)).get(row.id) ?? null;
-  return sirahMonthPill({ ...row, owedMonth }, { name: "December", start: DEC_7 }, NOW);
+  const { sirahOwedMonths, sirahPlanPaidTo } = await import("../services/sirah-paid-through.service");
+  const start = at < JAN_7 ? DEC_7 : JAN_7;
+  const owedMonth = (await sirahOwedMonths({ id: row.id }, start, at)).get(row.id) ?? null;
+  const planPaidTo = (await sirahPlanPaidTo({ id: row.id }, start, at)).get(row.id) ?? null;
+  return sirahMonthPill({ ...row, owedMonth, planPaidTo }, { name: at < JAN_7 ? "December" : "January", start }, at);
 };
 
 test("an older manual monthly record that paid November only owes December everywhere", async () => {
@@ -268,6 +270,68 @@ test("December paid on a staff payment plan is not owed, though the paid count s
   assert.equal((await sirahOwedMonths({}, DEC_7, NOW)).size, 1, "part paid still owes");
   table("sirahLedgerPayment").push({ id: "rest", periodId: "period", orderId: order.id, currency: "PKR", amountMinor: 200000, method: "JAZZCASH", receivedAt: NOW });
   assert.equal((await sirahOwedMonths({}, DEC_7, NOW)).size, 0);
+});
+
+/** A plan student whose own record still says December is due, with these plan
+ * months ("2026-12": minor units paid of 300000). */
+function onPlan(months: Record<string, number>, overrides: Row = {}) {
+  const reference = student({ ...legacy, nextBillingAt: DEC_7, accessEndsAt: DEC_7, ...overrides });
+  const order = table("sirahOrder").at(-1)!, id = `plan-${reference}`;
+  delete order.paymentPlan; // read from the plan table, as the real relation is
+  table("sirahPaymentPlan").push({ id, orderId: order.id, firstDueAt: new Date("2026-11-07T00:00:00Z"), billingDay: 7, monthlyMinor: 300000, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null });
+  for (const [periodMonth, amountMinor] of Object.entries(months)) {
+    table("sirahPaymentPeriod").push({ id: `${id}-${periodMonth}`, planId: id, periodMonth, dueAt: new Date(`${periodMonth}-07T00:00:00Z`), amountMinor: 300000, arrearsPartMinor: 0 });
+    if (amountMinor) table("sirahLedgerPayment").push({ id: `${id}-${periodMonth}-paid`, periodId: `${id}-${periodMonth}`, orderId: order.id, currency: "PKR", amountMinor, method: "JAZZCASH", receivedAt: new Date("2026-12-08T00:00:00Z") });
+  }
+  return reference;
+}
+
+test("paying December on the plan clears December pending everywhere; still owing it does not", async () => {
+  const { sirahAdminOrderWhere } = await import("../services/sirah-admin.service");
+  const { sirahOverviewCounts } = await import("../services/sirah-group.service");
+  const { sirahFeeMonthRows } = await import("../services/sirah-fee-month.service");
+  const { canAccessSirahWithPlan } = await import("../services/sirah-plan-access.service");
+  const { prisma } = await import("../lib/prisma");
+  const before = await sirahOverviewCounts(DEC_7, "direct", NOW);
+  const paid = onPlan({ "2026-11": 300000, "2026-12": 300000 });
+  const paidOrder = table("sirahOrder").at(-1)! as unknown as Parameters<typeof canAccessSirahWithPlan>[0];
+  const arrears = onPlan({ "2026-11": 0, "2026-12": 300000 }); // November is arrears on the plan
+  const part = onPlan({ "2026-11": 300000, "2026-12": 100000 });
+  const unpaid = onPlan({ "2026-11": 300000, "2026-12": 0 });
+
+  for (const reference of [paid, arrears]) assert.deepEqual(await badgeOf(reference), { paid: true }, reference);
+  for (const reference of [part, unpaid]) assert.deepEqual(await badgeOf(reference), { paid: false, label: "December pending" }, reference);
+  assert.ok(await canAccessSirahWithPlan(paidOrder, NOW), "access was already open");
+
+  const after = await sirahOverviewCounts(DEC_7, "direct", NOW);
+  assert.equal(after.pendingThisMonth, before.pendingThisMonth + 2);
+  assert.equal(after.paidThisMonth, before.paidThisMonth + 2);
+  assert.equal(after.accessPaid, before.accessPaid + 2);
+  const { where } = await sirahAdminOrderWhere(new URLSearchParams("payment=MONTH_PENDING&partner=direct"), "view", NOW);
+  const listed = (await prisma.sirahOrder.findMany({ where })).map((row) => row.reference);
+  assert.deepEqual([paid, arrears, part, unpaid].map((reference) => listed.includes(reference)), [false, false, true, true]);
+  const lines = new Map((await sirahFeeMonthRows(NOW)).rows.map(({ order, line }) => [order.reference, line.paid]));
+  assert.deepEqual([paid, arrears, part, unpaid].map((reference) => lines.get(reference)), [true, true, false, false]);
+  const { ok, text } = await run();
+  assert.ok(ok, text);
+});
+
+test("a plan paid for December reads January pending from the next billing day, not December", async () => {
+  const reference = onPlan({ "2026-11": 300000, "2026-12": 300000 });
+  assert.deepEqual(await badgeOf(reference, pk("2027-01-06T12:00:00")), { paid: true });
+  assert.deepEqual(await badgeOf(reference, pk("2027-01-08T12:00:00")), { paid: false, label: "January pending" });
+});
+
+test("January paid on the plan does not clear a December still owed", async () => {
+  const reference = onPlan({ "2026-11": 300000, "2026-12": 0, "2027-01": 300000 });
+  for (const at of [NOW, pk("2027-01-03T12:00:00")]) assert.deepEqual(await badgeOf(reference, at), { paid: false, label: "December pending" });
+});
+
+test("a receipt under review on a plan month already paid shows its state, without a month pending", async () => {
+  const settled = onPlan({ "2026-11": 300000, "2026-12": 300000 }, { paymentState: "AWAITING_REVIEW" });
+  const owing = onPlan({ "2026-11": 300000, "2026-12": 0 }, { paymentState: "AWAITING_REVIEW" });
+  assert.equal(await badgeOf(settled), null, "the pill falls back to the payment state");
+  assert.equal((await badgeOf(owing))?.paid, false);
 });
 
 test("a student in the wrong group is named even when Stripe's failure is only in the payment history", async () => {

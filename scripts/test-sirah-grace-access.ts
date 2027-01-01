@@ -68,7 +68,7 @@ test("end of day is Pakistan time and invalid days are refused", () => {
 
 test("the register sheet status gains a suffix only while grace is open", () => {
   const order: RegisterOrder = {
-    owedMonth: null,
+    owedMonth: null, planPaidTo: null,
     createdAt: pk("2026-11-17"), countryName: "Pakistan", phoneE164: "+923000000000", plan: "MONTHLY", method: "BANK_TRANSFER",
     currency: "PKR", amountMinor: 300000, paidMinor: 300000, refundedMinor: 0, paidCount: 1, pricingVersion: "v1",
     paymentState: "PAID", enrolmentState: "ACTIVE", nextBillingAt: pk("2026-12-07"), hasMonthlyPlan: false,
