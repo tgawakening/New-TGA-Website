@@ -54,6 +54,8 @@ export type RegisterOrder = {
   hasMonthlyPlan: boolean;
   /** The billing month's name when their payments do not reach it (sirahOwedMonths). */
   owedMonth: string | null;
+  /** When their payment plan next has a month to pay (sirahPlanPaidTo). */
+  planPaidTo: Date | null;
   user: { fullName: string; email: string };
   events: { kind: string; amountMinor: number }[];
 };

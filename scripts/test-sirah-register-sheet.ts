@@ -41,7 +41,7 @@ function order(over: Partial<RegisterOrder> & { email?: string; name?: string } 
     enrolmentState: "ACTIVE",
     nextBillingAt: JAN_7,
     cancelledAt: null, accessEndsAt: null, leftType: null, leftReason: null,
-    hasMonthlyPlan: false, owedMonth: null,
+    hasMonthlyPlan: false, owedMonth: null, planPaidTo: null,
     events: [],
     user: { fullName: name, email },
     ...rest,

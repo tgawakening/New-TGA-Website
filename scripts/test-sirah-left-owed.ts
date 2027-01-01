@@ -221,7 +221,7 @@ test("the month pending card, filter and pill agree on every shape of order", as
   const { sirahOwedMonths } = await import("../services/sirah-paid-through.service");
   const owed = await sirahOwedMonths({}, new Date(billingMonth.start), now);
   for (const stored of table("sirahOrder")) {
-    const row = { ...stored, owedMonth: owed.get(String(stored.id)) ?? null } as unknown as Parameters<typeof sirahMonthPill>[0] & Row;
+    const row = { ...stored, owedMonth: owed.get(String(stored.id)) ?? null, planPaidTo: null } as unknown as Parameters<typeof sirahMonthPill>[0] & Row;
     const owes = listed.has(String((row as Row).id));
     const shape = JSON.stringify([(row as Row).enrolmentState, (row as Row).cancelledAt, (row as Row).paymentState, (row as Row).leftType, (row as Row).nextBillingAt, (row as Row).method]);
     assert.equal(sirahOwesMonth(row, billingMonth.start, now), owes, shape);
@@ -231,7 +231,7 @@ test("the month pending card, filter and pill agree on every shape of order", as
     const pill = sirahMonthPill(row, billingMonth, now);
     assert.equal(pill?.paid === false, owes, shape);
   }
-  const continuing = { enrolmentState: "CANCELLED", cancelledAt: DEC_7, accessEndsAt: null, leftType: "STILL_CONTINUING", leftReason: null, method: "STRIPE", paymentState: "FAILED", nextBillingAt: null, paidCount: 1, pricingVersion: "v", amountMinor: 1, owedMonth: null };
+  const continuing = { enrolmentState: "CANCELLED", cancelledAt: DEC_7, accessEndsAt: null, leftType: "STILL_CONTINUING", leftReason: null, method: "STRIPE", paymentState: "FAILED", nextBillingAt: null, paidCount: 1, pricingVersion: "v", amountMinor: 1, owedMonth: null, planPaidTo: null };
   const december = { name: "December", start: DEC_7 };
   assert.deepEqual(sirahMonthPill(continuing, december, NOW), { paid: false, label: "December pending", state: "FAILED" });
   assert.equal(sirahMonthPill({ ...continuing, paymentState: "PAID" }, december, NOW), null);

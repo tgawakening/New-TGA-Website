@@ -7,7 +7,7 @@ import { SIRAH_PARTNERS, partnerLabel } from "@/lib/sirah/partners";
 import { sirahMethodLabel, sumSirahFeeMonth, type SirahFeeMonthCurrency } from "@/lib/sirah/payment-totals";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { sirahActiveStudents, sirahBillingMonthSets } from "./sirah-group.service";
-import { sirahOwedMonths } from "./sirah-paid-through.service";
+import { sirahOwedMonths, sirahPlanPaidIds, sirahPlanPaidTo } from "./sirah-paid-through.service";
 import { sirahBillingMonthKey, sirahFeeMonthRows } from "./sirah-fee-month.service";
 import { sirahCsvCell } from "./sirah-admin.service";
 
@@ -74,6 +74,7 @@ export async function sirahPartnerReport(code: string, now = new Date()): Promis
   const source = { partnerCode: code };
   const active = { ...sirahActiveStudents, ...source };
   const owedIds = [...(await sirahOwedMonths({ course: { slug: SIRAH_SLUG }, ...source }, window.start, now)).keys()];
+  const planPaidIds = sirahPlanPaidIds(await sirahPlanPaidTo({ course: { slug: SIRAH_SLUG }, ...source }, window.start, now), window.start);
   const ids = (rows: { id: string }[]) => new Set(rows.map((row) => row.id));
   const [orders, activeRows, scholarshipRows, pendingRows, feeMonth] = await Promise.all([
     prisma.sirahOrder.findMany({
@@ -87,7 +88,7 @@ export async function sirahPartnerReport(code: string, now = new Date()): Promis
     }),
     prisma.sirahOrder.findMany({ where: active, select: { id: true } }),
     prisma.sirahOrder.findMany({ where: { ...active, ...FULL_SCHOLARSHIP_ORDERS }, select: { id: true } }),
-    prisma.sirahOrder.findMany({ where: sirahBillingMonthSets(window.start, code, owedIds).pending, select: { id: true } }),
+    prisma.sirahOrder.findMany({ where: sirahBillingMonthSets(window.start, code, owedIds, planPaidIds).pending, select: { id: true } }),
     sirahFeeMonthRows(now),
   ]);
   const [activeIds, scholarshipIds, pendingIds] = [ids(activeRows), ids(scholarshipRows), ids(pendingRows)];

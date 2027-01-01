@@ -30,7 +30,7 @@ import { currentSirahBillingMonth } from "@/services/sirah-cohort.service";
 import { sirahAdminOrderWhere } from "@/services/sirah-admin.service";
 import { canAccessSirah } from "@/services/sirah-confirmation.service";
 import { sirahOverviewCounts, sirahStanding, type SirahStanding } from "@/services/sirah-group.service";
-import { sirahOwedMonths } from "./sirah-paid-through.service";
+import { sirahOwedMonths, sirahPlanPaidTo } from "./sirah-paid-through.service";
 import { CONVERTED_PAYING_PRICING_VERSION } from "@/lib/sirah/standard-monthly";
 import { canAccessSirahWithPlan } from "@/services/sirah-plan-access.service";
 
@@ -62,6 +62,12 @@ function stoppedByFailedCard(o: Order) {
 const monthOf = (at: Date) => { const local = new Date(at.getTime() + 5 * 3600 * 1000); return local.getUTCFullYear() * 12 + local.getUTCMonth(); };
 const monthText = (month: number) => new Date(Date.UTC(Math.floor(month / 12), month % 12, 1)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
+/** The months fully paid on a student's payment plan. */
+const settledOnPlan = (o: Order) => (o.paymentPlan?.periods ?? []).filter((period) => {
+  const money = period.payments.reduce((sum, payment) => sum + payment.amountMinor, 0);
+  return money > 0 && money >= period.amountMinor;
+}).map((period) => { const [year, month] = period.periodMonth.split("-").map(Number); return year * 12 + month - 1; });
+
 /** The last month a manual monthly student has paid for: one month for each
  * payment, from the month they started, or the latest month settled on their
  * payment plan. Needs no cohort-cycle fields. Null = the payments do not decide
@@ -71,10 +77,7 @@ function paidTo(o: Order) {
       ["REFUNDED", "REFUND_PENDING"].includes(o.paymentState) || o.pricingVersion === CONVERTED_PAYING_PRICING_VERSION) return null;
   const first = o.programmeStart ?? o.events.filter(isReceipt).map((event) => event.createdAt).sort((a, b) => a.getTime() - b.getTime())[0];
   const counted = first && o.paidCount > 0 ? monthOf(first) + Math.min(o.paidCount, 12) - 1 : null;
-  const settled = (o.paymentPlan?.periods ?? []).filter((period) => {
-    const money = period.payments.reduce((sum, payment) => sum + payment.amountMinor, 0);
-    return money > 0 && money >= period.amountMinor;
-  }).map((period) => { const [year, month] = period.periodMonth.split("-").map(Number); return year * 12 + month - 1; });
+  const settled = settledOnPlan(o);
   const months = counted === null ? settled : [...settled, counted];
   return months.length ? { month: Math.max(...months), last: counted === null ? Infinity : monthOf(first!) + 11 } : null;
 }
@@ -106,7 +109,10 @@ function coveredBy(o: Order, monthStart: Date, now: Date): SirahStanding {
   if (isFree(o)) return "SCHOLARSHIP";
   const due = isStopped(o) ? (o.plan === "MONTHLY" && o.paidCount < 12 ? dueAfterPayments(o, o.paidCount) : null) : o.nextBillingAt;
   const paid = o.enrolmentState !== "PENDING" && (o.paidCount > 0 || o.paymentState === "PAID") &&
-    !NOT_SETTLED.includes(o.paymentState) && (!due || due > monthStart) && !behind(o, monthStart);
+    !behind(o, monthStart) && (
+      // A plan payment leaves the order's own date and payment state as they were.
+      (!isStopped(o) && !["REFUNDED", "REFUND_PENDING"].includes(o.paymentState) && settledOnPlan(o).includes(monthOf(monthStart))) ||
+      (!NOT_SETTLED.includes(o.paymentState) && (!due || due > monthStart)));
   if (paid) return "PAID";
   return o.graceAccessUntil && o.graceAccessUntil > now && o.enrolmentState !== "CANCELLED" ? "PAY_LATER" : "DUE";
 }
@@ -148,7 +154,8 @@ async function readOnce(now: Date) {
 
   // What the site itself says, to be compared with the rules above.
   const siteOwes = await sirahOwedMonths({ id: { in: orders.map((o) => o.id) } }, month.start, now);
-  const shownAs = (o: Order) => ({ ...o, owedMonth: siteOwes.get(o.id) ?? null });
+  const sitePaidTo = await sirahPlanPaidTo({ id: { in: orders.map((o) => o.id) } }, month.start, now);
+  const shownAs = (o: Order) => ({ ...o, owedMonth: siteOwes.get(o.id) ?? null, planPaidTo: sitePaidTo.get(o.id) ?? null });
 
   const rows = await Promise.all(orders.map(async (o) => {
     const access = await canAccessSirahWithPlan(o, now);

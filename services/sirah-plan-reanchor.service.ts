@@ -8,7 +8,7 @@ import { orderCohortDates, orderOffCycle, PLAN_REANCHORED_ACTION, reanchorPlan, 
 import { sirahBillingCycle } from "./sirah-billing-cycle.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { sirahStanding, type SirahStanding } from "./sirah-group.service";
-import { sirahOwedMonths } from "./sirah-paid-through.service";
+import { sirahOwedMonths, sirahPlanPaidTo } from "./sirah-paid-through.service";
 import { canAccessSirahWithPlan, type SirahReadDb } from "./sirah-plan-access.service";
 import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
 import { suppressSirahNotice } from "./sirah-notifications.service";
@@ -70,9 +70,10 @@ function withNewDates(db: SirahReadDb, planId: string, change: PlanDates, orderI
 /** The site's own answers for one student. */
 async function stateOf(db: SirahReadDb, order: SirahOrder, monthStart: Date, now: Date): Promise<PlanState> {
   const owed = await sirahOwedMonths({ id: order.id }, monthStart, now, db);
+  const paidTo = await sirahPlanPaidTo({ id: order.id }, monthStart, now, db);
   return {
     access: await canAccessSirahWithPlan(order, now, db),
-    standing: await sirahStanding({ ...order, owedMonth: owed.get(order.id) ?? null }, monthStart, now, db),
+    standing: await sirahStanding({ ...order, owedMonth: owed.get(order.id) ?? null, planPaidTo: paidTo.get(order.id) ?? null }, monthStart, now, db),
   };
 }
 

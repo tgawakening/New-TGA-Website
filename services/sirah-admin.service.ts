@@ -69,7 +69,7 @@ import { FULL_SCHOLARSHIP_ORDERS, SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/
 import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
 import { SIRAH_RECEIPTS_TO_APPROVE, sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
 import { SIRAH_LEFT_GROUPS, sirahLeftWhere, sirahNeedsAttentionWhere, sirahStandingFilter } from "@/lib/sirah/left-students";
-import { sirahOwedMonths } from "./sirah-paid-through.service";
+import { sirahOwedMonths, sirahPlanPaidIds, sirahPlanPaidTo } from "./sirah-paid-through.service";
 import { sirahStandingIds } from "./sirah-group.service";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
 import { paysPlanByReceipt, PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
@@ -175,8 +175,9 @@ export async function sirahAdminOrderWhere(
   // "<Month> pending": the Overview card's own rule.
   if (payment === "MONTH_PENDING") {
     const { start } = await currentSirahBillingMonth(now);
-    const owed = await sirahOwedMonths({ course: { slug: SIRAH_SLUG }, ...INCLUDED_ORDERS, ...partnerOrderWhere(partner) }, start, now);
-    all.push(sirahMonthOwingWhere(start, partner, now, [...owed.keys()]));
+    const students = { course: { slug: SIRAH_SLUG }, ...INCLUDED_ORDERS, ...partnerOrderWhere(partner) };
+    const [owed, paidTo] = await Promise.all([sirahOwedMonths(students, start, now), sirahPlanPaidTo(students, start, now)]);
+    all.push(sirahMonthOwingWhere(start, partner, now, [...owed.keys()], sirahPlanPaidIds(paidTo, start)));
   }
   // "To chase (<Month>)" and "Receipts to approve": the Overview cards' own rules.
   if (payment === "MONTH_TO_CHASE")
@@ -363,7 +364,7 @@ export async function listSirahAdmin(search: URLSearchParams) {
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: ARCHIVED_RETAINED }, select: { orderId: true }, distinct: ["orderId"] }),
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: { in: FEE_CHANGE_ACTIONS } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { orderId: true, action: true, detail: true } }),
   ]) : [[], [], [], [], []];
-  const owed = await sirahOwedMonths({ id: { in: ids } }, billingMonth.start, now);
+  const [owed, paidTo] = await Promise.all([sirahOwedMonths({ id: { in: ids } }, billingMonth.start, now), sirahPlanPaidTo({ id: { in: ids } }, billingMonth.start, now)]);
   const linkContext = { messages: linkMessages, month: billingMonth.monthName, appUrl: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000" };
   const keptIds = new Set(keptArchives.map(entry => entry.orderId));
   const ledgerIds = new Set(ledgerOrders.map(entry => entry.orderId));
@@ -403,6 +404,8 @@ export async function listSirahAdmin(search: URLSearchParams) {
         planReceipt: planReceipts.get(row.id) ?? null,
         // Their payments do not reach the current billing month: its name, for the payment pill.
         owedMonth: owed.get(row.id) ?? null,
+        // When their payment plan next has a month to pay, for the same pill.
+        planPaidTo: paidTo.get(row.id) ?? null,
         // The WhatsApp link that sends their payment page; null when they have nothing to pay.
         paymentLink: paymentLinkAction(row, { ...linkContext, now }),
         hasReducedAgreedFee: !!activeFeeReduction(feeChanges.filter(entry => entry.orderId === row.id)),
