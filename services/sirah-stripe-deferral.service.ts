@@ -20,6 +20,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { cycleDateLabel } from "@/lib/sirah/billing-cycle";
 import { chargeMonth, isStripeSubscriptionId, PAID_MONTH, planDeferral } from "@/lib/sirah/stripe-deferral";
+import { dispatchSirahNotifications, queueSirahNotice } from "./sirah-notifications.service";
 import { jsonValue, SirahError } from "./sirah-registration.service";
 
 export const DEFERRAL_REQUESTED = "STRIPE_DEFERRAL_REQUESTED";
@@ -171,7 +172,6 @@ class DeferralBlocked extends Error {}
 
 /** Tell staff once that a student may be charged for a month already paid. */
 async function raise(request: { id: string; orderId: string }, month: string, reason: string) {
-  const { queueSirahNotice, dispatchSirahNotifications } = await import("./sirah-notifications.service");
   const raised = await prisma.$transaction(async (tx) => {
     if (await tx.sirahAudit.findUnique({ where: { id: blockedId(request.id) }, select: { id: true } })) return false;
     await tx.sirahAudit.create({

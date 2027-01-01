@@ -64,6 +64,7 @@ function stripeStub(nextCharge: Date, over: Record<string, unknown> = {}) {
   const charged: string[] = [];
   let down = false;
   const client = {
+    accounts: { retrieve: async () => ({ id: "acct_synthetic" }) },
     subscriptions: {
       retrieve: async () => { if (down) throw new Error("connection"); return structuredClone(sub); },
       update: async (_id: string, params: { trial_end: number; metadata: Record<string, string> }, options: { idempotencyKey: string }) => {
@@ -94,7 +95,8 @@ function stripeStub(nextCharge: Date, over: Record<string, unknown> = {}) {
 mock.module("server-only", { namedExports: {} });
 mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: db } });
 mock.module(file("../services/sirah-registration.service.ts"), { namedExports: { SirahError: TestError, jsonValue: (value: unknown) => JSON.parse(JSON.stringify(value)) } });
-mock.module(file("../services/sirah-online.service.ts"), { namedExports: { stripeClient: () => { throw new TestError("Stripe is not configured.", 503); }, verifyStripeMerchant: async () => {} } });
+// The real merchant check runs: the service loads it on demand, where Node 22 does not apply a module mock.
+process.env.SIRAH_STRIPE_ACCOUNT_ID = "acct_synthetic";
 mock.module(file("../services/sirah-notifications.service.ts"), { namedExports: {
   queueSirahNotice: async (_tx: unknown, _order: string, kind: string, _key: string, note: string) => { notices.push(`${kind}: ${note}`); },
   dispatchSirahNotifications: async () => {},
