@@ -100,6 +100,9 @@ export async function handleSirahStripeEvent(
       await verifySirahStripeSession(order.id, order.providerOrderId, stripe);
     }
     const latest = await stripe.invoices.retrieve(invoice.id);
+    // Moving a subscription's next charge makes Stripe issue a paid invoice for
+    // nothing. No money moved, so there is no payment to record.
+    if (latest.status === "paid" && latest.total === 0 && latest.amount_paid === 0) return true;
     if (latest.status === "paid")
       await verifySirahStripeInvoice(order.id, invoice.id, stripe);
     else if (event.type === "invoice.payment_failed")

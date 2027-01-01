@@ -17,6 +17,7 @@ import { RoleSwitcher } from "./role-switcher";
 import { BottomTabs } from "./bottom-tabs";
 import { AppOfflineBanner, AppPwaProvider, useAppInstall } from "./app-pwa";
 import { CommandMenu, openCommandMenu } from "./command-menu";
+import { ManualNoticeBanner } from "@/components/sirah/manual-notice-banner";
 import { ActiveView } from "./view-context";
 import { useMajlisUnread } from "@/components/majlis/use-unread";
 import { Mushir, openMushir } from "@/components/mushir/mushir";
@@ -199,6 +200,7 @@ export function AppShell({
 
           <div className="lg:pl-68">
             <AppOfflineBanner />
+            {view === "student" && !base.startsWith("/preview") && <ManualNoticeBanner />}
             <main
               id="main"
               tabIndex={-1}

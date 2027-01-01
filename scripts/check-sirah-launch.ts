@@ -6,7 +6,7 @@ import {
   cohortAllowsPayment,
 } from "../services/sirah-cohort.service";
 import { spawnSync } from "node:child_process";
-import { manualAccounts, methodAvailable, termsFor } from "../lib/sirah/config";
+import { manualMethodVerified, methodAvailable, termsFor } from "../lib/sirah/config";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -32,9 +32,7 @@ async function main() {
         explicitAccessConsentConfigured:
           !!annual?.earlyServiceRequestText &&
           !!annual?.digitalContentConsentText,
-        verifiedReceivingMethods: manualAccounts().map(
-          (account) => account.method,
-        ),
+        verifiedReceivingMethods: (["BANK_TRANSFER", "JAZZCASH", "EASYPAISA"] as const).filter(manualMethodVerified),
         routes: ["BANK_TRANSFER", "JAZZCASH"].flatMap((method) =>
           ["ANNUAL", "MONTHLY"].map((plan) => ({
             method,

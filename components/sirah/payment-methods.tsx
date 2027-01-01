@@ -6,7 +6,7 @@ import { useRegistrationStyles } from "./registration-styles";
 const labels: Record<SirahMethod, { title: string; processor: string }> = {
   STRIPE: { title: "Pay by debit/credit card", processor: "Stripe · Google Pay · Apple Pay on eligible devices" },
   PAYPAL: { title: "PayPal", processor: "Pay securely with PayPal" },
-  BANK_TRANSFER: { title: "Bank transfer", processor: "Meezan Bank" },
+  BANK_TRANSFER: { title: "Bank transfer", processor: "Upload your receipt after paying" },
   JAZZCASH: { title: "JazzCash", processor: "Manual receipt verification" },
 };
 

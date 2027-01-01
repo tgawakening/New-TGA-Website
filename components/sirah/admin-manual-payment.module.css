@@ -1,0 +1,26 @@
+.wrap { display: grid; gap: 1.25rem; max-width: 52rem; }
+.wrap h2 { margin: 0 0 0.35rem; font-size: 1.15rem; }
+.wrap h3 { margin: 0; font-size: 1rem; }
+.wrap p { margin: 0; line-height: 1.55; }
+.form, .preview { display: grid; gap: 1rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+.form label { display: grid; gap: 0.35rem; align-content: start; font-size: 0.875rem; font-weight: 600; }
+.form small, .preview small { font-weight: 400; opacity: 0.8; }
+.form :is(input:not([type="checkbox"]), textarea) {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #b9cbdd;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #173659;
+  font: inherit;
+  font-weight: 400;
+}
+.form .check { display: flex; align-items: center; gap: 0.6rem; }
+.check input { width: 1.15rem; height: 1.15rem; flex: none; }
+.form button { justify-self: start; }
+.warn, .error { padding: 0.75rem 1rem; border-radius: 0.6rem; }
+.warn { border: 1px solid #e0c27a; background: #fdf6e3; color: #5b4410; }
+.error { border: 1px solid #e0a29c; background: #fdeeec; color: #8c2721; }
+.preview { padding-top: 1.25rem; border-top: 1px solid #d7e1ed; }

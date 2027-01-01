@@ -18,6 +18,7 @@ import {
   resetUnsettledSirahCheckout,
   paypalRequest,
 } from "./sirah-online.service";
+import { sweepStripeDeferrals } from "./sirah-stripe-deferral.service";
 import { runClassroomEmails } from "./sirah-classroom-email.service";
 import { runLmsNotifications } from "@/lib/lms/notifications";
 import { purgeExpiredArchivedSirahOrders } from "./sirah-records.service";
@@ -334,6 +335,8 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
         });
     });
   }
+  // Card charges still to be moved past a month paid another way.
+  const cardDeferrals = await sweepStripeDeferrals(options.stripe, now).catch(() => ({ error: "Card deferral pass failed." }));
   await queuePendingInvitations();
   const notifications = await dispatchSirahNotifications();
   // Classroom email (welcome backstop, class reminders, announcements). Its
@@ -353,6 +356,7 @@ export async function maintainSirahOrders(options: { stripe?: Stripe } = {}) {
     manualReminders: due.length,
     reconciledProcessing,
     failures,
+    cardDeferrals,
     ...notifications,
     classroomEmail,
     lmsNotifications,

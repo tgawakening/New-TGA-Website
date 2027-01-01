@@ -27,6 +27,8 @@ import {
   queueSirahNotice,
   dispatchSirahNotifications,
 } from "./sirah-notifications.service";
+import { monthEndingAt } from "@/lib/sirah/stripe-deferral";
+import { requestStripeDeferral, settleStripeDeferrals } from "./sirah-stripe-deferral.service";
 import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
 import { sirahGraceAccessActive } from "@/lib/sirah/fee-status";
 export async function serializable<T>(
@@ -333,6 +335,14 @@ export async function confirmSirahPaymentInTransaction(tx: Prisma.TransactionCli
       note: input.note || null,
       terminal,
     });
+    // Paid another way while a card subscription is still active: the card must
+    // skip this month (services/sirah-stripe-deferral.service.ts).
+    if (order.plan === "MONTHLY" && !terminal && !["STRIPE", "PAYPAL"].includes(input.provider))
+      await requestStripeDeferral(tx, order, {
+        month: monthEndingAt(next ?? end),
+        source: `event:${input.eventId}`,
+        actor: input.actor,
+      });
     if (!input.suppressNotices) await queueSirahNotice(
       tx,
       order.id,
@@ -354,6 +364,8 @@ export async function confirmSirahPayment(input: VerifiedSirahPayment) {
  * confirmSirahPaymentInTransaction that owns its own transaction). */
 export async function afterSirahPaymentConfirmed<T extends { duplicate: boolean }>(orderId: string, result: T) {
   await dispatchSirahNotifications(orderId).catch(() => {});
+  // The payment stands whatever Stripe answers; the sweep retries the rest.
+  await settleStripeDeferrals(orderId).catch(() => {});
   // The classroom welcome follows a first confirmation. Outside the payment
   // transaction and best effort: the sweep queues any welcome missed here.
   // (Loaded lazily: the classroom email service imports canAccessSirah from here.)

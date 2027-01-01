@@ -35,6 +35,7 @@ const subjects: Record<string, string> = {
   COMPLETED: "Course marked completed",
   INVITATION: "Your course group invitation",
   INVITATION_PENDING: "Course group invitation needs follow-up",
+  CARD_DEFERRAL: "Card charge needs attention: month already paid",
   RENEWED: "Monthly payment received",
   RENEWAL_DUE: "Monthly payment reminder",
 };

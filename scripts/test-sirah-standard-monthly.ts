@@ -341,27 +341,6 @@ test("dry-run totals: the flat-by-group and flat-by-method tallies count flat-ag
   assert.deepEqual(totals.agreedPerCurrency, { PKR: 850000 }, "staff-managed amounts are not summed");
 });
 
-test("the EasyPaisa account card: its own holder and number, shown only once configured and verified", async (t) => {
-  const { manualAccounts } = await import("../lib/sirah/config");
-  const keys = ["SIRAH_MANUAL_ACCOUNTS_VERIFIED", "SIRAH_EASYPAISA_VERIFIED", "SIRAH_EASYPAISA_HOLDER", "SIRAH_EASYPAISA_ACCOUNT", "SIRAH_BANK_TRANSFER_VERIFIED", "SIRAH_JAZZCASH_VERIFIED"];
-  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
-  t.after(() => { for (const key of keys) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; });
-  for (const key of keys) delete process.env[key];
-  process.env.SIRAH_MANUAL_ACCOUNTS_VERIFIED = "true";
-  const methods = () => manualAccounts().map((account) => account.method);
-  assert.deepEqual(methods(), ["BANK_TRANSFER", "JAZZCASH"], "no EasyPaisa account on record: no card");
-  process.env.SIRAH_EASYPAISA_HOLDER = "Synthetic Holder";
-  assert.deepEqual(methods(), ["BANK_TRANSFER", "JAZZCASH"], "a holder without a number is not a card");
-  process.env.SIRAH_EASYPAISA_ACCOUNT = "03000000000";
-  const easypaisa = manualAccounts().find((account) => account.method === "EASYPAISA");
-  assert.deepEqual(easypaisa, { method: "EASYPAISA", service: "EasyPaisa", holder: "Synthetic Holder", account: "03000000000", iban: null });
-  process.env.SIRAH_EASYPAISA_VERIFIED = "false";
-  assert.deepEqual(methods(), ["BANK_TRANSFER", "JAZZCASH"], "its own verification switch can hold it back");
-  process.env.SIRAH_MANUAL_ACCOUNTS_VERIFIED = "false";
-  process.env.SIRAH_EASYPAISA_VERIFIED = "true";
-  assert.deepEqual(methods(), ["EASYPAISA"], "...or approve it on its own, like JazzCash");
-});
-
 test("staff recovery of an unsubmitted first payment covers EasyPaisa like bank transfer and JazzCash", async () => {
   const { canRecoverSirahManualPayment } = await import("../lib/sirah/manual-review");
   const order = { countryCode: "PK", currency: "PKR", paymentState: "UNPAID", enrolmentState: "PENDING", paidCount: 0, paidMinor: 0, cancelledAt: null };

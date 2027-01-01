@@ -28,7 +28,7 @@ export function PersonalDiscount({ country, plan, method, applied, disabled, onA
     <small>{applied
       ? plan === "ANNUAL" ? "Your discounted price is shown above." : "Your discounted monthly fee is shown above."
       : pkMonthly && !card
-        ? "Have a discount code? Enter it and choose JazzCash or Meezan Bank to apply it."
+        ? "Have a discount code? Enter it and choose bank transfer to apply it."
         : "Have a discount code? Choose card payment, then enter it to apply."}</small>
   </div>;
 }

@@ -197,7 +197,7 @@ export const KNOWLEDGE: readonly MushirDoc[] = [
     audiences: ["student"],
     chip: "Payments and fees",
     keywords: "payment pay fee fees invoice registration status pending paid receipt bank transfer jazzcash stripe paypal card instalment monthly",
-    body: "Open My account to see your registration status, your plan, your payment status and your payment history. If a registration is waiting for payment, choose \"Complete your payment\".\n\nDepending on your plan, you can pay by card (Stripe, with Google Pay or Apple Pay on eligible devices), PayPal, bank transfer or JazzCash. Bank transfer and JazzCash payments are confirmed once the team has checked your receipt. If a receipt couldn't be verified, My account will say so and you can try again.",
+    body: "Open My account to see your registration status, your plan, your payment status and your payment history. If a registration is waiting for payment, choose \"Complete your payment\".\n\nDepending on your plan, you can pay by card (Stripe, with Google Pay or Apple Pay on eligible devices), PayPal or bank transfer. For a bank transfer, pay into the bank account shown on your payment page and upload your receipt there: the payment is confirmed once the team has checked it. If a receipt couldn't be verified, My account will say so and you can try again.",
     links: [{ label: "Open My account", href: "/dashboard" }],
   },
   {

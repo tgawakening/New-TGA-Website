@@ -9,7 +9,8 @@ import { AdminPaymentPlan, type PaymentPlan } from "./admin-payment-plan";
 type CreditState = { paidCount: number; paidMinor: number; nextBillingAt: string | null; accessEndsAt: string | null };
 type MonthlyCredit = { currency: string; agreedMinor: number; method: string | null; blocker: string | null; before: CreditState; after: CreditState | null };
 const day = (value: string | null) => (value ? value.slice(0, 10) : "none");
-type Ledger = { monthlyCredit: MonthlyCredit | null; cycle: BillingCycle; paymentPlan: PaymentPlan | null; settlements: { id: string; currency: string; amountMinor: number }[]; currency: string; ledgerFeeMinor: number | null; ledgerFeeCurrency: string | null; agreement: { filename: string } | null; ledgerPayments: { id: string; periodId: string | null; amountMinor: number; currency: string; method: string; receivedAt: string; note: string | null }[] };
+type CardSubscription = { monthlyMinor: number; months: string[] };
+type Ledger = { cardSubscription: CardSubscription | null; monthlyCredit: MonthlyCredit | null; cycle: BillingCycle; paymentPlan: PaymentPlan | null; settlements: { id: string; currency: string; amountMinor: number }[]; currency: string; ledgerFeeMinor: number | null; ledgerFeeCurrency: string | null; agreement: { filename: string } | null; ledgerPayments: { id: string; periodId: string | null; amountMinor: number; currency: string; method: string; receivedAt: string; note: string | null }[] };
 export function AdminLedger({ id, orderPlan, canEdit, canRemovePayment, onFeeSaved, onPlanSaved, onPaymentRemoved }: { id: string; orderPlan?: string | null; canEdit: boolean; canRemovePayment: boolean; onPaymentRemoved?: () => void; onFeeSaved?: (fee: { ledgerFeeMinor: number | null; ledgerFeeCurrency: string | null }) => void; onPlanSaved?: (planMonthlyMinor: number | null) => void }) {
   const [data, setData] = useState<Ledger | null>(null);
   const [error, setError] = useState("");
@@ -43,16 +44,18 @@ export function AdminLedger({ id, orderPlan, canEdit, canRemovePayment, onFeeSav
         const message = `Month credited. Paid months ${result.credited.before.paidCount} → ${result.credited.after.paidCount}; next billing ${day(result.credited.before.nextBillingAt)} → ${day(result.credited.after.nextBillingAt)}.`;
         setNotice(message); sessionStorage.setItem(noticeKey, message); onPaymentRemoved?.();
       }
+      if (result.cardCharge) setNotice(result.cardCharge);
       if (action === "fee") onFeeSaved?.({ ledgerFeeMinor: updated.ledgerFeeMinor, ledgerFeeCurrency: updated.ledgerFeeCurrency });
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to save."); } finally { setBusy(false); }
   }
   async function removePayment(payment: Ledger["ledgerPayments"][number]) {
     if (!window.confirm(`Remove the ${formatSirahMoney(payment.amountMinor, payment.currency)} ${payment.method} ledger payment dated ${payment.receivedAt.slice(0, 10)}? This cannot be undone.`)) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/admin/sirah/ledger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "removePayment", paymentId: payment.id }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Unable to remove payment.");
+      if (result.cardCharge) { setNotice(result.cardCharge); sessionStorage.setItem(noticeKey, result.cardCharge); }
       await load(); onPaymentRemoved?.();
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to remove payment."); } finally { setBusy(false); }
   }
@@ -61,11 +64,12 @@ export function AdminLedger({ id, orderPlan, canEdit, canRemovePayment, onFeeSav
     const form = event.currentTarget, values = new FormData(form);
     const target = String(values.get("periodMonth") || "");
     if (!window.confirm(`Move the existing ${formatSirahMoney(payment.amountMinor, payment.currency)} payment to ${target}? No new payment will be recorded. This can change course access.`)) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch("/api/admin/sirah/ledger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action: "correctPeriod", paymentId: payment.id, fromPeriodId: payment.periodId, periodMonth: target, reason: values.get("reason") }) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Unable to correct the period.");
+      if (result.cardCharge) setNotice(result.cardCharge);
       const updated = await load(); onPlanSaved?.(updated.paymentPlan?.currentMonthlyMinor ?? null);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to correct the period."); } finally { setBusy(false); }
   }
@@ -83,6 +87,7 @@ export function AdminLedger({ id, orderPlan, canEdit, canRemovePayment, onFeeSav
   return <section className={styles.ledger}>
     <h4>Payments &amp; balance</h4>
     {error && <p role="alert">{error}</p>}
+    {notice && !data?.monthlyCredit && <p role="status">{notice}</p>}
     {!data ? <p>Loading balance?</p> : <>
       <div className={styles.summary}>{!data.paymentPlan && <p>Course fee: {data.ledgerFeeMinor === null ? "Not set" : data.ledgerFeeCurrency ? formatSirahMoney(data.ledgerFeeMinor, data.ledgerFeeCurrency) : "Currency not recorded; set the fee again"}</p>}
       <p>Total received (ledger, {data.currency}): {formatSirahMoney(received, data.currency)}</p>
@@ -113,6 +118,8 @@ export function AdminLedger({ id, orderPlan, canEdit, canRemovePayment, onFeeSav
         </form> : <form className={styles.paymentForm} onSubmit={(event) => void submit(event, "payment")}>
           <h5>Record received payment</h5>
           {data.paymentPlan && <label>Payment period<select name="periodMonth" defaultValue={data.paymentPlan.periods.find(period => period.status !== "PAID")?.periodMonth ?? ""} required><option value="" disabled>Choose period</option>{data.paymentPlan.periods.filter(period => period.status !== "PAID").map(period => <option key={period.periodMonth} value={period.periodMonth}>{period.periodMonth} — {period.status.toLowerCase()}</option>)}</select></label>}
+          {data.cardSubscription && <p className={styles.planHint}>This student has an active card subscription ({formatSirahMoney(data.cardSubscription.monthlyMinor, data.currency)} a month). {data.paymentPlan ? "When this payment completes the period," : "When you choose the month this payment covers,"} the card&apos;s next charge is moved past that month so they are not charged twice. Nothing is refunded or charged.</p>}
+          {data.cardSubscription && !data.paymentPlan && <label>Month covered <select name="periodMonth" defaultValue="" required><option value="" disabled>Choose month</option>{data.cardSubscription.months.map(month => <option key={month} value={month}>{month}</option>)}<option value="NONE">Not for a monthly fee</option></select></label>}
           <label>Amount ({data.currency}) <input name="amount" type="number" min="0" step="any" required /></label>{" "}
           <label>Method <select name="method" required><option value="JAZZCASH">JazzCash</option><option value="BANK">Bank</option><option value="EASYPAISA">EasyPaisa</option><option value="CASH">Cash</option><option value="STRIPE">Stripe</option><option value="OTHER">Other</option></select></label>{" "}
           <label>Date <input name="date" type="date" required /></label>{" "}

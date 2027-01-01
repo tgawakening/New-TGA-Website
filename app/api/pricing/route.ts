@@ -14,7 +14,8 @@ import { countries } from "countries-list";
 import { z } from "zod";
 import { calculatePricing } from "@/lib/pricing";
 import { SIRAH_SLUG } from "@/lib/sirah/catalog";
-import { methodAvailable, termsFor, manualAccounts } from "@/lib/sirah/config";
+import { methodAvailable, offeredMethods, termsFor } from "@/lib/sirah/config";
+import { manualPaymentDetails } from "@/services/sirah-manual-payment.service";
 import {
   sirahClientIp,
   sirahRateLimit,
@@ -152,31 +153,18 @@ export async function POST(request: Request) {
     );
     const cohort = await publicSirahCohort();
     const commencementReady = cohortAllowsPayment(termsFor(v.plan, v.countryCode), cohort);
+    const methods = offeredMethods(
+      (["STRIPE", "PAYPAL", "BANK_TRANSFER", "JAZZCASH"] as const).filter(
+        (method) => commencementReady && methodAvailable(method, v.countryCode, price.currency, v.plan),
+      ),
+    );
+    const manual = methods.some((method) => method === "BANK_TRANSFER" || method === "JAZZCASH") ? await manualPaymentDetails() : null;
     return NextResponse.json({
       cohort,
       pricing: { ...price, discount: price.discount ? { label: price.discount.label, originalAmountMinor: price.discount.originalAmountMinor, amountMinor: price.discount.amountMinor } : null },
-      methods: (
-        ["STRIPE", "PAYPAL", "BANK_TRANSFER", "JAZZCASH"] as const
-      ).filter(
-        (method) =>
-          commencementReady &&
-          methodAvailable(method, v.countryCode, price.currency, v.plan),
-      ),
-      manualAccounts:
-        v.countryCode === "PK"
-          ? manualAccounts().filter(
-              (account) =>
-                // EasyPaisa is not a public registration route.
-                account.method !== "EASYPAISA" &&
-                commencementReady &&
-                methodAvailable(
-                  account.method,
-                  v.countryCode,
-                  price.currency,
-                  v.plan,
-                ),
-            )
-          : [],
+      methods,
+      manualAccounts: manual?.accounts ?? [],
+      manualNotice: manual?.notice ?? null,
       cardAvailable:
         commencementReady &&
         methodAvailable("STRIPE", v.countryCode, price.currency, v.plan),
