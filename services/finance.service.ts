@@ -6,11 +6,13 @@ import { sirahGraceAccessActive } from "@/lib/sirah/fee-status";
 import { reportPeriod } from "@/lib/sirah/course-revenue-period";
 import { REGISTER_AWAITING_FIRST_PAYMENT, registerFeeStatus } from "@/lib/sirah/register-sheet-rows";
 import {
+  compareStatements,
   DEFAULT_FX_RATES,
   financeAccount,
   financeGlance,
   feeStatusBucket,
   financeMonthTotals,
+  financeStatement,
   monthNumber,
   monthOwed,
   cyclePaid,
@@ -23,6 +25,7 @@ import {
   type FinancePayment,
   type FinanceRefund,
   type FxRates,
+  type StudentFee,
 } from "@/lib/sirah/finance";
 import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
 import { sirahAdminOrderWhere } from "./sirah-admin.service";
@@ -241,13 +244,15 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
       // The Overview also counts one whose receipt is still under review.
       : owesNow(order) || (deferred && (await sirahStanding({ ...order, owedMonth: owedMonth(order.id) }, period.start, now)) === "PAY_LATER");
     return {
+      id: order.id,
       currency: order.currency,
       feeMinor: order.paymentPlan?.monthlyMinor ?? order.amountMinor,
       unpaid,
       deferred,
     };
   }));
-  return monthOwed(rows, rates);
+  const fees: StudentFee[] = rows.filter(row => row.unpaid).map(row => ({ id: row.id, gbpPence: toGbpPence(row.feeMinor, row.currency, rates) ?? 0 }));
+  return { ...monthOwed(rows, rates), fees };
 }
 
 /**
@@ -259,7 +264,7 @@ export async function financeMonthOwed(period: { key: string; start: Date; end: 
  */
 export async function financePartnerShareDue(
   period: { key: string; current: string; start: Date },
-  remittances: { status: string; currency: string; amountMinor: number }[],
+  remittances: { partnerName: string; status: string; currency: string; amountMinor: number }[],
   rates: FxRates,
   now = new Date(),
 ) {
@@ -269,6 +274,7 @@ export async function financePartnerShareDue(
   return {
     ...partnerShareDue(shares, paid, rates),
     partners: [...new Set(shares.filter(share => share.amountMinor > 0).map(share => share.partner))],
+    remittedBy: [...new Set(paid.map(item => item.partnerName))],
   };
 }
 
@@ -308,6 +314,7 @@ export async function financeMonthCollected(period: { key: string; cycle: Billin
     return pence;
   };
   const accounts = new Map<FinanceAccount, Map<string, number>>();
+  const fees: StudentFee[] = [];
   let students = 0;
   for (const order of orders) {
     const cycles = paidCycles(order, order.events.map(event => event.createdAt), period.cycle);
@@ -317,6 +324,7 @@ export async function financeMonthCollected(period: { key: string; cycle: Billin
     const fee = (order.paymentPlan?.monthlyMinor ?? order.amountMinor) || payment?.amountMinor;
     if (!fee) continue;
     students++;
+    fees.push({ id: order.id, gbpPence: toGbpPence(fee, order.currency, rates) ?? 0 });
     const account = financeAccount(payment?.provider || order.method);
     const currencies = accounts.get(account) ?? new Map<string, number>();
     accounts.set(account, currencies);
@@ -330,13 +338,14 @@ export async function financeMonthCollected(period: { key: string; cycle: Billin
     gbpPence: byAccount.reduce((sum, [, entry]) => sum + entry.gbpPence, 0),
     accounts: Object.fromEntries(byAccount) as Partial<Record<FinanceAccount, { currencies: { currency: string; amountMinor: number }[]; gbpPence: number }>>,
     students,
+    fees,
     unconverted: [...unconverted].sort(),
   };
 }
 
 /* ---------- Expenses and the month view ---------- */
 
-/** The month's expenses (e.g. tools, staff), oldest first. */
+/** The month's expenses (operating costs and teacher pay), oldest first. */
 export async function financeExpenses(month: string) {
   return prisma.expense.findMany({ where: { periodMonth: month }, orderBy: { createdAt: "asc" } });
 }
@@ -362,12 +371,38 @@ export async function financeMonthView(month: string | undefined, now = new Date
     report,
     expenses,
     collected,
+    owed,
+    partnerDue,
     glance,
     unconverted: [...new Set([...report.unconverted, ...owed.unconverted, ...partnerDue.unconverted, ...collected.unconverted, ...glance.unconverted])].sort(),
   };
 }
 
 export type FinanceMonthView = Awaited<ReturnType<typeof financeMonthView>>;
+
+/** The month view, the month before it, and the statement comparing the two (admin Finance page only). Both months use today's rates. */
+export async function financeMonthComparison(month: string | undefined, now = new Date()) {
+  const { key } = await financePeriod(month, now);
+  const [view, previousView] = await Promise.all([financeMonthView(key, now), financeMonthView(shiftMonth(key, -1), now)]);
+  const side = ({ glance, collected, owed, partnerDue }: FinanceMonthView) => ({
+    statement: financeStatement({
+      glance,
+      collectedStudents: collected.students,
+      partnerRemittedGbp: partnerDue.remittedGbpPence,
+      partners: [...new Set([...partnerDue.partners, ...partnerDue.remittedBy])],
+    }),
+    students: [...collected.fees, ...owed.fees],
+  });
+  const current = side(view), previous = side(previousView);
+  return {
+    view,
+    statement: current.statement,
+    previous: previous.statement,
+    previousLabel: previousView.period.label,
+    comparison: compareStatements(current, previous),
+    unconverted: [...new Set([...view.unconverted, ...previousView.unconverted])].sort(),
+  };
+}
 
 /** Active Zoom hosts marked as revenue partners, with their agreed share, for the admin split. */
 export async function financeRevenuePartners() {

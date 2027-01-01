@@ -11,7 +11,7 @@ import test, { beforeEach, mock } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { reportPeriod } from "../lib/sirah/course-revenue-period";
-import { DEFAULT_FX_RATES, FINANCE_ADVANCE_NOTE, financeGlance } from "../lib/sirah/finance";
+import { compareStatements, DEFAULT_FX_RATES, FINANCE_ADVANCE_NOTE, financeGlance, financeStatement } from "../lib/sirah/finance";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Module = require("node:module") as { _extensions: Record<string, (m: { exports: unknown }) => void> };
@@ -35,7 +35,7 @@ let scopes: (string[] | undefined)[] = [];
 let feeScopes: (string[] | undefined)[] = [];
 // Months the page asked the finance service for (financeMonthView), and the figures it answers with.
 let monthReads: (string | undefined)[] = [];
-const noFigures = { collectedGbp: 0, refundsGbp: 0, expensesGbp: 0, pending: { students: 0, gbpPence: 0 }, laterGbp: 0, laterStudents: 0, partnerDueGbp: 0 };
+const noFigures = { collectedGbp: 0, refundsGbp: 0, expensesGbp: 0, teacherPayGbp: 0, pending: { students: 0, gbpPence: 0 }, laterGbp: 0, laterStudents: 0, partnerDueGbp: 0 };
 let figures = { ...noFigures };
 mock.module("server-only", { namedExports: {} });
 mock.module("next/navigation", { namedExports: {
@@ -87,18 +87,14 @@ mock.module(file("../services/course-revenue.service.ts"), { namedExports: { cou
   ] };
 } } });
 
-mock.module(file("../services/finance.service.ts"), { namedExports: {
-  financePeriod: (value: string | undefined, now?: Date) => reportPeriod(value === "all" ? undefined : value, now),
-  financeRevenuePartners: async () => [{ id: "host_1", email: "teacher@example.test", percent: 70 }],
-  financePendingExpected: async () => ({ pending: { students: 0, stripeGbpPence: 0, stripe: [], manual: [] }, expected: { students: 0, stripeGbpPence: 0, stripe: [], manual: [] }, committed: [], unconverted: [] }),
-  financeMonthView: async (month: string | undefined) => {
+const financeMonthView = async (month: string | undefined) => {
     reads++;
     monthReads.push(month);
     const window = { start: new Date("2026-11-06T19:00:00Z"), end: new Date("2026-12-06T19:00:00Z"), current: "2026-12", cycle: { billingDay: 7, graceDay: 15 } };
     const period = { ...reportPeriod(month), ...window };
     const glance = financeGlance({
       label: period.label, collectedGbp: figures.collectedGbp, refundsGbp: figures.refundsGbp, rates: DEFAULT_FX_RATES,
-      expenses: [{ currency: "GBP", amountMinor: figures.expensesGbp }],
+      expenses: [{ currency: "GBP", amountMinor: figures.expensesGbp - figures.teacherPayGbp, category: "OPERATING" }, { currency: "GBP", amountMinor: figures.teacherPayGbp, category: "TEACHER_PAY" }],
       owed: { pending: figures.pending, comingLater: { students: figures.laterStudents, gbpPence: figures.laterGbp } },
       partnerDue: { dueGbpPence: figures.partnerDueGbp, partners: ["Partner A"] },
     });
@@ -107,12 +103,25 @@ mock.module(file("../services/finance.service.ts"), { namedExports: {
       collected: { gbpPence: figures.collectedGbp, accounts: {}, students: 1, unconverted: [] },
       report: { period, rates: DEFAULT_FX_RATES, accounts: [], gbp: { recognised: 0, refunds: figures.refundsGbp, advanceHeld: 0 }, records: { manualRefunds: [], remittances: [], upcomingRemittances: [] } },
     };
+};
+mock.module(file("../services/finance.service.ts"), { namedExports: {
+  financePeriod: (value: string | undefined, now?: Date) => reportPeriod(value === "all" ? undefined : value, now),
+  financeRevenuePartners: async () => [{ id: "host_1", email: "teacher@example.test", percent: 70 }],
+  financePendingExpected: async () => ({ pending: { students: 0, stripeGbpPence: 0, stripe: [], manual: [] }, expected: { students: 0, stripeGbpPence: 0, stripe: [], manual: [] }, committed: [], unconverted: [] }),
+  financeMonthView,
+  // The admin page's statement: here the month before is the same month with no figures.
+  financeMonthComparison: async (month: string | undefined) => {
+    const view = await financeMonthView(month);
+    const statement = financeStatement({ glance: view.glance, collectedStudents: 1, partnerRemittedGbp: 0, partners: view.glance.comingLater.partners });
+    const empty = financeGlance({ label: "October 2026", collectedGbp: 0, refundsGbp: 0, expenses: [], owed: { pending: { students: 0, gbpPence: 0 }, comingLater: { students: 0, gbpPence: 0 } }, partnerDue: { dueGbpPence: 0, partners: [] }, rates: DEFAULT_FX_RATES });
+    const previous = financeStatement({ glance: empty, collectedStudents: 0, partnerRemittedGbp: 0, partners: [] });
+    return { view, statement, previous, previousLabel: "October 2026", comparison: compareStatements({ statement, students: [] }, { statement: previous, students: [] }), unconverted: [] };
   },
 } });
 // The admin Finance page, for comparison: its access check and record forms are not under test.
 mock.module(file("../lib/sirah/finance-access.ts"), { namedExports: { requireFinanceAccess: async () => ({ role: "SUPER_ADMIN", roleLabel: "Super Admin" }) } });
 mock.module(file("../app/admin/sirah/(workspace)/finance/actions.ts"), { namedExports: Object.fromEntries(
-  ["addExpense", "addManualRefund", "addPartnerRemittance", "payPartnerRemittance", "removeExpense", "removeManualRefund", "removePartnerRemittance", "updateFxRates", "sendManualRefund"].map(name => [name, async () => {}]),
+  ["addExpense", "changeExpenseCategory", "addManualRefund", "addPartnerRemittance", "payPartnerRemittance", "removeExpense", "removeManualRefund", "removePartnerRemittance", "updateFxRates", "sendManualRefund"].map(name => [name, async () => {}]),
 ) });
 
 beforeEach(() => { monthReads = []; figures = { ...noFigures }; role = null; identity = null; hosts = []; partner = false; share = null; schema = true; advances = []; reads = 0; sessions = []; revenueCohorts = []; cohortColumn = true; scopes = []; feeScopes = []; });
@@ -195,20 +204,28 @@ test("an assigned cohort with nothing earned in the month shows the normal layou
 test("the teacher page and the admin Finance page show the same at a glance panel, figure for figure", async () => {
   identity = { id: "u1", email: "teacher@example.test", fullName: "Teacher" }; hosts = [{ id: "host_1" }]; partner = true;
   revenueCohorts = [{ batchCode: "SIRAH-2026", revenueHostId: "host_1" }];
-  figures = { collectedGbp: 106619, refundsGbp: 32389, expensesGbp: 1250, pending: { students: 3, gbpPence: 4501 }, laterGbp: 2000, laterStudents: 1, partnerDueGbp: 6243 };
+  figures = { collectedGbp: 106619, refundsGbp: 32389, expensesGbp: 1250, teacherPayGbp: 1000, pending: { students: 3, gbpPence: 4501 }, laterGbp: 2000, laterStudents: 1, partnerDueGbp: 6243 };
   const teacher = textOf(await page({ period: "2026-11" }));
   const adminPage = (await import("../app/admin/sirah/(workspace)/finance/page")).default;
   const admin = textOf(await adminPage({ searchParams: Promise.resolve({ period: "2026-11" }) }));
   const panel = (text: string) => {
-    const from = text.indexOf("Net for November"), to = text.indexOf(FINANCE_ADVANCE_NOTE);
+    const from = text.indexOf("Net for November"), to = text.indexOf(FINANCE_ADVANCE_NOTE, from);
     assert.ok(from >= 0 && to > from);
     return text.slice(from, to).replace(" — yours to spend", "");
   };
-  assert.equal(panel(teacher), panel(admin));
+  // Only the admin page shows operating costs and teacher pay apart; the totals are the same.
+  const split = "− Operating expenses (November) −£2.50 − Teacher pay (November) −£10.00";
+  assert.ok(panel(admin).includes(split));
+  assert.ok(!teacher.includes("Teacher pay") && !teacher.includes("TGA net"));
+  assert.equal(panel(teacher), panel(admin).replace(split, "− Expenses (November) −£12.50"));
   // The whole month: 1,066.19 − 323.89 − 12.50, with no share applied.
   for (const piece of ["Net for November £729.80", "Collected for November £1,066.19", "− Refunds (November) −£323.89", "− Expenses (November) −£12.50", "= Net for November £729.80",
     "Pending £45.01 Owe for this month, not paid yet (3 students).", "Coming later £82.43 Pay-later students (1) £20.00 Partner A share £62.43 = Coming later £82.43 Not counted as pending."])
     assert.ok(panel(teacher).includes(piece), piece);
+  // The statement: 1,066.19 + 45.01 + 20.00 + 62.43, less refunds and operating costs, then teacher pay.
+  const statement = admin.slice(admin.indexOf("Monthly statement"), admin.indexOf("Net for November"));
+  const order = ["Gross", "£1,193.63", "Partner share (Partner A)", "£62.43", "− Refunds", "−£323.89", "− Operating expenses", "−£2.50", "= Net before teacher", "£867.24", "− Teacher pay", "−£10.00", "= TGA net", "£857.24", "Where the Gross difference came from", FINANCE_ADVANCE_NOTE];
+  order.reduce((from, piece) => { const at = statement.indexOf(piece, from); assert.ok(at >= 0, piece); return at; }, 0);
   assert.ok(!admin.includes("Advance recovered") && !admin.includes("Payable to teacher"));
 });
 
