@@ -752,6 +752,38 @@
   white-space: nowrap;
 }
 
+:global([data-theme="indigo-admin"]) .recordsCard .sendLink {
+  min-height: 2rem;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--adm-teal-ink);
+  box-shadow: none;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+}
+
+/* Customer cell and details: the WhatsApp payment link and who was sent one. */
+.paymentLink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--sp-3);
+  margin-top: 4px;
+  font-size: 0.8125rem;
+}
+
+.linkSent {
+  color: var(--adm-teal-ink);
+  font-weight: 600;
+}
+
+.linkSentEarlier {
+  color: var(--adm-muted);
+}
+
 :global([data-theme="indigo-admin"]) .recordsCard .dateCell time {
   display: block;
   color: var(--adm-ink);

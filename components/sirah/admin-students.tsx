@@ -27,6 +27,7 @@ import { sirahMonthPill } from "@/lib/sirah/month-owing";
 import { sirahGraceAccessActive, sirahGraceAccessDate, sirahIsFullScholarship } from "@/lib/sirah/fee-status";
 import { SIRAH_LEFT_GROUPS, SIRAH_LEFT_LABELS, SIRAH_STANDING_FILTERS, sirahClosedStatus, sirahIsClosed, sirahLeftNothingOwed, type SirahLeftChoice } from "@/lib/sirah/left-students";
 import { STUDENT_PARTNER_FILTERS } from "@/lib/sirah/partners";
+import { PaymentLinkCell } from "./admin-payment-link";
 import { RowMenu, type RowMenuItem } from "./admin-row-menu";
 import styles from "./admin-students.module.css";
 
@@ -314,7 +315,9 @@ export function SirahAdminStudents({
   const [q, setQ] = useState(initialOrder);
   const [payment, setPayment] = useState(initialPayment);
   const [group, setGroup] = useState<string>(initialGroup);
+  const [linkSent, setLinkSent] = useState("");
   const [groupBusy, setGroupBusy] = useState("");
+  const [linkError, setLinkError] = useState("");
   const [graceBusy, setGraceBusy] = useState(false);
   const [convertBusy, setConvertBusy] = useState(false);
   const [convertNote, setConvertNote] = useState<{ id: string; ok: boolean; text: string } | null>(null);
@@ -387,6 +390,7 @@ export function SirahAdminStudents({
     country,
     method,
     group,
+    linkSent,
     from,
     to,
     partner,
@@ -569,6 +573,7 @@ export function SirahAdminStudents({
     setError("");
     setMessage("");
     setDetailStale(false);
+    setLinkError("");
     setAction(nextAction);
     setSelected(student);
   }
@@ -762,6 +767,28 @@ export function SirahAdminStudents({
         });
     }
     return items;
+  }
+
+  /** The link itself opens WhatsApp; this records that it was sent.
+   * keepalive: a phone may leave this page for the app straight away. */
+  async function markLinkSent(student: Student) {
+    setLinkError("");
+    try {
+      const response = await fetch("/api/admin/sirah/payment-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId: student.id }),
+        keepalive: true,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(result.error || "Please try again.");
+      const sent = { paymentLinkSentAt: result.paymentLinkSentAt, paymentLinkSentBy: result.paymentLinkSentBy };
+      setSelected((current) => (current?.id === student.id ? { ...current, ...sent } : current));
+      setData((current) => current ? { ...current, rows: current.rows.map((row) => row.id === student.id ? { ...row, ...sent } : row) } : current);
+      setReload((key) => key + 1);
+    } catch (cause) {
+      setLinkError(`The link to ${student.user.fullName} was not recorded as sent. ${cause instanceof Error ? cause.message : ""}`);
+    }
   }
 
   async function toggleGroup(student: Student) {
@@ -1225,6 +1252,21 @@ export function SirahAdminStudents({
                 <option value="ADDED">Added</option>
               </select>
             </label>
+            <label>
+              Payment link
+              <select
+                aria-label="Payment link"
+                value={linkSent}
+                onChange={(event) => {
+                  setLinkSent(event.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All</option>
+                <option value="NOT_SENT">Not sent yet{data ? ` (${data.billingMonth.name})` : ""}</option>
+                <option value="SENT">Link sent{data ? ` (${data.billingMonth.name})` : ""}</option>
+              </select>
+            </label>
             {view === "students" && (
               <label>
                 Referral partner
@@ -1278,6 +1320,7 @@ export function SirahAdminStudents({
               setEnrolment("");
               setLeftType("");
               setGroup("");
+              setLinkSent("");
               if (view === "students") setPartner("direct");
               setRecordsView("");
               setPage(1);
@@ -1290,6 +1333,11 @@ export function SirahAdminStudents({
         {loadError && (
           <p className="ga-admin-error-banner" role="alert">
             {loadError}
+          </p>
+        )}
+        {linkError && (
+          <p className="ga-admin-error-banner" role="alert">
+            {linkError}
           </p>
         )}
         {!data && !loadError && <p className="ga-admin-loading" role="status">Loading students…</p>}
@@ -1464,6 +1512,7 @@ export function SirahAdminStudents({
                       <strong>{student.user.fullName}</strong>
                       <p className={styles.email} title={student.user.email}>{student.user.email}</p>
                       <p>{student.phoneE164}</p>
+                      <PaymentLinkCell student={student} monthStart={data.billingMonth.start} canSend={fullDetail} onSend={() => void markLinkSent(student)} />
                     </div>
                     <div className={styles.cAmount}>
                       <span className={styles.cellLabel}>Agreed fee</span>
@@ -1785,6 +1834,13 @@ export function SirahAdminStudents({
                 </p>
               </div>
             </section>
+            {data && (selected.paymentLink || selected.paymentLinkSentAt) && (
+              <section className="ga-admin-modal-section">
+                <h4>Payment link</h4>
+                <PaymentLinkCell full student={selected} monthStart={data.billingMonth.start} canSend={fullDetail} onSend={() => void markLinkSent(selected)} />
+                {linkError && <p className="ga-admin-error-banner" role="alert">{linkError}</p>}
+              </section>
+            )}
             <section className="ga-admin-modal-section">
               <h4>Payment and enrolment</h4>
               <div className="ga-admin-modal-grid">
