@@ -11,7 +11,7 @@ import { cancelSession, createSession, LmsSessionError, updateSession } from "@/
 import { notifySessionScheduled, notifySessionTimeChanged } from "@/lib/lms/notifications";
 import { notifyLater } from "@/lib/lms/notify-later";
 import { prisma } from "@/lib/prisma";
-import { recordTeacherAdvance, setCohortRevenueHost, setHostSharePercent, TeacherRevenueError } from "@/services/teacher-advances.service";
+import { recordTeacherAdvance, setCohortRevenueHost, TeacherRevenueError } from "@/services/teacher-advances.service";
 import { RecordingActionError, retryRecordingAsset, setRecordingVisibility } from "@/lib/lms/recordings";
 import { zonedLocalToUtc } from "@/lib/sirah/classroom";
 import { ZoomApiError } from "@/lib/zoom/client";
@@ -302,19 +302,6 @@ export async function setRevenuePartner(form: FormData) {
     await recordAdminAction(access.actor, { action: enable ? "REVENUE_PARTNER_GRANTED" : "REVENUE_PARTNER_REVOKED", targetType: "zoom_host", targetId: host.id, details: { email: host.email } }, tx);
   });
   done(enable ? "Revenue access granted." : "Revenue access revoked.", "", "revenue-partners");
-}
-
-/** A host's agreed share: set it, or leave it empty to use the course default. Super admin only; audited. */
-export async function setRevenueSharePercent(form: FormData) {
-  const access = await getSirahWorkspaceAccess();
-  if (!access || access.role !== "SUPER_ADMIN") redirect("/admin/sirah");
-  const hostId = safe(text(form, "hostId"));
-  let result: { changed: boolean; value: string | null };
-  try { result = await setHostSharePercent(hostId, text(form, "share"), access.actor.email || "Super Admin"); }
-  catch (failure) { back({ error: failure instanceof TeacherRevenueError ? failure.message : describe(failure), anchor: "revenue-partners" }); }
-  if (result.changed) await recordAdminAction(access.actor, { action: "REVENUE_SHARE_SET", targetType: "zoom_host", targetId: hostId, details: { value: result.value } });
-  revalidatePath("/seerah/classroom/teaching/revenue");
-  done(!result.changed ? "Share unchanged." : result.value === null ? "Share cleared; the course default applies." : `Share set to ${Number(result.value)}%.`, "", "revenue-partners");
 }
 
 /** Assign a cohort's revenue to a teacher, or clear it. Super admin only; audited. */

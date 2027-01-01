@@ -39,7 +39,7 @@ import { RECORDING_MAX_AUTO_ATTEMPTS } from "@/lib/lms/recording-policy";
 import { AdminTeacherRevenue } from "@/components/sirah/admin-teacher-revenue";
 import { cohortRevenueAssignments, teacherAdvanceHistory, teacherRevenueSchemaAvailable } from "@/services/teacher-advances.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
-import { setRevenuePartner, setRevenueSharePercent, recordTeacherAdvanceAction, setCohortRevenueHostAction, adminBunnyPreview, cancelLiveSession, changeExternalRecordingVisibility, createLiveSession, deleteLiveSession, deleteStandaloneRecordingAction, retryRecordingFile, saveExternalRecording, saveStandaloneRecordingAction, setRecordingPublished, startBunnyUpload, updateExternalRecordingAction, updateLiveSession } from "./actions";
+import { setRevenuePartner, recordTeacherAdvanceAction, setCohortRevenueHostAction, adminBunnyPreview, cancelLiveSession, changeExternalRecordingVisibility, createLiveSession, deleteLiveSession, deleteStandaloneRecordingAction, retryRecordingFile, saveExternalRecording, saveStandaloneRecordingAction, setRecordingPublished, startBunnyUpload, updateExternalRecordingAction, updateLiveSession } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -606,11 +606,10 @@ export default async function LiveSessionsAdminPage({
       </section> : <p className={styles.emptyLine}>No cohort exists yet.</p>}
     </section>
   );
-  // Shares and advances need the teacher-advances migration; before it, only the partner switch shows.
+  // Advances need the teacher-advances migration; before it, only the partner switch shows.
   const revenueSchema = access.role === "SUPER_ADMIN" && (await teacherRevenueSchemaAvailable());
-  const revenueHostRows = access.role !== "SUPER_ADMIN" ? [] : revenueSchema
-    ? await prisma.zoomHost.findMany({ where: { active: true }, select: { id: true, email: true, revenuePartner: true, revenueSharePercent: true }, orderBy: { email: "asc" } })
-    : (await prisma.zoomHost.findMany({ where: { active: true }, select: { id: true, email: true, revenuePartner: true }, orderBy: { email: "asc" } })).map(host => ({ ...host, revenueSharePercent: null }));
+  const revenueHostRows = access.role !== "SUPER_ADMIN" ? []
+    : await prisma.zoomHost.findMany({ where: { active: true }, select: { id: true, email: true, revenuePartner: true }, orderBy: { email: "asc" } });
   const advanceRows = await teacherAdvanceHistory(revenueHostRows.map(host => host.id));
   const revenueHosts = revenueHostRows.map(host => ({ ...host, advances: advanceRows.filter(entry => entry.zoomHostId === host.id) }));
   // Which teacher each cohort's revenue belongs to; null until the cohort-revenue migration is applied.
@@ -640,7 +639,7 @@ export default async function LiveSessionsAdminPage({
   return (
     <section data-theme="sirah-classroom" className={themed}>
       {access.role === "SUPER_ADMIN" && <p><Link href="/seerah/classroom/teaching/revenue" className={styles.secondary}>View teacher earnings</Link></p>}
-      {access.role === "SUPER_ADMIN" && <AdminTeacherRevenue hosts={revenueHosts} schemaReady={revenueSchema} today={pakistanCalendarDate(new Date())} setPartner={setRevenuePartner} setShare={setRevenueSharePercent} recordAdvance={recordTeacherAdvanceAction} cohorts={revenueCohorts} assignCohort={setCohortRevenueHostAction} />}
+      {access.role === "SUPER_ADMIN" && <AdminTeacherRevenue hosts={revenueHosts} schemaReady={revenueSchema} today={pakistanCalendarDate(new Date())} setPartner={setRevenuePartner} recordAdvance={recordTeacherAdvanceAction} cohorts={revenueCohorts} assignCohort={setCohortRevenueHostAction} />}
       <header className={styles.intro}>
         <div>
           <h2 className={styles.title}>Live sessions</h2>

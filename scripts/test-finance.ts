@@ -152,27 +152,16 @@ test("the partner line: a paid remittance counts as received and recognised; it 
   assert.equal(result.gbp.recognised, toGbpPence(4270000, "PKR", DEFAULT_FX_RATES));
 });
 
-test("teacher split: 70% of recognised less refunds less expenses; no advance enters it", async () => {
-  const { teacherSplit } = await import("../lib/sirah/finance");
-  const split = teacherSplit({ recognisedGbp: 110000, refundsGbp: 10000, expensesGbp: 20000, percent: 70 });
-  assert.deepEqual(split, { recognisedGbp: 110000, refundsGbp: 10000, expensesGbp: 20000, netGbp: 80000, percent: 70, otherPercent: 30, shareGbp: 56000, otherShareGbp: 24000 });
-  const loss = teacherSplit({ recognisedGbp: 10000, refundsGbp: 32389, expensesGbp: 0, percent: 70 });
-  assert.equal(loss.netGbp, -22389);
-  assert.equal(loss.shareGbp, 0);
-  assert.equal(loss.otherShareGbp, 0);
-  assert.throws(() => teacherSplit({ recognisedGbp: 1, refundsGbp: 0, expensesGbp: 0, percent: 120 }));
-});
-
-test("at a glance: net is collected less refunds less expenses in full; coming later adds the partner share due", async () => {
+test("at a glance: net is collected less refunds, operating expenses and salaries; coming later adds the partner share due", async () => {
   const { financeGlance } = await import("../lib/sirah/finance");
   const input = {
     label: "December 2026", collectedGbp: 100000, refundsGbp: 5000, rates: DEFAULT_FX_RATES,
-    expenses: [{ currency: "GBP", amountMinor: 2000, category: "OPERATING" }, { currency: "PKR", amountMinor: 370000, category: "TEACHER_PAY" }, { currency: "XYZ", amountMinor: 9, category: "OPERATING" }],
+    expenses: [{ currency: "GBP", amountMinor: 2000, category: "OPERATING" }, { currency: "PKR", amountMinor: 370000, category: "SALARIES" }, { currency: "XYZ", amountMinor: 9, category: "OPERATING" }],
     owed: { pending: { students: 2, gbpPence: 3000 }, comingLater: { students: 1, gbpPence: 2000 } },
     partnerDue: { dueGbpPence: 6243, partners: ["Partner A"] },
   };
   assert.deepEqual(financeGlance(input), {
-    monthName: "December", collectedGbp: 100000, refundsGbp: 5000, expensesGbp: 3000, operatingGbp: 2000, teacherPayGbp: 1000, netGbp: 92000,
+    monthName: "December", collectedGbp: 100000, refundsGbp: 5000, expensesGbp: 3000, operatingGbp: 2000, salariesGbp: 1000, netGbp: 92000,
     pending: { students: 2, gbpPence: 3000 },
     comingLater: { students: 1, gbpPence: 8243, studentsGbpPence: 2000, partnerGbpPence: 6243, partners: ["Partner A"] },
     unconverted: ["XYZ"],
@@ -255,54 +244,11 @@ test("the first cycle is the month the student started, not the month before the
   assert.equal(paidCycles({ ...oldRule, programmeStart: null }, [new Date("2026-12-10T10:00:00Z"), new Date("2026-11-20T10:00:00Z")], cycle)!.firstCycle, "2026-11");
 });
 
-test("expense categories: an unknown stored value counts as Operating", async () => {
-  const { expenseCategory } = await import("../lib/sirah/finance");
-  assert.equal(expenseCategory("TEACHER_PAY"), "TEACHER_PAY");
+test("expense categories are Operating expenses and Salaries; entries saved as teacher pay read as Salaries", async () => {
+  const { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, expenseCategory } = await import("../lib/sirah/finance");
+  assert.deepEqual(EXPENSE_CATEGORIES.map(category => EXPENSE_CATEGORY_LABELS[category]), ["Operating expenses", "Salaries"]);
+  assert.equal(expenseCategory("SALARIES"), "SALARIES");
+  assert.equal(expenseCategory("TEACHER_PAY"), "SALARIES");
   assert.equal(expenseCategory("OPERATING"), "OPERATING");
   assert.equal(expenseCategory("something else"), "OPERATING");
-});
-
-test("the monthly statement and its month-over-month differences add up", async () => {
-  const { compareStatements, financeGlance, financeStatement } = await import("../lib/sirah/finance");
-  const month = (label: string, over: { collected: number; pending: number; later: number; due: number; remitted: number; refunds: number; operating: number; pay: number }) => financeStatement({
-    glance: financeGlance({
-      label, collectedGbp: over.collected, refundsGbp: over.refunds, rates: DEFAULT_FX_RATES,
-      expenses: [{ currency: "GBP", amountMinor: over.operating, category: "OPERATING" }, { currency: "GBP", amountMinor: over.pay, category: "TEACHER_PAY" }],
-      owed: { pending: { students: 1, gbpPence: over.pending }, comingLater: { students: 1, gbpPence: over.later } },
-      partnerDue: { dueGbpPence: over.due, partners: ["Partner A"] },
-    }),
-    collectedStudents: 3, partnerRemittedGbp: over.remitted, partners: ["Partner A"],
-  });
-  const december = month("December 2026", { collected: 8000, pending: 1000, later: 500, due: 6243, remitted: 0, refunds: 300, operating: 1200, pay: 5000 });
-  const november = month("November 2026", { collected: 10000, pending: 0, later: 0, due: 0, remitted: 11541, refunds: 0, operating: 1000, pay: 7000 });
-  assert.equal(december.grossGbp, 15743);
-  assert.equal(december.netBeforeTeacherGbp, 14243);
-  assert.equal(december.tgaNetGbp, 9243);
-  assert.equal(november.partnerGbp, 11541, "a remitted share stays in Gross");
-  const { lines, grossChange } = compareStatements(
-    { statement: december, students: [{ id: "stays", gbpPence: 4001 }, { id: "fee", gbpPence: 2500 }, { id: "new", gbpPence: 3000 }] },
-    { statement: november, students: [{ id: "stays", gbpPence: 4001 }, { id: "fee", gbpPence: 2000 }, { id: "gone", gbpPence: 4000 }] },
-  );
-  assert.deepEqual(lines.operating, { current: -1200, previous: -1000, difference: -200 });
-  assert.deepEqual(lines.teacherPay, { current: -5000, previous: -7000, difference: 2000 });
-  assert.equal(lines.gross.difference + lines.refunds.difference + lines.operating.difference, lines.netBeforeTeacher.difference);
-  assert.equal(lines.netBeforeTeacher.difference + lines.teacherPay.difference, lines.tgaNet.difference);
-  assert.deepEqual(grossChange.joined, { students: 1, gbpPence: 3000 });
-  assert.deepEqual(grossChange.left, { students: 1, gbpPence: 4000 });
-  assert.equal(grossChange.partnerGbp, 6243 - 11541);
-  // The parts always add up to the Gross difference: a changed fee is its own part.
-  assert.equal(grossChange.feeChangeGbp, 500);
-  assert.equal(grossChange.partnerGbp + grossChange.joined.gbpPence - grossChange.left.gbpPence + grossChange.feeChangeGbp, lines.gross.difference);
-});
-
-test("a partner paying what was due does not change Gross", async () => {
-  const { financeGlance, financeStatement } = await import("../lib/sirah/finance");
-  const gross = (remitted: number) => {
-    const partnerDue = { ...partnerShareDue([{ currency: "GBP", amountMinor: 6000 }], remitted ? [{ currency: "GBP", amountMinor: remitted }] : [], DEFAULT_FX_RATES), partners: ["Partner A"] };
-    const none = { students: 0, gbpPence: 0 };
-    return financeStatement({ glance: financeGlance({ label: "December 2026", collectedGbp: 1000, refundsGbp: 0, expenses: [], owed: { pending: none, comingLater: none }, partnerDue, rates: DEFAULT_FX_RATES }), collectedStudents: 1, partnerRemittedGbp: partnerDue.remittedGbpPence, partners: [] }).grossGbp;
-  };
-  assert.equal(gross(0), 7000);
-  assert.equal(gross(2500), 7000);
-  assert.equal(gross(6000), 7000);
 });

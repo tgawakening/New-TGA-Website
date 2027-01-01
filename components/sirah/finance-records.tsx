@@ -1,12 +1,13 @@
+import { Fragment } from "react";
 import type { Expense, ManualRefund, PartnerRemittance } from "@prisma/client";
-import { formatSirahMoney } from "@/lib/sirah/catalog";
-import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, expenseCategory, FINANCE_ACCOUNT_LABELS, formatGbp, type ExpenseCategory, type FinanceTeacherSplitView } from "@/lib/sirah/finance";
+import { formatSirahMoney, minorToDecimal } from "@/lib/sirah/catalog";
+import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, expenseCategory, FINANCE_ACCOUNT_LABELS, formatGbp, type ExpenseCategory } from "@/lib/sirah/finance";
 import { SIRAH_PARTNERS } from "@/lib/sirah/partners";
 import {
   addExpense,
   addManualRefund,
   addPartnerRemittance,
-  changeExpenseCategory,
+  editExpense,
   payPartnerRemittance,
   removeExpense,
   removeManualRefund,
@@ -113,63 +114,60 @@ export function FxRates({ rates, period, canEdit }: { rates: [string, number][];
   </section>;
 }
 
-const CategoryOptions = () => EXPENSE_CATEGORIES.map(category => <option key={category} value={category}>{EXPENSE_CATEGORY_LABELS[category]}</option>);
+const categoryHelp: Record<ExpenseCategory, string> = {
+  OPERATING: "Software, payment fees and other running costs.",
+  SALARIES: "Anyone TGA pays.",
+};
+
+/** The fields of one entry, shared by the record and edit forms. Empty when recording: a category must be chosen. */
+function ExpenseFields({ row, period }: { row?: Expense; period: string }) {
+  return <>
+    <input type="hidden" name="period" value={period} />
+    <label className={styles.field}>Category<select name="category" defaultValue={row ? expenseCategory(row.category) : ""} required>
+      {row ? null : <option value="" disabled>Choose…</option>}
+      {EXPENSE_CATEGORIES.map(category => <option key={category} value={category}>{EXPENSE_CATEGORY_LABELS[category]}</option>)}
+    </select></label>
+    <label className={styles.field}>Paid to<input name="label" maxLength={191} defaultValue={row?.label} placeholder="Name of person or service" required /></label>
+    <label className={styles.field}>Month<input type="month" name="periodMonth" defaultValue={row?.periodMonth ?? period} required /></label>
+    <label className={styles.field}>Currency<input name="currency" defaultValue={row?.currency ?? "GBP"} maxLength={3} pattern="[A-Za-z]{3}" required /></label>
+    <label className={styles.field}>Amount<input name="amount" inputMode="decimal" defaultValue={row ? minorToDecimal(row.amountMinor, row.currency) : undefined} required /></label>
+    <label className={`${styles.field} ${f.wide}`}>Note <small>Optional</small><input name="note" maxLength={500} defaultValue={row?.note ?? undefined} /></label>
+  </>;
+}
 
 export function Expenses({ rows, totals, period, canEdit }: { rows: Expense[]; totals: Record<ExpenseCategory, number>; period: string; canEdit: boolean }) {
   return <section id="finance-expenses" className={`ga-admin-workspace-card ${styles.mainCard}`} aria-labelledby="finance-expenses-heading">
-    <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{monthLabel(period)} · costs</p><h3 id="finance-expenses-heading">Expenses and teacher pay</h3><p>Operating costs (software, payment fees, other running costs) come off before the teacher. Teacher pay is its own line in the statement.</p></div></div>
+    <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{monthLabel(period)} · costs</p><h3 id="finance-expenses-heading">Expenses</h3><p>What TGA paid out for the month, as operating expenses or salaries. Both come off Net for the month.</p></div></div>
     {EXPENSE_CATEGORIES.map(category => {
       const items = rows.filter(row => expenseCategory(row.category) === category);
       return <div key={category}>
         <h4 className={f.subhead}>{EXPENSE_CATEGORY_LABELS[category]} · {formatGbp(totals[category])}</h4>
+        <p className={styles.muted}>{categoryHelp[category]}</p>
         {items.length ? <div className={styles.tableWrap}><table className={styles.table}>
-          <thead><tr><th scope="col">For</th><th scope="col">Amount</th><th scope="col">Note</th><th scope="col">Recorded by</th>{canEdit ? <th scope="col"><span className={f.srOnly}>Actions</span></th> : null}</tr></thead>
-          <tbody>{items.map(row => <tr key={row.id}>
-            <td>{row.label}</td><td>{money(row.amountMinor, row.currency)}</td><td>{row.note ?? ""}</td><td>{row.createdBy}</td>
-            {canEdit ? <td><div className={f.rowActions}>
-              <form action={changeExpenseCategory} className={f.inline}>
-                <input type="hidden" name="id" value={row.id} /><input type="hidden" name="period" value={period} />
-                <label className={styles.field}>Category<select name="category" defaultValue={category}><CategoryOptions /></select></label>
-                <button type="submit" className={styles.periodButton}>Save</button>
+          <thead><tr><th scope="col">Paid to</th><th scope="col">Amount</th><th scope="col">Note</th><th scope="col">Recorded by</th>{canEdit ? <th scope="col"><span className={f.srOnly}>Actions</span></th> : null}</tr></thead>
+          <tbody>{items.map(row => <Fragment key={row.id}>
+            <tr className={canEdit ? f.editable : undefined}>
+              <td>{row.label}</td><td>{money(row.amountMinor, row.currency)}</td><td>{row.note ?? ""}</td><td>{row.createdBy}</td>
+              {canEdit ? <td><div className={f.rowActions}><form action={removeExpense}><input type="hidden" name="id" value={row.id} /><input type="hidden" name="period" value={period} /><button type="submit" className={f.remove}>Remove</button></form></div></td> : null}
+            </tr>
+            {canEdit ? <tr><td colSpan={5} className={f.editCell}><details className={f.formDetails}>
+              <summary aria-label={`Edit ${row.label}`}>Edit</summary>
+              <form action={editExpense} className={f.form}>
+                <input type="hidden" name="id" value={row.id} />
+                <ExpenseFields row={row} period={period} />
+                <button type="submit" className={styles.periodButton}>Save changes</button>
               </form>
-              <form action={removeExpense}><input type="hidden" name="id" value={row.id} /><input type="hidden" name="period" value={period} /><button type="submit" className={f.remove}>Remove</button></form>
-            </div></td> : null}
-          </tr>)}</tbody>
-        </table></div> : <p className={styles.muted}>{category === "TEACHER_PAY" ? "No teacher pay" : "No operating expenses"} recorded for {monthLabel(period)}.</p>}
+            </details></td></tr> : null}
+          </Fragment>)}</tbody>
+        </table></div> : <p className={styles.muted}>None recorded for {monthLabel(period)}.</p>}
       </div>;
     })}
     {canEdit ? <details className={f.formDetails}>
-      <summary>Record an expense or teacher pay</summary>
+      <summary>Add an expense or salary</summary>
       <form action={addExpense} className={f.form}>
-        <input type="hidden" name="period" value={period} />
-        <label className={styles.field}>Category<select name="category" defaultValue="" required><option value="" disabled>Choose…</option><CategoryOptions /></select></label>
-        <label className={styles.field}>For<input name="label" maxLength={191} placeholder="Claude" required /></label>
-        <label className={styles.field}>Month<input type="month" name="periodMonth" defaultValue={period} required /></label>
-        <label className={styles.field}>Currency<input name="currency" defaultValue="GBP" maxLength={3} pattern="[A-Za-z]{3}" required /></label>
-        <label className={styles.field}>Amount<input name="amount" inputMode="decimal" required /></label>
-        <label className={`${styles.field} ${f.wide}`}>Note <small>Optional</small><input name="note" maxLength={500} /></label>
-        <button type="submit" className={styles.periodButton}>Record</button>
+        <ExpenseFields period={period} />
+        <button type="submit" className={styles.periodButton}>Add entry</button>
       </form>
     </details> : null}
-  </section>;
-}
-
-/** The teacher split for planning (admin page only): one card per revenue-partner teacher. */
-export function TeacherSplits({ splits, period }: { splits: FinanceTeacherSplitView[]; period: string }) {
-  return <section id="finance-split" className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-split-heading">
-    <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{monthLabel(period)} · planning</p><h3 id="finance-split-heading">Teacher split</h3><p>Recognised revenue in GBP (partner remittances included), less this month&apos;s refunds and operating expenses (teacher pay is not taken off), shared at each teacher&apos;s agreed percent. Advances are settled manually and are not deducted here. The teacher&apos;s Earnings page shows the At a glance figures above, not this split.</p></div><span className={styles.sectionBadge}>GBP, approximate</span></div>
-    {splits.length ? <div className={f.split}>{splits.map(split => <div className={f.splitCard} key={split.email}>
-      <h4>{split.email}</h4>
-      <p>Agreed share {split.percent}%</p>
-      <dl className={f.kv}>
-        <dt>Recognised revenue</dt><dd>{formatGbp(split.recognisedGbp)}</dd>
-        <dt className={f.indent}>of which partner remittances</dt><dd className={f.indent}>{formatGbp(split.partnerGbp)}</dd>
-        <dt>Refunds</dt><dd>{split.refundsGbp ? `−${formatGbp(split.refundsGbp)}` : formatGbp(0)}</dd>
-        <dt>Operating expenses</dt><dd>{split.expensesGbp ? `−${formatGbp(split.expensesGbp)}` : formatGbp(0)}</dd>
-        <dt>Base for the split</dt><dd className={split.netGbp < 0 ? f.negative : ""}>{formatGbp(split.netGbp)}</dd>
-        <dt>Teacher share ({split.percent}%)</dt><dd className={f.strong}>{formatGbp(split.shareGbp)}</dd>
-        <dt>Other share ({split.otherPercent}%)</dt><dd>{formatGbp(split.otherShareGbp)}</dd>
-      </dl>
-    </div>)}</div> : <p className={styles.muted}>No teacher is marked as a revenue partner. Mark one on Live sessions to see the split.</p>}
   </section>;
 }

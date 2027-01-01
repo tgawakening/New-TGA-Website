@@ -1,6 +1,6 @@
 /**
  * Expense categories (services/finance-records.service.ts): a category must be
- * chosen, an existing expense can be re-tagged, and each change is logged.
+ * chosen, an existing entry can be edited, and each change is logged.
  * Mocks only; no database is touched. Run with:
  *   npm run test:finance-expenses
  */
@@ -11,7 +11,7 @@ import test, { beforeEach, mock } from "node:test";
 import type { StaffActor } from "../lib/auth/admin-actor";
 
 const file = (p: string) => pathToFileURL(path.resolve(__dirname, p)).href;
-type Row = { id: string; category: string; label: string; periodMonth: string; amountMinor: number; currency: string };
+type Row = { id: string; category: string; label: string; periodMonth: string; amountMinor: number; currency: string; note: string | null };
 let rows: Row[] = [];
 let logged: { action: string; details: Record<string, unknown> }[] = [];
 const tx = { expense: {
@@ -24,26 +24,30 @@ mock.module(file("../lib/prisma.ts"), { namedExports: { prisma: { $transaction: 
 mock.module(file("../lib/audit/admin-log.ts"), { namedExports: { recordAdminAction: async (_actor: unknown, entry: (typeof logged)[number]) => { logged.push(entry); } } });
 
 const actor = { role: "SUPER_ADMIN", email: "admin@example.test" } as unknown as StaffActor;
-const input = { periodMonth: "2026-12", category: "TEACHER_PAY", label: "Teacher", currency: "GBP", amount: "50", note: "" };
+const input = { periodMonth: "2026-12", category: "SALARIES", label: "A. Staff", currency: "GBP", amount: "50", note: "" };
 beforeEach(() => { rows = []; logged = []; });
 
 test("recording an expense needs a known category and stores it", async () => {
   const { createExpense } = await import("../services/finance-records.service");
-  for (const category of ["", "OTHER", "teacher pay"]) await assert.rejects(createExpense({ ...input, category }, actor), /Choose a category/);
+  for (const category of ["", "OTHER", "TEACHER_PAY"]) await assert.rejects(createExpense({ ...input, category }, actor), /Choose a category/);
   assert.equal(rows.length, 0);
   await createExpense(input, actor);
-  assert.equal(rows[0].category, "TEACHER_PAY");
-  assert.equal(logged[0].details.category, "TEACHER_PAY");
+  assert.equal(rows[0].category, "SALARIES");
+  assert.equal(logged[0].details.category, "SALARIES");
 });
 
-test("an existing expense is re-tagged, changing nothing else, and the change is logged once", async () => {
-  const { setExpenseCategory } = await import("../services/finance-records.service");
-  const before = { id: "e1", category: "OPERATING", label: "Teacher", periodMonth: "2026-11", amountMinor: 5000, currency: "GBP" };
-  rows = [{ ...before }];
-  await assert.rejects(setExpenseCategory("e1", "OTHER", actor), /Choose a category/);
-  await assert.rejects(setExpenseCategory("gone", "TEACHER_PAY", actor), /no longer exists/);
-  await setExpenseCategory("e1", "TEACHER_PAY", actor);
-  await setExpenseCategory("e1", "TEACHER_PAY", actor);
-  assert.deepEqual(rows[0], { ...before, category: "TEACHER_PAY" });
-  assert.deepEqual(logged.map(entry => [entry.action, entry.details.from, entry.details.to]), [["FINANCE_EXPENSE_CATEGORY_SET", "OPERATING", "TEACHER_PAY"]]);
+test("an existing entry is edited with the same checks, and the log keeps before and after", async () => {
+  const { updateExpense } = await import("../services/finance-records.service");
+  rows = [{ id: "e1", category: "TEACHER_PAY", label: "Staff", periodMonth: "2026-11", amountMinor: 4000, currency: "GBP", note: null }];
+  await assert.rejects(updateExpense("e1", { ...input, category: "OTHER" }, actor), /Choose a category/);
+  await assert.rejects(updateExpense("e1", { ...input, label: " " }, actor), /Enter who was paid/);
+  await assert.rejects(updateExpense("e1", { ...input, amount: "0" }, actor), /above zero/);
+  await assert.rejects(updateExpense("gone", input, actor), /no longer exists/);
+  assert.equal(logged.length, 0);
+  await updateExpense("e1", { ...input, note: "December" }, actor);
+  await updateExpense("e1", { ...input, note: "December" }, actor); // no change: not logged again
+  const after = { periodMonth: "2026-12", category: "SALARIES", label: "A. Staff", currency: "GBP", amountMinor: 5000, note: "December" };
+  assert.deepEqual(rows[0], { id: "e1", ...after });
+  assert.deepEqual(logged.map(entry => entry.action), ["FINANCE_EXPENSE_EDITED"]);
+  assert.deepEqual(logged[0].details, { before: { periodMonth: "2026-11", category: "TEACHER_PAY", label: "Staff", currency: "GBP", amountMinor: 4000, note: null }, after });
 });

@@ -3,22 +3,18 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
-import { outstandingAdvances, parseSharePercent } from "@/lib/lms/teacher-earnings";
+import { outstandingAdvances } from "@/lib/lms/teacher-earnings";
 import { serializable } from "./sirah-confirmation.service";
 
 export class TeacherRevenueError extends Error {}
 
 /**
  * Read-only rollout check: false until the teacher-advances migration
- * (ZoomHost.revenueSharePercent, TeacherAdvance) is applied, so pages keep
- * working with the default share and no advances. Never creates anything.
+ * (TeacherAdvance) is applied, so pages keep working with no advances. Never creates anything.
  */
 export async function teacherRevenueSchemaAvailable() {
   try {
-    await Promise.all([
-      prisma.teacherAdvance.findFirst({ select: { id: true } }),
-      prisma.zoomHost.findFirst({ select: { revenueSharePercent: true } }),
-    ]);
+    await prisma.teacherAdvance.findFirst({ select: { id: true } });
     return true;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2021" || error.code === "P2022")) return false;
@@ -27,22 +23,6 @@ export async function teacherRevenueSchemaAvailable() {
 }
 
 const MAX_MINOR = 2147483647; // INTEGER column
-
-/** Set (or clear, with an empty value) a host's agreed share. Audited with the before and after values. */
-export async function setHostSharePercent(hostId: string, input: string, actor: string) {
-  const parsed = parseSharePercent(input);
-  if (!parsed.ok) throw new TeacherRevenueError(parsed.error);
-  return prisma.$transaction(async tx => {
-    const host = await tx.zoomHost.findFirst({ where: { id: hostId, active: true }, select: { id: true, email: true, revenueSharePercent: true } });
-    if (!host) throw new TeacherRevenueError("That active host no longer exists.");
-    const before = host.revenueSharePercent == null ? "DEFAULT" : Number(host.revenueSharePercent.toString()).toFixed(2);
-    const after = parsed.value ?? "DEFAULT";
-    if (before === after) return { changed: false, value: parsed.value };
-    await tx.zoomHost.update({ where: { id: host.id }, data: { revenueSharePercent: parsed.value } });
-    await tx.sirahAccessAudit.create({ data: { actor, action: parsed.value === null ? "REVENUE_SHARE_CLEARED" : "REVENUE_SHARE_SET", targetEmail: host.email, fromStatus: before, toStatus: after } });
-    return { changed: true, value: parsed.value };
-  });
-}
 
 /**
  * Every Sīrah cohort with the host it is assigned to for revenue

@@ -1,14 +1,13 @@
 import { Fragment } from "react";
 import { requireFinanceAccess } from "@/lib/sirah/finance-access";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
-import { Expenses, FxRates, ManualRefunds, PartnerRemittances, TeacherSplits } from "@/components/sirah/finance-records";
+import { Expenses, FxRates, ManualRefunds, PartnerRemittances } from "@/components/sirah/finance-records";
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
 import { ordinal } from "@/lib/sirah/billing-cycle";
-import { FINANCE_ACCOUNT_LABELS, FINANCE_ACCOUNTS, formatGbp, teacherSplit } from "@/lib/sirah/finance";
+import { FINANCE_ACCOUNT_LABELS, FINANCE_ACCOUNTS, formatGbp } from "@/lib/sirah/finance";
 import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
-import { financeMonthComparison, financePendingExpected, financeRevenuePartners } from "@/services/finance.service";
-import { FinanceStatementTable } from "@/components/sirah/finance-statement";
+import { financeMonthView, financePendingExpected } from "@/services/finance.service";
 import { FinanceGlancePanel } from "@/components/sirah/finance-glance";
 import { MoneyRows } from "@/components/sirah/course-revenue-money";
 import styles from "@/components/sirah/course-revenue.module.css";
@@ -43,22 +42,14 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const notice = typeof params.notice === "string" ? params.notice.slice(0, 200) : null;
   const error = typeof params.error === "string" ? params.error.slice(0, 200) : null;
   const now = new Date();
-  const [{ view, statement, previous, previousLabel, comparison, unconverted: compared }, standing, partners] = await Promise.all([
-    financeMonthComparison(typeof params.period === "string" ? params.period : undefined, now),
+  const [view, standing] = await Promise.all([
+    financeMonthView(typeof params.period === "string" ? params.period : undefined, now),
     financePendingExpected(now),
-    financeRevenuePartners(),
   ]);
   // At a glance comes from the same month view as the teacher Earnings page (financeMonthView).
   const { period, report, expenses, collected, glance } = view;
   const { gbp } = report;
-  const { monthName, operatingGbp, teacherPayGbp } = glance;
-  // The split for planning reads the month's recognised revenue. Advances never enter it.
-  const partnerGbp = report.accounts.find(item => item.account === "PARTNER")?.gbp.recognised ?? 0;
-  const splits = partners.map(host => ({
-    email: host.email,
-    partnerGbp,
-    ...teacherSplit({ recognisedGbp: gbp.recognised, refundsGbp: gbp.refunds, expensesGbp: operatingGbp, percent: host.percent }),
-  }));
+  const { monthName, operatingGbp, salariesGbp } = glance;
   // By account: Collected (the same fee-month basis) and the month's refunds, for every account with either.
   const accountRows = FINANCE_ACCOUNTS.map(account => {
     const refunds = report.accounts.find(item => item.account === account);
@@ -73,15 +64,24 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   for (let key = period.current, i = 0; i < 12; i++, key = previousMonth(key))
     months.push({ key, label: new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`)) });
   const rates = Object.entries(report.rates).filter(([currency]) => currency !== "GBP").sort(([a], [b]) => a.localeCompare(b));
-  const unconverted = [...new Set([...compared, ...standing.unconverted])];
+  const unconverted = [...new Set([...view.unconverted, ...standing.unconverted])];
   const dated = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Karachi" });
   const windowDay = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Karachi" });
   const windowLabel = `${windowDay.format(period.start)} to ${windowDay.format(new Date(period.end.getTime() - 1))}`;
 
   return <div className={styles.report}>
     <header className={styles.header}>
-      <div><p className={styles.eyebrow}>{roleLabel}{canEdit ? "" : " · read-only"}</p><h2>Finance · Monthly revenue</h2><p>One statement for each month, next to the month before, with where the difference came from.</p></div>
+      <div><p className={styles.eyebrow}>{roleLabel}{canEdit ? "" : " · read-only"}</p><h2>Finance · Monthly revenue</h2><p>What the course received and earned each month, by account, with one GBP total.</p></div>
     </header>
+
+    <section className={`ga-admin-workspace-card ${f.glance}`} aria-labelledby="finance-glance-heading">
+      <p className={styles.eyebrow}>At a glance</p>
+      <h3 id="finance-glance-heading">{period.label}</h3>
+      <FinanceGlancePanel glance={glance} netNote="What's left after refunds and expenses — yours to spend." splitExpenses classes={{
+        headline: f.glanceHeadline, pair: f.glancePair, small: f.glanceSmall, big: f.glanceBig, mid: f.glanceMid,
+        note: f.glanceNote, lines: f.glanceLines, net: f.glanceNet, negative: f.negative, advanceNote: f.glanceNote,
+      }} />
+    </section>
 
     {notice ? <p className={f.flash} role="status">{notice}</p> : null}
     {error ? <p className={f.flashError} role="alert">{error}</p> : null}
@@ -97,17 +97,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       </div>
     </section>
 
-    <FinanceStatementTable {...{ statement, previous, previousLabel, comparison }} label={period.label} open={period.key === period.current} unconverted={compared} advanceHeldGbp={gbp.advanceHeld} />
-
-    <section className={`ga-admin-workspace-card ${f.glance}`} aria-labelledby="finance-glance-heading">
-      <p className={styles.eyebrow}>At a glance · {period.label}</p>
-      <h3 id="finance-glance-heading">Received so far</h3>
-      <p className={f.glanceNote}>Only money already collected, so this net is lower than the statement&apos;s while fees are still to come.</p>
-      <FinanceGlancePanel glance={glance} netNote="What's left after refunds and expenses — yours to spend." splitExpenses classes={{
-        headline: f.glanceHeadline, pair: f.glancePair, small: f.glanceSmall, big: f.glanceBig, mid: f.glanceMid,
-        note: f.glanceNote, lines: f.glanceLines, net: f.glanceNet, negative: f.negative, advanceNote: f.glanceNote,
-      }} />
-    </section>
+    <PartnerRemittances rows={report.records.remittances} upcoming={report.records.upcomingRemittances} period={period.key} canEdit={canEdit} />
+    <Expenses rows={expenses} totals={{ OPERATING: operatingGbp, SALARIES: salariesGbp }} period={period.key} canEdit={canEdit} />
 
     <section className={`ga-admin-workspace-card ${styles.mainCard}`} aria-labelledby="finance-accounts-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>{period.label} · by account</p><h3 id="finance-accounts-heading">Where the money landed</h3><p>Original currencies, with the GBP equivalent under any non-GBP amount.</p></div></div>
@@ -123,13 +114,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           <td data-label="Refunds"><span className={f.gbpTotal}>{gbp.refunds ? `−${formatGbp(gbp.refunds)}` : formatGbp(0)}</span></td>
         </tr></tfoot>
       </table></div>
-      <p className={styles.tableFootnote}>Collected is TGA&apos;s own monthly students&apos; fees for the month, by the account the payment for that month landed in. Refunds include manual refunds marked sent.</p>
+      <p className={styles.tableFootnote}>Collected is TGA&apos;s own monthly students&apos; fees for the month, by the account the payment for that month landed in. Refunds include manual refunds marked sent. Annual fees paid ahead, earned over the year: {formatGbp(gbp.advanceHeld)}.</p>
     </section>
 
     <ManualRefunds rows={report.records.manualRefunds} period={period.key} today={pakistanCalendarDate(now)} canEdit={canEdit} />
-    <PartnerRemittances rows={report.records.remittances} upcoming={report.records.upcomingRemittances} period={period.key} canEdit={canEdit} />
-    <Expenses rows={expenses} totals={{ OPERATING: operatingGbp, TEACHER_PAY: teacherPayGbp }} period={period.key} canEdit={canEdit} />
-    <TeacherSplits splits={splits} period={period.key} />
 
     <section className={`ga-admin-workspace-card ${styles.totalsSection}`} aria-labelledby="finance-pending-heading">
       <div className={styles.sectionHeading}><div><p className={styles.eyebrow}>Now · {dated.format(now)}</p><h3 id="finance-pending-heading">Pending vs Expected</h3><p>From each student&apos;s fee status, as on the register sheet. Current batch, TGA&apos;s own students.</p></div></div>
@@ -164,9 +152,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         {unconverted.length ? <li className={f.negative}>No rate for {unconverted.join(", ")}: those amounts are left out of the GBP figures.</li> : null}
         <li>A month is the billing month, as in billing and on the Overview page: from the {ordinal(period.cycle.billingDay)} to the day before the next {ordinal(period.cycle.billingDay)}, Pakistan time ({period.label}: {windowLabel}).</li>
         <li>Collected for the month is the monthly fee of every TGA monthly student who has paid for that billing month, before refunds. Payments are matched to months in order: a student&apos;s first payment covers their first month, the second the next, and so on, so an early or late fee counts in the month it is for, not the day it arrived. Full-plan (annual) payments are left out of Collected. Referral partners&apos; students are on the Partners page; TGA&apos;s share still due is under Coming later.</li>
-        <li>The statement&apos;s Gross is our own monthly students&apos; fees for the month (collected, pending and coming later) plus TGA&apos;s share from referral partners (remitted and still due). Less refunds and operating expenses it is Net before teacher; less teacher pay it is TGA net. Both months use today&apos;s rates, so a difference is never caused by the exchange rate.</li>
-        <li>Partner share is the larger of what the partner remitted and TGA&apos;s share of its students&apos; fees. For a past month that share is worked out from today&apos;s student records, so it can move if students have joined or left since.</li>
-        <li>&ldquo;Received so far&rdquo; is Collected less the month&apos;s refunds, operating expenses and teacher pay. A full-plan (annual) payment is earned 1/12 a month; the part not yet earned is the &ldquo;annual fees paid ahead&rdquo; note.</li>
+        <li>Net is Collected less the month&apos;s refunds, operating expenses and salaries. A full-plan (annual) payment is earned 1/12 a month; the part not yet earned is the &ldquo;annual fees paid ahead&rdquo; note under Where the money landed.</li>
         <li>Refunds come off the month they happened: system refunds by when they were verified, manual refunds by their date once marked sent.</li>
         <li>Test orders and records excluded as test or junk are left out of every figure.</li>
       </ul>

@@ -176,33 +176,41 @@ export type ExpenseInput = { periodMonth: string; category: string; label: strin
 
 function expenseCategoryInput(value: string): ExpenseCategory {
   const category = EXPENSE_CATEGORIES.find(item => item === value);
-  if (!category) throw new FinanceRecordError("Choose a category: Operating or Teacher pay.");
+  if (!category) throw new FinanceRecordError("Choose a category: Operating expenses or Salaries.");
   return category;
 }
 
-export async function createExpense(input: ExpenseInput, actor: StaffActor) {
+function expenseData(input: ExpenseInput) {
   const periodMonth = monthKey(input.periodMonth);
   const category = expenseCategoryInput(input.category);
   const label = input.label.trim();
-  if (!label || label.length > 191) throw new FinanceRecordError("Enter what the expense is for, for example Claude or Talha.");
+  if (!label || label.length > 191) throw new FinanceRecordError("Enter who was paid (up to 191 characters).");
   const currency = currencyCode(input.currency);
-  const minor = amountMinor(input.amount, currency);
+  return { periodMonth, category, label, currency, amountMinor: amountMinor(input.amount, currency), note: note(input.note) };
+}
+
+const expenseFields = (row: { periodMonth: string; category: string; label: string; currency: string; amountMinor: number; note: string | null }) =>
+  ({ periodMonth: row.periodMonth, category: row.category, label: row.label, currency: row.currency, amountMinor: row.amountMinor, note: row.note });
+
+export async function createExpense(input: ExpenseInput, actor: StaffActor) {
+  const data = expenseData(input);
   return prisma.$transaction(async tx => {
-    const row = await tx.expense.create({ data: { periodMonth, category, label, currency, amountMinor: minor, note: note(input.note), createdBy: actorLabel(actor) }, select: { id: true } });
-    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_ADDED", targetType: "Expense", targetId: row.id, details: { periodMonth, category, label, currency, amountMinor: minor } }, tx);
+    const row = await tx.expense.create({ data: { ...data, createdBy: actorLabel(actor) }, select: { id: true } });
+    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_ADDED", targetType: "Expense", targetId: row.id, details: data }, tx);
     return row;
   });
 }
 
-/** Re-tag an expense, e.g. teacher pay first recorded as Operating. Nothing else on it changes. */
-export async function setExpenseCategory(id: string, value: string, actor: StaffActor) {
-  const category = expenseCategoryInput(value);
+/** Correct an entry: category, payee, month, amount or note. The activity log keeps it as it was before and after. */
+export async function updateExpense(id: string, input: ExpenseInput, actor: StaffActor) {
+  const data = expenseData(input);
   return prisma.$transaction(async tx => {
-    const row = await tx.expense.findUnique({ where: { id }, select: { category: true, label: true, periodMonth: true } });
+    const row = await tx.expense.findUnique({ where: { id } });
     if (!row) throw new FinanceRecordError("That expense no longer exists.");
-    if (row.category === category) return;
-    await tx.expense.update({ where: { id }, data: { category } });
-    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_CATEGORY_SET", targetType: "Expense", targetId: id, details: { periodMonth: row.periodMonth, label: row.label, from: row.category, to: category } }, tx);
+    const before = expenseFields(row);
+    if (JSON.stringify(before) === JSON.stringify(expenseFields(data))) return;
+    await tx.expense.update({ where: { id }, data });
+    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_EDITED", targetType: "Expense", targetId: id, details: { before, after: data } }, tx);
   });
 }
 
