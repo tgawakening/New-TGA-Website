@@ -3,11 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { getSirahWorkspaceAccess } from "@/lib/auth/sirah-workspace";
 import { featureOpen } from "@/lib/app/launch-flags";
 import { hostsForIdentity } from "@/lib/lms/schedule";
-import { resolveSharePercent } from "@/lib/lms/teacher-earnings";
-import { teacherRevenueSchemaAvailable } from "./teacher-advances.service";
 import type { Prisma } from "@prisma/client";
 
-export type EarningsHost = { id: string; email: string; percent: number; customShare: boolean };
+export type EarningsHost = { id: string; email: string };
 
 /**
  * Earnings are visible to the Super Admin and to a host the Super Admin has
@@ -17,24 +15,19 @@ export type EarningsHost = { id: string; email: string; percent: number; customS
  * for the Super Admin, only their own for a teacher.
  */
 export async function teacherEarningsAccess(identity: { id: string; email: string } | null) {
-  const toHost = (host: { id: string; email: string; revenueSharePercent?: { toString(): string } | null }): EarningsHost => ({
-    id: host.id, email: host.email, percent: resolveSharePercent(host.revenueSharePercent ?? null), customShare: host.revenueSharePercent != null,
-  });
-  // Before the teacher-advances migration the share column does not exist yet: use the default.
-  const partnerHosts = async (where: Prisma.ZoomHostWhereInput) => (await teacherRevenueSchemaAvailable())
-    ? prisma.zoomHost.findMany({ where, select: { id: true, email: true, revenueSharePercent: true }, orderBy: { email: "asc" } })
-    : prisma.zoomHost.findMany({ where, select: { id: true, email: true }, orderBy: { email: "asc" } });
+  const partnerHosts = (where: Prisma.ZoomHostWhereInput): Promise<EarningsHost[]> =>
+    prisma.zoomHost.findMany({ where, select: { id: true, email: true }, orderBy: { email: "asc" } });
   const workspace = await getSirahWorkspaceAccess();
   if (workspace?.role === "SUPER_ADMIN") {
     const hosts = await partnerHosts({ active: true, revenuePartner: true });
     // viewerLabel: "Admin" for a delegated Admin, never "Super Admin".
-    return { allowed: true as const, viewer: "SUPER_ADMIN" as const, viewerLabel: workspace.actor?.role === "ADMIN" ? "Admin" : "Super Admin", hosts: hosts.map(toHost) };
+    return { allowed: true as const, viewer: "SUPER_ADMIN" as const, viewerLabel: workspace.actor?.role === "ADMIN" ? "Admin" : "Super Admin", hosts };
   }
   const own = await hostsForIdentity(identity);
   if (!own.length) return { allowed: false as const, viewer: null, hosts: [] };
   const partners = await partnerHosts({ id: { in: own.map(host => host.id) }, active: true, revenuePartner: true });
   return partners.length
-    ? { allowed: true as const, viewer: "PARTNER" as const, hosts: partners.map(toHost) }
+    ? { allowed: true as const, viewer: "PARTNER" as const, hosts: partners }
     : { allowed: false as const, viewer: null, hosts: [] };
 }
 

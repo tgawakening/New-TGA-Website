@@ -13,7 +13,7 @@ import {
   markManualRefundSent,
   markPartnerRemittancePaid,
   saveFxRates,
-  setExpenseCategory,
+  updateExpense,
 } from "@/services/finance-records.service";
 
 const PAGE = "/admin/sirah/finance";
@@ -97,16 +97,18 @@ export async function updateFxRates(form: FormData) {
   await run(form, "finance-rates", "Rates saved.", actor => saveFxRates(rates, actor));
 }
 
+const expenseInput = (form: FormData) => ({
+  periodMonth: text(form, "periodMonth"), category: text(form, "category"), label: text(form, "label"), currency: text(form, "currency"), amount: text(form, "amount"), note: text(form, "note"),
+});
+
 export async function addExpense(form: FormData) {
-  await run(form, "finance-expenses", "Expense recorded.", actor => createExpense({
-    periodMonth: text(form, "periodMonth"), category: text(form, "category"), label: text(form, "label"), currency: text(form, "currency"), amount: text(form, "amount"), note: text(form, "note"),
-  }, actor));
+  await run(form, "finance-expenses", "Entry added.", actor => createExpense(expenseInput(form), actor));
 }
 
-export async function changeExpenseCategory(form: FormData) {
-  await run(form, "finance-expenses", "Expense category saved.", actor => setExpenseCategory(text(form, "id"), text(form, "category"), actor));
+export async function editExpense(form: FormData) {
+  await run(form, "finance-expenses", "Entry saved.", actor => updateExpense(text(form, "id"), expenseInput(form), actor));
 }
 
 export async function removeExpense(form: FormData) {
-  await run(form, "finance-expenses", "Expense removed.", actor => deleteExpense(text(form, "id"), actor));
+  await run(form, "finance-expenses", "Entry removed.", actor => deleteExpense(text(form, "id"), actor));
 }

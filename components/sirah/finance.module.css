@@ -57,16 +57,7 @@
 .glanceLines .glanceNet { margin-top: .2rem; padding-top: .4rem; border-top: 1px solid var(--adm-rule, #e3e7ee); }
 .glanceLines .glanceNet dt, .glanceLines .glanceNet dd { color: var(--adm-teal-ink, #0a5f54); font-weight: 800; font-size: 1rem; }
 .glanceLines dd.negative { color: #a02e33; }
-
-/* Monthly statement, next to the month before */
-.statement { min-width: 560px; font-variant-numeric: tabular-nums; }
-.statement th, .statement td { padding: .7rem .85rem; }
-.statement tbody th { font-weight: 650; }
-.statement :is(thead th, td):not(:first-child) { text-align: right; white-space: nowrap; }
-.statement .part th { padding-left: 2rem; font-weight: 500; }
-.statement .part td { font-size: .82rem; }
-.statement .total :is(th, td) { background: var(--adm-teal-soft, #dcf1ed); font-weight: 750; }
-.explain { max-width: 42rem; margin-top: 1.5rem; }
-.explain h4 { margin: 0 0 .35rem; font-size: .95rem; }
-.explain > p { margin: 0 0 .9rem; color: var(--adm-muted, #5b6472); font-size: .875rem; line-height: 1.55; }
-.explain > dl + p { margin: .9rem 0 0; font-size: .78rem; }
+/* An expense row with its Edit form underneath */
+.editable > td { border-bottom: 0 !important; padding-bottom: .25rem !important; }
+.editCell { padding-top: 0 !important; }
+.editCell .formDetails { margin-top: 0; }

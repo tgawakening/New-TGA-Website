@@ -2022,8 +2022,8 @@ model PartnerRemittance {
 }
 
 /// A monthly course cost for a month ("2026-12"). category is OPERATING or
-/// TEACHER_PAY (EXPENSE_CATEGORIES in lib/sirah/finance.ts): operating costs come
-/// off before the teacher, teacher pay after (the monthly statement).
+/// SALARIES (EXPENSE_CATEGORIES in lib/sirah/finance.ts; early rows may still say
+/// TEACHER_PAY, read as SALARIES). label is who was paid.
 model Expense {
   id          String   @id @default(cuid())
   periodMonth String   @db.VarChar(7)

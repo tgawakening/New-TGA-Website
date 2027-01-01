@@ -16,9 +16,9 @@
  *                  manual refunds marked SENT.
  *   Partner        A referral partner's PAID remittance counts as received and
  *                  recognised in the month it is for (PartnerRemittance).
- *   Expenses       Each is OPERATING or TEACHER_PAY (EXPENSE_CATEGORIES).
- *   Statement      Gross − Refunds − Operating = Net before teacher; − Teacher
- *                  pay = TGA net (financeStatement), the same lines every month.
+ *   Expenses       Two categories: OPERATING (software, payment fees, running
+ *                  costs) and SALARIES (anyone TGA pays). Net for the month =
+ *                  Collected − Refunds − Operating expenses − Salaries.
  *   GBP            Each currency converted with editable "units per GBP 1" rates.
  */
 
@@ -216,13 +216,14 @@ export function pendingExpected(rows: FeeStatusRow[], rates: FxRates) {
 
 /* ---------- Expense categories ---------- */
 
-export type ExpenseCategory = "OPERATING" | "TEACHER_PAY";
-export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = ["OPERATING", "TEACHER_PAY"];
-export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = { OPERATING: "Operating", TEACHER_PAY: "Teacher pay" };
+export type ExpenseCategory = "OPERATING" | "SALARIES";
+export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = ["OPERATING", "SALARIES"];
+export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = { OPERATING: "Operating expenses", SALARIES: "Salaries" };
 
-/** The stored category; anything unknown counts as Operating, the column's default. */
+/** The category of a stored row. "TEACHER_PAY" is the name Salaries was first
+ * saved under; anything else unknown counts as Operating, the column's default. */
 export function expenseCategory(value: string): ExpenseCategory {
-  return value === "TEACHER_PAY" ? "TEACHER_PAY" : "OPERATING";
+  return value === "SALARIES" || value === "TEACHER_PAY" ? "SALARIES" : "OPERATING";
 }
 
 /* ---------- At a glance: what is still owed for one month ---------- */
@@ -272,10 +273,9 @@ export const FINANCE_ADVANCE_NOTE = "Note: a 300 advance was given at the start 
 
 /**
  * The "At a glance" figures for one month, in pence: Net = Collected −
- * Refunds − Expenses, what is pending, and what is coming later (students with
+ * Refunds − Operating expenses − Salaries, what is pending, and what is coming later (students with
  * a promised date plus the partner share still due). No share or advance is
- * applied. Expenses here are all of them; operating costs and teacher pay are
- * also given apart. One in a currency without a rate is left out and named.
+ * applied. Expenses in a currency without a rate are left out and named.
  */
 export function financeGlance(input: {
   label: string;
@@ -288,21 +288,21 @@ export function financeGlance(input: {
 }) {
   const { collectedGbp, refundsGbp, owed, partnerDue } = input;
   const unconverted = new Set<string>();
-  let operatingGbp = 0, teacherPayGbp = 0;
+  let operatingGbp = 0, salariesGbp = 0;
   for (const item of input.expenses) {
     const pence = toGbpPence(item.amountMinor, item.currency, input.rates);
     if (pence === null) unconverted.add(item.currency);
-    else if (expenseCategory(item.category) === "TEACHER_PAY") teacherPayGbp += pence;
+    else if (expenseCategory(item.category) === "SALARIES") salariesGbp += pence;
     else operatingGbp += pence;
   }
-  const expensesGbp = operatingGbp + teacherPayGbp;
+  const expensesGbp = operatingGbp + salariesGbp;
   return {
     monthName: input.label.split(" ")[0],
     collectedGbp,
     refundsGbp,
     expensesGbp,
     operatingGbp,
-    teacherPayGbp,
+    salariesGbp,
     netGbp: collectedGbp - refundsGbp - expensesGbp,
     pending: owed.pending,
     comingLater: {
@@ -317,124 +317,6 @@ export function financeGlance(input: {
 }
 
 export type FinanceGlance = ReturnType<typeof financeGlance>;
-
-/* ---------- The monthly statement and month-over-month ---------- */
-
-/** One of TGA's own students in a month's Gross (paid, pending or coming later), with their fee in pence. */
-export type StudentFee = { id: string; gbpPence: number };
-
-/**
- * One month's statement, in pence, the same lines every month:
- *   Gross (our own students: collected + pending + coming later; plus the
- *   partner share: remitted + still due) − Refunds − Operating expenses
- *   = Net before teacher − Teacher pay = TGA net.
- * The partner share counts what was remitted as well as what is due, so Gross
- * does not fall on the day a partner pays.
- */
-export function financeStatement(input: { glance: FinanceGlance; collectedStudents: number; partnerRemittedGbp: number; partners: string[] }) {
-  const { glance, partnerRemittedGbp } = input;
-  const ownGbp = glance.collectedGbp + glance.pending.gbpPence + glance.comingLater.studentsGbpPence;
-  const partnerDueGbp = glance.comingLater.partnerGbpPence;
-  const partnerGbp = partnerRemittedGbp + partnerDueGbp;
-  const grossGbp = ownGbp + partnerGbp;
-  const netBeforeTeacherGbp = grossGbp - glance.refundsGbp - glance.operatingGbp;
-  return {
-    monthName: glance.monthName,
-    collected: { students: input.collectedStudents, gbpPence: glance.collectedGbp },
-    pending: glance.pending,
-    comingLater: { students: glance.comingLater.students, gbpPence: glance.comingLater.studentsGbpPence },
-    ownGbp,
-    partners: input.partners,
-    partnerRemittedGbp,
-    partnerDueGbp,
-    partnerGbp,
-    grossGbp,
-    refundsGbp: glance.refundsGbp,
-    operatingGbp: glance.operatingGbp,
-    netBeforeTeacherGbp,
-    teacherPayGbp: glance.teacherPayGbp,
-    tgaNetGbp: netBeforeTeacherGbp - glance.teacherPayGbp,
-  };
-}
-
-export type FinanceStatement = ReturnType<typeof financeStatement>;
-
-/**
- * A month next to the one before. Costs are signed (negative), so a negative
- * difference always means less money, and the differences add up to the
- * change in TGA net. The Gross change is the partner share's change plus our
- * own students' change; the latter is students in this month only (`joined`),
- * less students in the previous month only (`left`), plus `feeChangeGbp`:
- * everything else (a changed fee, and pennies of rounding), so the parts
- * always add up exactly.
- */
-export function compareStatements(
-  current: { statement: FinanceStatement; students: StudentFee[] },
-  previous: { statement: FinanceStatement; students: StudentFee[] },
-) {
-  const a = current.statement, b = previous.statement;
-  const line = (now: number, before: number) => ({ current: now, previous: before, difference: now - before });
-  const less = (now: number, before: number) => line(now ? -now : 0, before ? -before : 0);
-  const onlyIn = (rows: StudentFee[], others: StudentFee[]) => {
-    const ids = new Set(others.map(row => row.id));
-    const only = rows.filter(row => !ids.has(row.id));
-    return { students: new Set(only.map(row => row.id)).size, gbpPence: only.reduce((sum, row) => sum + row.gbpPence, 0) };
-  };
-  const joined = onlyIn(current.students, previous.students), left = onlyIn(previous.students, current.students);
-  const own = line(a.ownGbp, b.ownGbp);
-  return {
-    lines: {
-      gross: line(a.grossGbp, b.grossGbp),
-      collected: line(a.collected.gbpPence, b.collected.gbpPence),
-      pending: line(a.pending.gbpPence, b.pending.gbpPence),
-      comingLater: line(a.comingLater.gbpPence, b.comingLater.gbpPence),
-      partner: line(a.partnerGbp, b.partnerGbp),
-      refunds: less(a.refundsGbp, b.refundsGbp),
-      operating: less(a.operatingGbp, b.operatingGbp),
-      netBeforeTeacher: line(a.netBeforeTeacherGbp, b.netBeforeTeacherGbp),
-      teacherPay: less(a.teacherPayGbp, b.teacherPayGbp),
-      tgaNet: line(a.tgaNetGbp, b.tgaNetGbp),
-    },
-    grossChange: {
-      partnerGbp: a.partnerGbp - b.partnerGbp,
-      ownGbp: own.difference,
-      joined,
-      left,
-      feeChangeGbp: own.difference - joined.gbpPence + left.gbpPence,
-    },
-  };
-}
-
-export type FinanceStatementComparison = ReturnType<typeof compareStatements>;
-
-/* ---------- Teacher split (planning) ---------- */
-
-/**
- * The teacher's split of one month, all in pence, for the admin Finance page
- * only. The base is the month's recognised revenue (partner remittances
- * included) less that month's refunds and operating expenses; teacher pay is
- * never in `expensesGbp`, or it would reduce itself. The teacher's share is
- * their percent of the base, never below zero. Advances are settled manually
- * and never enter it (FINANCE_ADVANCE_NOTE).
- */
-export function teacherSplit(input: { recognisedGbp: number; refundsGbp: number; expensesGbp: number; percent: number }) {
-  const { recognisedGbp, refundsGbp, expensesGbp, percent } = input;
-  if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error("The share must be between 0 and 100 percent.");
-  const netGbp = recognisedGbp - refundsGbp - expensesGbp;
-  const shareGbp = Math.max(0, Math.round((netGbp * percent) / 100));
-  return {
-    recognisedGbp,
-    refundsGbp,
-    expensesGbp,
-    netGbp,
-    percent,
-    otherPercent: Math.round((100 - percent) * 100) / 100,
-    shareGbp,
-    otherShareGbp: Math.max(0, netGbp) - shareGbp,
-  };
-}
-
-export type FinanceTeacherSplitView = ReturnType<typeof teacherSplit> & { email: string; partnerGbp: number };
 
 /* ---------- Which billing months a monthly student has paid for ---------- */
 

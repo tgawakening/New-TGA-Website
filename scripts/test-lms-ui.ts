@@ -931,27 +931,6 @@ describe("teacher portal", () => {
     assert.equal(table("zoomHost")[0].revenuePartner, false);
   });
 
-  test("only super admins set a teacher's share; it is validated, cleared back to the default and audited", async () => {
-    // As after the migration: the column exists and is NULL until a share is set.
-    table("zoomHost")[0].revenueSharePercent = null;
-    const form = new FormData(); form.set("hostId", "host_1"); form.set("share", "60");
-    access = { role: "MANAGER" };
-    assert.equal((await outcome(() => actions.setRevenueSharePercent(form))).redirect, "/admin/sirah");
-    assert.equal(table("zoomHost")[0].revenueSharePercent ?? null, null);
-    access = { role: "SUPER_ADMIN" };
-    assert.match((await outcome(() => actions.setRevenueSharePercent(form))).redirect || "", /Share\+set\+to\+60/);
-    assert.equal(table("zoomHost")[0].revenueSharePercent, "60.00");
-    const set = table("sirahAccessAudit").find(row => row.action === "REVENUE_SHARE_SET")!;
-    assert.deepEqual([set.actor, set.fromStatus, set.toStatus], ["admin@example.test", "DEFAULT", "60.00"]);
-    form.set("share", "101");
-    assert.match((await outcome(() => actions.setRevenueSharePercent(form))).redirect || "", /error=Enter\+a\+share/);
-    assert.equal(table("zoomHost")[0].revenueSharePercent, "60.00");
-    form.set("share", "");
-    assert.match((await outcome(() => actions.setRevenueSharePercent(form))).redirect || "", /course\+default/);
-    assert.equal(table("zoomHost")[0].revenueSharePercent, null);
-    assert.ok(table("sirahAccessAudit").some(row => row.action === "REVENUE_SHARE_CLEARED" && row.fromStatus === "60.00"));
-  });
-
   test("only super admins record advances; entries are append-only and a reduction cannot exceed what is outstanding", async () => {
     const entry = (fields: Record<string, string>) => { const form = new FormData(); form.set("hostId", "host_1"); for (const [k, v] of Object.entries({ kind: "ADVANCE", amount: "300", currency: "gbp", reason: "Advance against teaching", date: "2026-11-01", ...fields })) form.set(k, v); return form; };
     access = { role: "MANAGER" };

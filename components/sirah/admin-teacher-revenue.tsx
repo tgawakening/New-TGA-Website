@@ -1,5 +1,5 @@
 import { formatSirahMoney } from "@/lib/sirah/catalog";
-import { outstandingAdvances, SIRAH_TEACHER_SHARE_PERCENT } from "@/lib/lms/teacher-earnings";
+import { outstandingAdvances } from "@/lib/lms/teacher-earnings";
 import styles from "./admin-classroom.module.css";
 
 type Action = (form: FormData) => Promise<void>;
@@ -7,7 +7,6 @@ export type RevenueHost = {
   id: string;
   email: string;
   revenuePartner: boolean | null;
-  revenueSharePercent: { toString(): string } | null;
   advances: { id: string; amountMinor: number; currency: string; reason: string; occurredOn: Date; createdBy: string; createdAt: Date }[];
 };
 
@@ -19,28 +18,27 @@ const stamp = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short",
 
 /**
  * Super admin only (the Live classes page renders it for that role, and every
- * action re-checks it): revenue-partner access, each teacher's agreed share
- * and their advances ledger with its history.
+ * action re-checks it): revenue-partner access and each teacher's
+ * advances ledger with its history.
  */
 export type RevenueCohort = { batchCode: string; revenueHostId: string | null };
 
-export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, setShare, recordAdvance, cohorts, assignCohort }: { hosts: RevenueHost[]; schemaReady: boolean; today: string; setPartner: Action; setShare: Action; recordAdvance: Action; cohorts: RevenueCohort[] | null; assignCohort: Action }) {
+export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, recordAdvance, cohorts, assignCohort }: { hosts: RevenueHost[]; schemaReady: boolean; today: string; setPartner: Action; recordAdvance: Action; cohorts: RevenueCohort[] | null; assignCohort: Action }) {
   const hostEmail = new Map(hosts.map(host => [host.id, host.email]));
   return (
     <>
     <section id="revenue-partners" className={styles.card}>
       <div className={styles.cardHead}>
-        <h3 className={styles.cardTitle}>Revenue partners, shares and advances</h3>
+        <h3 className={styles.cardTitle}>Revenue partners and advances</h3>
         <p className={styles.cardLede}>
-          A revenue partner with an assigned cohort sees the course&apos;s full monthly figures on My earnings: the same At a glance panel as Finance, with no share applied. The share is used only for the Teacher split on Finance; leave it empty to use the course default ({SIRAH_TEACHER_SHARE_PERCENT}%). Advances are kept for the record and settled manually, never deducted from any figure; entries are permanent, so correct a mistake with a further entry.
+          A revenue partner with an assigned cohort sees the course&apos;s full monthly figures on My earnings: the same At a glance panel as Finance. Advances are kept for the record and settled manually, never deducted from any figure; entries are permanent, so correct a mistake with a further entry.
         </p>
       </div>
-      {!schemaReady ? <p className={styles.help}>Shares and advances become available once the teacher-advances database migration is applied. Until then every partner uses the default {SIRAH_TEACHER_SHARE_PERCENT}%.</p> : null}
+      {!schemaReady ? <p className={styles.help}>Advances become available once the teacher-advances database migration is applied.</p> : null}
       {hosts.length ? (
         <ul className={styles.rows}>
           {hosts.map(host => {
             const outstanding = outstandingAdvances(host.advances);
-            const share = host.revenueSharePercent == null ? "" : String(Number(host.revenueSharePercent.toString()));
             return (
               <li key={host.id} className={styles.form} style={{ paddingBlock: "var(--space-5)", borderTop: "1px solid var(--color-rule)" }}>
                 <div className={styles.inlineForm}>
@@ -54,16 +52,6 @@ export function AdminTeacherRevenue({ hosts, schemaReady, today, setPartner, set
                 </div>
 
                 {schemaReady ? <>
-                <form action={setShare} className={styles.inlineForm} aria-label={`Share for ${host.email}`}>
-                  <input type="hidden" name="hostId" value={host.id} />
-                  <label className={styles.field}>
-                    <span className={styles.label}>Agreed share (%)</span>
-                    <input className={styles.input} name="share" type="number" min="0" max="100" step="0.01" defaultValue={share} placeholder={`${SIRAH_TEACHER_SHARE_PERCENT} (default)`} />
-                  </label>
-                  <button type="submit" className={styles.secondarySmall}>Save share</button>
-                  <span className={styles.help}>{share ? `Currently ${share}%.` : `Using the default ${SIRAH_TEACHER_SHARE_PERCENT}%.`}</span>
-                </form>
-
                 {cohorts ? (
                   <p className={styles.help}>
                     Cohorts assigned for revenue: {cohorts.filter(cohort => cohort.revenueHostId === host.id).map(cohort => cohort.batchCode).join(", ") || "none"} (plus the cohorts of any live classes they host)
