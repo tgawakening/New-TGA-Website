@@ -60,6 +60,8 @@ import {
 } from "./sirah-online.service";
 import { activeFeeReduction } from "@/lib/sirah/agreed-fee";
 import { clearAgreedFee, FEE_CHANGE_ACTIONS, getActiveFeeReduction } from "./sirah-agreed-fee.service";
+import { paymentLinkAction, paymentLinkWhere } from "@/lib/sirah/payment-link";
+import { paymentLinkMessages } from "./sirah-payment-link.service";
 import { currentSirahBillingMonth } from "./sirah-cohort.service";
 import { lockLedgerOrder, assertLedgerUnlocked } from "./sirah-settlement.service";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
@@ -70,8 +72,9 @@ import { SIRAH_LEFT_GROUPS, sirahLeftWhere, sirahNeedsAttentionWhere, sirahStand
 import { sirahOwedMonths } from "./sirah-paid-through.service";
 import { sirahStandingIds } from "./sirah-group.service";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
-import { PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
+import { paysPlanByReceipt, PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
 import { planSnapshot } from "./sirah-payment-plan.service";
+import { approvePlanReceipt, planReceiptForReview } from "./sirah-plan-receipt.service";
 import { isManualMonthlyMethod, MANUAL_MONTHLY_METHODS } from "@/lib/sirah/standard-monthly";
 /** Payment-ledger kinds that move money: a verified payment received (first or
  * renewal) and a recorded refund. FAILED events carry no money. */
@@ -140,6 +143,7 @@ export async function sirahAdminOrderWhere(
   const country = (search.get("country") || "").trim().toUpperCase();
   const method = (search.get("method") || "").trim().toUpperCase();
   const group = (search.get("group") || "").trim().toUpperCase();
+  const linkSent = (search.get("linkSent") || "").trim().toUpperCase();
   // Referral partner: absent means every source (Payments, totals); the
   // Students list sends "direct" by default.
   const partner = (search.get("partner") || "all").trim();
@@ -147,6 +151,8 @@ export async function sirahAdminOrderWhere(
     throw new SirahError("Choose a valid referral partner.");
   if (group && !["ADDED", "NOT_ADDED"].includes(group))
     throw new SirahError("Choose a valid group status.");
+  if (linkSent && linkSent !== "SENT" && linkSent !== "NOT_SENT")
+    throw new SirahError("Choose a valid payment link status.");
   if (country && !(country in countries))
     throw new SirahError("Choose a valid country.");
   if (
@@ -176,6 +182,9 @@ export async function sirahAdminOrderWhere(
   if (payment === "MONTH_TO_CHASE")
     all.push({ id: { in: await sirahStandingIds("TO_CHASE", partner, now) } });
   if (payment === "RECEIPTS_TO_APPROVE") all.push(SIRAH_RECEIPTS_TO_APPROVE);
+  // Payment link sent on WhatsApp for the current fee month, or not yet.
+  if (linkSent === "SENT" || linkSent === "NOT_SENT")
+    all.push(paymentLinkWhere(linkSent, (await currentSirahBillingMonth(now)).start, now));
   // Open "pay later" grants only; an expired one is not listed.
   if (payment === "GRACE_ACCESS") all.push(sirahActiveGraceWhere(now), { NOT: sirahLeftWhere(now) });
   // "Pending payment" and Pending enrolments are of students who have not
@@ -254,8 +263,9 @@ export async function listSirahAdmin(search: URLSearchParams) {
   const page = Math.max(1, Math.min(10000, Number(search.get("page")) || 1));
   const pageSize = 25;
   const now = new Date();
-  const [billingMonth, total, rows] = await Promise.all([
+  const [billingMonth, linkMessages, total, rows] = await Promise.all([
     currentSirahBillingMonth(now),
+    paymentLinkMessages(),
     prisma.sirahOrder.count({ where }),
     prisma.sirahOrder.findMany({
       where,
@@ -299,6 +309,8 @@ export async function listSirahAdmin(search: URLSearchParams) {
         leftReason: true,
         leftReasonBy: true,
         leftReasonAt: true,
+        paymentLinkSentAt: true,
+        paymentLinkSentBy: true,
         partnerCode: true,
         excludedAt: true,
         excludedBy: true,
@@ -352,9 +364,14 @@ export async function listSirahAdmin(search: URLSearchParams) {
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: { in: FEE_CHANGE_ACTIONS } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { orderId: true, action: true, detail: true } }),
   ]) : [[], [], [], [], []];
   const owed = await sirahOwedMonths({ id: { in: ids } }, billingMonth.start, now);
+  const linkContext = { messages: linkMessages, month: billingMonth.monthName, appUrl: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000" };
   const keptIds = new Set(keptArchives.map(entry => entry.orderId));
   const ledgerIds = new Set(ledgerOrders.map(entry => entry.orderId));
   const planMonthly = new Map(planOrders.map(entry => [entry.orderId, currentMonthlyMinor(entry)]));
+  // A plan student's receipt waiting for approval: the month and amount it is for.
+  const planReceipts = new Map(await Promise.all(rows
+    .filter(row => row.paymentState === "AWAITING_REVIEW" && paysPlanByReceipt(row, planMonthly.has(row.id)))
+    .map(async row => [row.id, await planReceiptForReview(prisma, row, now)] as const)));
   const adminUploads = new Map<string, { actor: string; at: Date }>();
   for (const entry of receiptUploads) {
     const receiptId = (entry.detail as { receiptId?: unknown } | null)?.receiptId;
@@ -383,8 +400,11 @@ export async function listSirahAdmin(search: URLSearchParams) {
         receipts: row.receipts.map(receipt => ({ ...receipt, adminUpload: adminUploads.get(receipt.id) ?? null })),
         hasMonthlyPlan: planMonthly.has(row.id),
         planMonthlyMinor: planMonthly.get(row.id) ?? null,
+        planReceipt: planReceipts.get(row.id) ?? null,
         // Their payments do not reach the current billing month: its name, for the payment pill.
         owedMonth: owed.get(row.id) ?? null,
+        // The WhatsApp link that sends their payment page; null when they have nothing to pay.
+        paymentLink: paymentLinkAction(row, { ...linkContext, now }),
         hasReducedAgreedFee: !!activeFeeReduction(feeChanges.filter(entry => entry.orderId === row.id)),
         deleteRefusal,
         // Read by the convert action (lib/sirah/conversion.ts); the ids stay on the server.
@@ -960,14 +980,16 @@ async function applySirahOrderAction(
         !!input.verifiedTransfer,
     };
     const hasPlan = await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } });
-    // A plan approves a student's FIRST access only. A later month from a
-    // student still on a ledger plan cannot be counted here: it would be a
-    // second schedule beside the plan's periods. Move them off the plan first.
-    if (hasPlan && (order.paidCount > 0 || order.enrolmentState === "ACTIVE"))
-      throw new SirahError(
-        "This student is still on a monthly ledger plan, so an in-app payment cannot be approved for them yet. Migrate them off the plan first (npm run sirah:migrate-standard-monthly), then approve this payment. Nothing was recorded.",
-        409,
-      );
+    // Below, a plan approves a student's FIRST access. A later month's receipt
+    // is recorded against its plan month instead (one ledger payment), never as
+    // a counted payment: that would be a second schedule beside the plan.
+    if (hasPlan && (order.paidCount > 0 || order.enrolmentState === "ACTIVE")) {
+      const result = await approvePlanReceipt({
+        orderId: order.id, revision: input.revision, method, amountMinor: input.verifiedAmount ? amount : null, currency,
+        reference, eventId, actor, note: input.note?.trim() || null,
+      });
+      return afterSirahPaymentConfirmed(order.id, result);
+    }
     if (hasPlan) {
       if (reduction) throw new SirahError("Clear or reconcile the reduced fee before approving the monthly plan.", 409);
       if (!input.verifiedAmount || (!input.transactionReference?.trim() && !submittedReference) || /^TGA-REVIEW-/i.test(reference))

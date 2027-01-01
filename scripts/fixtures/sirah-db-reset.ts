@@ -10,6 +10,7 @@ import type { PrismaClient } from "@prisma/client";
 
 export async function resetSirahTables(prisma: PrismaClient) {
   await prisma.sirahManualPaymentSettings.deleteMany();
+  await prisma.sirahPaymentLinkSettings.deleteMany();
   await prisma.sirahManualDiscount.deleteMany();
   // Children of SirahOrder (onDelete: Restrict). SirahResumeLink cascades.
   await prisma.sirahNotification.deleteMany();

@@ -66,6 +66,13 @@ export async function sirahFullStudentStaff(request: Request): Promise<StaffActo
   if (access?.fullStudentAccess) return access.actor;
   throw new SirahError("Only the Super Admin or an Admin can do this.", 403);
 }
+/** Gate for sending a student their payment link: the Super Admin, Admins and
+ * Managers. Community Leads and everyone else get 403. */
+export async function sirahPaymentLinkStaff(request: Request): Promise<StaffActor> {
+  const access = await getSirahWorkspaceAccess(request);
+  if (access?.canSendPaymentLink) return access.actor;
+  throw new SirahError("Only the Super Admin, an Admin or a Manager can send a payment link.", 403);
+}
 /** As sirahExclusionStaff, returning only the per-order audit label. */
 export async function sirahExclusionActor(request: Request) {
   return (await sirahExclusionStaff(request)).label;

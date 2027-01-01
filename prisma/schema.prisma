@@ -553,6 +553,11 @@ model SirahOrder {
   leftReason             String?             @db.VarChar(500)
   leftReasonBy           String?             @db.VarChar(320)
   leftReasonAt           DateTime?           @db.DateTime(3)
+  /// When staff last opened WhatsApp with this student's payment link, and who
+  /// (lib/sirah/payment-link.ts). Our side only, not a delivery receipt; never
+  /// read for payment or access.
+  paymentLinkSentAt      DateTime?           @db.DateTime(3)
+  paymentLinkSentBy      String?             @db.VarChar(320)
   /// A test order (e.g. the "TGA Test Student" account): left out of every
   /// finance figure (services/finance.service.ts). Reporting only.
   isTest                 Boolean             @default(false)
@@ -632,6 +637,18 @@ model SirahManualPaymentSettings {
   updatedBy     String   @db.VarChar(320)
   createdAt     DateTime @default(now()) @db.DateTime(3)
   updatedAt     DateTime @updatedAt @db.DateTime(3)
+}
+
+/// The WhatsApp messages that carry a student's payment link, edited by staff.
+/// One row (id "current"); the defaults are in lib/sirah/payment-link.ts.
+model SirahPaymentLinkSettings {
+  id          String   @id @db.VarChar(32)
+  message     String   @db.Text
+  cardMessage String   @db.Text
+  revision    Int      @default(0)
+  updatedBy   String   @db.VarChar(320)
+  createdAt   DateTime @default(now()) @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @db.DateTime(3)
 }
 
 model SirahNotification {

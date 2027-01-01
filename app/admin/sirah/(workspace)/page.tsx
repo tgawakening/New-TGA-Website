@@ -39,6 +39,7 @@ export default async function SirahAdminPage({
       canManageRecords={access.role === "SUPER_ADMIN"}
       canExcludeRecords={access.role === "SUPER_ADMIN" || access.role === "MANAGER"}
       fullDetail={access.fullStudentAccess}
+      canSendPaymentLink={access.canSendPaymentLink}
       initialExcluded={excluded === "only"}
       initialArchived={archived === "only"}
     />

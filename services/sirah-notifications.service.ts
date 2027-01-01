@@ -1,4 +1,6 @@
 import "server-only";
+import { paymentPagePath } from "@/lib/sirah/payment-link";
+import { paysPlanByReceipt } from "@/lib/sirah/plan-activation";
 import { cycleCopy, cycleDateLabel, orderCycle } from "@/lib/sirah/billing-cycle";
 import { courseStartRefundThrough } from "@/lib/sirah/cohort-dates";
 import { createSirahResumeLink } from "@/lib/sirah/resume";
@@ -91,6 +93,7 @@ export async function queueSirahNotice(
     where: { id: orderId },
     include: {
       user: true,
+      paymentPlan: { select: { id: true } },
       receipts: {
         select: { id: true },
         orderBy: { createdAt: "desc" },
@@ -111,6 +114,9 @@ export async function queueSirahNotice(
   const app = (
     process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
   ).replace(/\/$/, "");
+  // On a staff payment plan the order's own fee, total and next date are not
+  // what the student pays, and their receipts go through My account.
+  const planPayer = ["SUBMITTED", "REJECTED", "RENEWED"].includes(kind) && paysPlanByReceipt(order, !!order.paymentPlan);
   const rows = [
     `Course: ${SIRAH_TITLE}`,
     `Registration reference: ${order.reference}`,
@@ -121,8 +127,10 @@ export async function queueSirahNotice(
     `Batch: ${order.batchCode}`,
     `Plan: ${order.plan}`,
     `Payment method: ${order.method || "Not selected"}`,
-    `Expected: ${formatSirahMoney(order.amountMinor, order.currency)}`,
-    `Paid to date: ${formatSirahMoney(order.paidMinor, order.currency)}`,
+    ...(planPayer ? [] : [
+      `Expected: ${formatSirahMoney(order.amountMinor, order.currency)}`,
+      `Paid to date: ${formatSirahMoney(order.paidMinor, order.currency)}`,
+    ]),
     `Refunded to date: ${formatSirahMoney(order.refundedMinor, order.currency)}`,
     `Payment status: ${order.paymentState}`,
     `Enrolment status: ${order.enrolmentState}`,
@@ -155,7 +163,7 @@ export async function queueSirahNotice(
   if (cycle && ["CONFIRMED", "RENEWED", "RENEWAL_DUE", "FAILED"].includes(kind)) {
     const copy = cycleCopy(cycle);
     rows.push(copy.due, copy.grace, copy.explain);
-    if (order.nextBillingAt) rows.push(`Next renewal: ${cycleDateLabel(order.nextBillingAt)}`);
+    if (order.nextBillingAt && !planPayer) rows.push(`Next renewal: ${cycleDateLabel(order.nextBillingAt)}`);
     if (["RENEWAL_DUE", "FAILED"].includes(kind) && order.accessEndsAt)
       rows.push(`Your access continues until the end of ${cycleDateLabel(new Date(order.accessEndsAt.getTime() - 1))}.`);
   }
@@ -163,7 +171,9 @@ export async function queueSirahNotice(
     rows.push(`Renewal grace ends: ${order.accessEndsAt.toISOString()}. Update the existing subscription's payment details; access resumes only after verified payment.`);
   if (kind === "SUBMITTED")
     rows.push(
-      "Your payment submission has been received. Enrolment confirmation follows admin approval.",
+      planPayer
+        ? "Your receipt has been received. The TGA team verifies it before it counts as paid."
+        : "Your payment submission has been received. Enrolment confirmation follows admin approval.",
     );
   if (kind === "REGISTERED")
     rows.push(
@@ -171,7 +181,7 @@ export async function queueSirahNotice(
     );
   if (kind === "REJECTED")
     rows.push(
-      `Please replace your evidence from ${app}/seerah/register?order=${order.id}`,
+      `Please replace your evidence from ${app}${planPayer ? paymentPagePath(order.id) : `/seerah/register?order=${order.id}`}`,
     );
   if (paid && ["CONFIRMED", "INVITATION"].includes(kind) && group)
     rows.push(`Course group invitation: ${group}`);

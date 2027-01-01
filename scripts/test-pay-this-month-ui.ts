@@ -134,12 +134,17 @@ test("the upload form asks only for the receipt", () => {
   assert.match(html, /Copy/, "the account card with Copy buttons");
 });
 
-test("a staff payment plan gets the payment support screen, as before", () => {
-  const cycle = due(reported({ ledger: [{ periodMonth: "2026-12", dueAt: pkt(2026, 12, 7), amountMinor: 300000, paidMinor: 0 }] }));
-  assert.equal(cycle.route, "SUPPORT");
-  const html = render(cycle, live({ paymentState: "PAID" }));
-  assert.match(html, new RegExp(WHATSAPP));
-  assert.ok(!html.includes("<form"));
+test("a staff payment plan gets the receipt upload, never the WhatsApp screen", () => {
+  for (const paymentState of ["PAID", "REJECTED"]) {
+    const cycle = due(reported({ paymentState, hasTerms: false, ledger: [{ periodMonth: "2026-12", dueAt: pkt(2026, 12, 7), amountMinor: 300000, paidMinor: 0 }] }));
+    assert.equal(cycle.route, "MANUAL");
+    const html = render(cycle, live({ paymentState, planReceipts: true }));
+    assert.match(html, /type="file"/, paymentState);
+    assert.match(html, /Submit receipt for verification/);
+    assert.match(html, /Example Bank/);
+    assert.ok(!/whatsapp/i.test(html), "no WhatsApp text");
+    assert.equal(html.includes("could not be verified"), paymentState === "REJECTED");
+  }
 });
 
 test("no locked terms: payment support, not the fallback (the endpoint would refuse the receipt)", () => {
@@ -150,7 +155,7 @@ test("no locked terms: payment support, not the fallback (the endpoint would ref
   assert.ok(!html.includes(FALLBACK));
 });
 
-test("only locked terms + manual method + no staff plan + UNPAID/REJECTED/FAILED reach the form; the rest get support", () => {
+test("only a manual method with locked terms or a plan, and UNPAID/REJECTED/FAILED reach the form; the rest get support", () => {
   for (const paymentState of ["UNPAID", "REJECTED", "FAILED"])
     assert.equal(ui.dueScreen("MANUAL", { paymentState, manualEvidenceAllowed: true, method: "JAZZCASH" }), "UPLOAD", paymentState);
   // The order changed after the page was built: support, never the old fallback.
@@ -158,12 +163,11 @@ test("only locked terms + manual method + no staff plan + UNPAID/REJECTED/FAILED
     assert.equal(ui.dueScreen("MANUAL", { paymentState, manualEvidenceAllowed: true, method: "JAZZCASH" }), "SUPPORT", paymentState);
   assert.equal(ui.dueScreen("MANUAL", { paymentState: "UNPAID", manualEvidenceAllowed: false, method: "JAZZCASH" }), "SUPPORT", "no locked terms on the live order");
   assert.equal(ui.dueScreen("MANUAL", { paymentState: "UNPAID", manualEvidenceAllowed: true, method: null }), "SUPPORT", "no method");
-  assert.equal(ui.dueScreen("SUPPORT", { paymentState: "UNPAID", manualEvidenceAllowed: true, method: "JAZZCASH" }), "SUPPORT", "server said support (no terms / staff plan)");
+  assert.equal(ui.dueScreen("SUPPORT", { paymentState: "UNPAID", manualEvidenceAllowed: true, method: "JAZZCASH" }), "SUPPORT", "server said support (no terms, no plan)");
   assert.equal(ui.dueScreen("CARD_UPDATE", { paymentState: "FAILED", manualEvidenceAllowed: false, method: "STRIPE" }), "CARD_UPDATE");
   for (const html of [
     render(due(reported()), live({ paymentState: "AWAITING_REVIEW" })),
     render(due(reported({ hasTerms: false })), live({ manualEvidenceAllowed: false })),
-    render(due(reported({ ledger: [{ periodMonth: "2026-12", dueAt: pkt(2026, 12, 7), amountMinor: 300000, paidMinor: 0 }] })), live()),
   ]) {
     assert.match(html, new RegExp(WHATSAPP));
     assert.ok(!html.includes(FALLBACK), "never the old fallback");

@@ -110,6 +110,18 @@ export function earlyPayEligible(order: EarlyPayInput, now: Date): EarlyPay | nu
   return { upcomingMonth: cycleMonthLabel(due), upcomingDueAt: due.toISOString() };
 }
 
+/** How far ahead to read a plan's periods, so a month payable early is there. */
+export const planReceiptHorizon = (now: Date) => new Date(now.getTime() + EARLY_PAY_WINDOW_DAYS * 86_400_000);
+
+/** The plan month a receipt pays: the oldest due one with money left to pay,
+ * else the next one from EARLY_PAY_WINDOW_DAYS before it is due. Shared by the
+ * card (what to offer) and the server (what to accept and record). */
+export function planPeriodToPay<T extends LedgerPeriod>(periods: T[], now: Date, programmeEnd?: Date | null): T | null {
+  const open = periods.find((p) => p.paidMinor < p.amountMinor);
+  if (!open || open.dueAt > planReceiptHorizon(now)) return null;
+  return open.dueAt > now && programmeEnd && programmeEnd <= open.dueAt ? null : open;
+}
+
 export type LedgerPeriod = { periodMonth: string; dueAt: Date; amountMinor: number; paidMinor: number };
 
 export type CurrentCycleInput = {
@@ -197,7 +209,7 @@ function previousCycleStart(next: Date, cycle: CycleFields) {
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
-function ledgerMonthLabel(periodMonth: string) {
+export function ledgerMonthLabel(periodMonth: string) {
   const [y, m] = periodMonth.split("-").map(Number);
   return cycleMonthLabel(new Date(Date.UTC(y, m - 1, 15)));
 }
@@ -206,7 +218,8 @@ function ledgerMonthLabel(periodMonth: string) {
  * show here (never paid yet: the registration page takes the first payment;
  * cancelled, completed or refunded). */
 export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle | null {
-  if (order.cancelled || order.paidCount < 1) return null;
+  // Staff can let a student in from their plan without a counted payment.
+  if (order.cancelled || (order.paidCount < 1 && !order.ledger)) return null;
   if (!["ACTIVE", "PENDING"].includes(order.enrolmentState)) return null;
   if (["REFUNDED", "REFUND_PENDING"].includes(order.paymentState)) return null;
   const base = { orderId: order.id, method: order.method };
@@ -214,21 +227,34 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
 
   const money = { amountMinor: order.amountMinor, currency: order.currency };
 
-  // Staff-managed ledger plan: its periods decide what is owed. The order
-  // stays PAID, so the receipt endpoint would refuse a submission; the
-  // student sends the receipt to payment support, who record it.
+  // Staff-managed ledger plan: its periods decide what is owed, and a receipt
+  // is for one of them (services/sirah-plan-receipt.service.ts).
   if (order.ledger && isManualMonthlyMethod(order.method)) {
-    const owed = order.ledger.find((p) => p.dueAt <= now && p.paidMinor < p.amountMinor);
+    const open = planPeriodToPay(order.ledger, now, order.early?.programmeEnd);
+    if (order.paymentState === "AWAITING_REVIEW") {
+      const sent = open ?? order.ledger.at(-1);
+      return {
+        ...base,
+        state: "PENDING_VERIFICATION",
+        month: sent ? ledgerMonthLabel(sent.periodMonth) : "this month",
+        dueAt: iso(sent?.dueAt),
+        amountMinor: open ? open.amountMinor - open.paidMinor : order.amountMinor,
+        currency: order.currency,
+      };
+    }
+    // A receipt turned down is asked for again, even before the month is due.
+    const rejected = order.paymentState === "REJECTED";
+    const owed = open && (open.dueAt <= now || rejected) ? open : null;
     if (owed)
       return {
         ...base,
         state: "DUE",
-        route: "SUPPORT",
+        route: "MANUAL",
         month: ledgerMonthLabel(owed.periodMonth),
         dueAt: iso(owed.dueAt),
         graceEndsAt: null,
         paused: order.enrolmentState === "PENDING",
-        rejected: false,
+        rejected,
         failed: false,
         amountMinor: owed.amountMinor - owed.paidMinor,
         currency: order.currency,
@@ -241,7 +267,7 @@ export function currentCycle(order: CurrentCycleInput, now: Date): CurrentCycle 
       month: paid ? ledgerMonthLabel(paid.periodMonth) : null,
       nextDueAt: iso(upcoming?.dueAt ?? order.nextDueAt),
       autoCharge: false,
-      earlyPay: null,
+      earlyPay: open && { upcomingMonth: ledgerMonthLabel(open.periodMonth), upcomingDueAt: open.dueAt.toISOString() },
     };
   }
 

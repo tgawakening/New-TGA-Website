@@ -121,6 +121,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:sirah-manual-payment
 
+      - name: test:sirah-payment-link
+        # In-memory database: the WhatsApp payment link, its message, who was
+        # sent one, and where the link leads.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-payment-link
+
+      - name: test:sirah-plan-receipt
+        # In-memory database: a payment-plan student's receipt waits for staff
+        # and is recorded once, against its plan month.
+        if: ${{ !cancelled() }}
+        run: npm run test:sirah-plan-receipt
+
       - name: test:pay-this-month-ui
         # Rendered to HTML: a manual-method student owing this month with no
         # staff plan gets the receipt upload, posted to the evidence endpoint.

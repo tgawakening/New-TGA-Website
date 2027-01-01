@@ -50,6 +50,7 @@ import {
   dispatchSirahNotifications,
 } from "./sirah-notifications.service";
 import { isManualMonthlyMethod } from "@/lib/sirah/standard-monthly";
+import { paysPlanByReceipt } from "@/lib/sirah/plan-activation";
 export class SirahError extends Error {
   constructor(
     message: string,
@@ -287,6 +288,9 @@ export async function ownedSirahOrder(orderId: string, userId: string) {
 }
 export async function publicSirahOrder(orderId: string, userId: string) {
   const order = await ownedSirahOrder(orderId, userId);
+  // On a staff payment plan the receipt is for a plan month, so neither locked
+  // terms nor an unpaid order is needed (submitSirahEvidence).
+  const planReceipts = paysPlanByReceipt(order, !!(await prisma.sirahPaymentPlan.findUnique({ where: { orderId: order.id }, select: { id: true } })));
   const cohort = await publicSirahCohort();
   const commencementReady = cohortAllowsPayment(
     termsFor(order.plan as SirahPlan, order.countryCode),
@@ -357,7 +361,8 @@ export async function publicSirahOrder(orderId: string, userId: string) {
       termsFor(order.plan as SirahPlan, order.countryCode),
     manualEvidenceAllowed:
       isManualMonthlyMethod(order.method) &&
-      !!order.terms,
+      (!!order.terms || planReceipts),
+    planReceipts,
     methods,
     manualAccounts: manual?.accounts ?? [],
     manualNotice: manual?.notice ?? null,

@@ -23,6 +23,7 @@ export default async function SirahPaymentsPage() {
       canManageRecords={access.role === "SUPER_ADMIN"}
       canExcludeRecords={access.role === "SUPER_ADMIN" || access.role === "MANAGER"}
       fullDetail={access.fullStudentAccess}
+      canSendPaymentLink={access.canSendPaymentLink}
     />
     {/* All-time breakdown (moved from the Overview); the API is Super Admin only. */}
     {access.role === "SUPER_ADMIN" && <SirahPaymentsReceived />}

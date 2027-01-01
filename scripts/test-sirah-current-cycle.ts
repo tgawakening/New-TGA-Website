@@ -145,12 +145,12 @@ test("annual plan paid in full; twelfth payment completes the programme", () => 
   assert.equal(currentCycle(order({ paidCount: 12, nextDueAt: null }), now)?.state, "PROGRAMME_PAID");
 });
 
-test("ledger plan: an owed period is due via support, a paid one is not", () => {
+test("ledger plan: an owed period takes a receipt for what is left of it, a paid one does not", () => {
   const owed = currentCycle(
     order({ ledger: [{ periodMonth: "2026-12", dueAt: new Date(Date.UTC(2026, 11, 7)), amountMinor: 350000, paidMinor: 100000 }] }),
     now,
   );
-  assert.ok(owed?.state === "DUE" && owed.route === "SUPPORT" && owed.amountMinor === 250000);
+  assert.ok(owed?.state === "DUE" && owed.route === "MANUAL" && owed.amountMinor === 250000);
   const paid = currentCycle(
     order({ ledger: [{ periodMonth: "2026-12", dueAt: new Date(Date.UTC(2026, 11, 7)), amountMinor: 350000, paidMinor: 350000 }] }),
     now,
@@ -228,7 +228,7 @@ test("early pay: Stripe, PayPal and any provider subscription are never offered 
   assert.ok(paypal?.state === "PAID" && paypal.autoCharge && paypal.earlyPay === null);
 });
 
-test("early pay: students still on a ledger plan stay on payment support", () => {
+test("early pay: a ledger plan offers its own next month, not the order's", () => {
   const today = pkt(2026, 12, 6);
   assert.equal(earlyPayEligible(early({ hasPaymentPlan: true }), today), null);
   const ledger = currentCycle(
@@ -238,7 +238,14 @@ test("early pay: students still on a ledger plan stay on payment support", () =>
     ),
     today,
   );
-  assert.ok(ledger?.state === "PAID" && ledger.earlyPay === null);
+  assert.ok(ledger?.state === "PAID" && ledger.earlyPay === null, "no open month in the plan");
+  const next = { periodMonth: "2026-12", dueAt: new Date(Date.UTC(2026, 11, 7)), amountMinor: 200000, paidMinor: 0 };
+  const soon = currentCycle(withEarly({ ledger: [next] }, { hasPaymentPlan: true }), today);
+  assert.ok(soon?.state === "PAID" && soon.earlyPay?.upcomingMonth === "December 2026");
+  const far = currentCycle(withEarly({ ledger: [next] }, { hasPaymentPlan: true }), pkt(2026, 11, 20));
+  assert.ok(far?.state === "PAID" && far.earlyPay === null, "not before the early window");
+  const ending = currentCycle(withEarly({ ledger: [next] }, { hasPaymentPlan: true, programmeEnd: today }), today);
+  assert.ok(ending?.state === "PAID" && ending.earlyPay === null, "nothing after the programme ends");
 });
 
 test("early pay: overdue while the sweep has not yet marked it due is still payable", () => {

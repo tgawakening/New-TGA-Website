@@ -17,6 +17,7 @@ import { ledgerCatchUpEventId, STANDARD_PLAN_RETIRED_ACTION } from "../lib/sirah
 import { createAdminPaidRegistration } from "../services/sirah-admin-paid-registration.service";
 import { migrateStandardMonthlyPlans, restoreStandardPlan } from "../services/sirah-standard-plan-migration.service";
 import { freezePeriods, savePaymentPlan } from "../services/sirah-payment-plan.service";
+import { planMonthToPay } from "../services/sirah-plan-receipt.service";
 import { readFlatAgreedFacts } from "../services/sirah-bespoke-signals.service";
 import { PLAN_ACTIVATION_ACTION } from "../lib/sirah/plan-activation";
 import { planCycleMove } from "../lib/sirah/billing-cycle-move";
@@ -3530,12 +3531,12 @@ test("a migrated student pays their agreed amount in the LMS and approval moves 
 });
 
 test("staff-managed monthly students are refused the in-app payment and left unchanged", async () => {
-  // Arrears keep a ledger plan; even with terms on file it is refused.
+  // Arrears keep a ledger plan; a receipt for the order's own date, not a plan month, is refused.
   const arrears = await legacyStudent(1, "2000");
   await prisma.sirahPaymentPlan.update({ where: { orderId: arrears.order.id }, data: { arrearsPartMinor: 50000 } });
   await prisma.sirahOrder.update({ where: { id: arrears.order.id }, data: { terms: jsonValue(approvedTestTerms) } });
   const arrearsDue = await bringDueIntoWindow(arrears.order.id);
-  await assert.rejects(payEarly(arrears.order.id, arrearsDue.toISOString(), "#121212"), (error: unknown) => error instanceof SirahError && error.status === 400);
+  await assert.rejects(payEarly(arrears.order.id, arrearsDue.toISOString(), "#121212"), (error: unknown) => error instanceof SirahError && error.status === 409);
   // A flat amount with an active sponsor, or on a scholarship, stays with staff too.
   const sponsored = await addMonthlyStudent("2000", "JAZZCASH");
   await prisma.sponsorLink.create({ data: { sponsorUserId: `sponsor-${randomUUID()}`, studentUserId: sponsored.userId, createdBy: "admin:test" } });
@@ -3553,6 +3554,24 @@ test("staff-managed monthly students are refused the in-app payment and left unc
     assert.equal(order.paidCount, 1);
     assert.equal(await prisma.sirahReceipt.count({ where: { orderId: id } }), 0);
   }
+});
+
+test("a payment-plan student's receipt is recorded once against its plan month, even when approved twice at the same moment", async () => {
+  const { order } = await legacyStudent(1, "2000", "JAZZCASH");
+  // Their first plan month is owed: its payment is not on record.
+  await prisma.sirahLedgerPayment.deleteMany({ where: { orderId: order.id } });
+  const month = await planMonthToPay(prisma, order, new Date());
+  assert.equal(month?.dueMinor, 200000);
+  await payEarly(order.id, month!.dueAt.toISOString(), "#151515");
+  const waiting = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+  assert.equal(waiting.paymentState, "AWAITING_REVIEW");
+  const approval = () => actOnSirahOrder({ orderId: order.id, revision: waiting.revision, action: "APPROVE", verifiedTransfer: true }, "admin:test");
+  const results = await Promise.allSettled([approval(), approval()]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  const payments = await prisma.sirahLedgerPayment.findMany({ where: { orderId: order.id }, include: { period: true } });
+  assert.deepEqual(payments.map((payment) => [payment.amountMinor, payment.method, payment.period?.periodMonth]), [[200000, "JAZZCASH", month!.periodMonth]]);
+  const after = await prisma.sirahOrder.findUniqueOrThrow({ where: { id: order.id } });
+  assert.deepEqual([after.paymentState, after.enrolmentState, after.paidCount], ["PAID", "ACTIVE", 1]);
 });
 
 test("manual annual entitlement and cancelled manual monthly dates survive later confirmations", async () => {

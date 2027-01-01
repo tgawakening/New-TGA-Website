@@ -18,7 +18,8 @@ export type SirahReadDb = Pick<Prisma.TransactionClient, "sirahOrder" | "sirahPa
 /** Whether staff approved this student from a paid period of the plan, and that
  * payment is still on record (moving it between periods keeps the approval). */
 async function approvedFromPlan(order: SirahOrder, now: Date, db: SirahReadDb) {
-  if (order.paidCount || order.paymentState !== "PAID" || (order.accessEndsAt && order.accessEndsAt <= now)) return false;
+  // A later month's receipt, under review or turned down, leaves the approval standing.
+  if (order.paidCount || !["PAID", "AWAITING_REVIEW", "REJECTED"].includes(order.paymentState) || (order.accessEndsAt && order.accessEndsAt <= now)) return false;
   const approval = await db.sirahAudit.findFirst({ where: { orderId: order.id, action: PLAN_ACTIVATION_ACTION }, select: { detail: true } });
   const detail = approval?.detail;
   if (!detail || typeof detail !== "object" || Array.isArray(detail) || typeof detail.paymentId !== "string" ||

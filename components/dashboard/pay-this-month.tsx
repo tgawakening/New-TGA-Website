@@ -34,6 +34,8 @@ export type LiveOrder = {
   currency: string;
   methods: SirahMethod[];
   manualEvidenceAllowed: boolean;
+  /** On a staff payment plan: a receipt is taken while the order reads PAID. */
+  planReceipts?: boolean;
   manualAccounts: ManualPaymentAccount[];
   manualNotice?: string | null;
   paymentSupportUrl: string;
@@ -42,6 +44,8 @@ export type LiveOrder = {
 };
 
 const PAYABLE = ["UNPAID", "REJECTED", "FAILED"];
+const takesReceipt = (order: Pick<LiveOrder, "paymentState" | "manualEvidenceAllowed" | "method" | "planReceipts">) =>
+  (PAYABLE.includes(order.paymentState) || (!!order.planReceipts && order.paymentState === "PAID")) && order.manualEvidenceAllowed && !!order.method;
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -144,16 +148,17 @@ type DueCycleState = Extract<CurrentCycle, { state: "DUE" }>;
  *
  * UPLOAD (the receipt form) only when all hold:
  *   - the server routed it MANUAL (lib/sirah/current-cycle.ts): a manual
- *     method, locked terms, no staff payment plan, UNPAID / REJECTED / FAILED;
- *   - the live order still agrees: UNPAID / REJECTED / FAILED, and
- *     manualEvidenceAllowed (manual method and the order's own locked terms).
+ *     method, and a month owed on the order (with locked terms) or on a staff
+ *     payment plan;
+ *   - the live order still agrees: UNPAID / REJECTED / FAILED (or PAID on a
+ *     plan), and manualEvidenceAllowed.
  * That is what the evidence endpoint accepts (submitSirahEvidence).
  * A card order with a billing profile gets CARD_UPDATE. Everything else,
- * including an order without locked terms, one on a staff plan, or one that
+ * including an order with neither locked terms nor a plan, or one that
  * changed after the page was built, gets SUPPORT (accounts and WhatsApp). */
-export function dueScreen(route: DueCycleState["route"], order: Pick<LiveOrder, "paymentState" | "manualEvidenceAllowed" | "method">) {
+export function dueScreen(route: DueCycleState["route"], order: Pick<LiveOrder, "paymentState" | "manualEvidenceAllowed" | "method" | "planReceipts">) {
   if (route === "CARD_UPDATE") return "CARD_UPDATE" as const;
-  if (route === "MANUAL" && PAYABLE.includes(order.paymentState) && order.manualEvidenceAllowed && order.method) return "UPLOAD" as const;
+  if (route === "MANUAL" && takesReceipt(order)) return "UPLOAD" as const;
   return "SUPPORT" as const;
 }
 
@@ -299,7 +304,7 @@ function EarlyPayment({ orderId, earlyPay }: { orderId: string; earlyPay: EarlyP
       </p>
     );
   if (!order) return <p className={s.muted}>Loading your payment options…</p>;
-  if (order.paymentState !== "PAID" || !order.manualEvidenceAllowed || !order.method)
+  if (order.planReceipts ? !takesReceipt(order) : order.paymentState !== "PAID" || !order.manualEvidenceAllowed || !order.method)
     return (
       <p className={s.muted}>
         This payment can&rsquo;t be taken here right now. Reload the page, or contact{" "}
