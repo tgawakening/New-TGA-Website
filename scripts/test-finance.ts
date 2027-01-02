@@ -172,6 +172,12 @@ test("at a glance: net is collected less refunds, operating expenses and salarie
   assert.equal(settled.netGbp, -8000);
 });
 
+test("collected by account: Stripe and Manual always, Other only when present, adding up to the total", async () => {
+  const { collectedParts } = await import("../lib/sirah/finance");
+  assert.deepEqual(collectedParts({ STRIPE: { gbpPence: 58688 }, AREEJ: { gbpPence: 54108 } }), [{ label: "Stripe", gbpPence: 58688 }, { label: "Manual", gbpPence: 54108 }]);
+  assert.deepEqual(collectedParts({ STRIPE: { gbpPence: 100 }, OTHER: { gbpPence: 7 } }), [{ label: "Stripe", gbpPence: 100 }, { label: "Manual", gbpPence: 0 }, { label: "Other", gbpPence: 7 }]);
+});
+
 test("at a glance: unpaid with an open pay-later date is coming later, other unpaid is pending, paid is neither", () => {
   const result = monthOwed([
     { currency: "GBP", feeMinor: 2000, unpaid: true, deferred: false },

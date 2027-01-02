@@ -318,6 +318,13 @@ export function financeGlance(input: {
 
 export type FinanceGlance = ReturnType<typeof financeGlance>;
 
+/** The "Collected" total by account, for display: Stripe and Manual always, any other account only when it has money. The parts add up to the total. */
+export function collectedParts(accounts: Partial<Record<FinanceAccount, { gbpPence: number }>>) {
+  const stripe = accounts.STRIPE?.gbpPence ?? 0, manual = accounts.AREEJ?.gbpPence ?? 0;
+  const other = (accounts.OTHER?.gbpPence ?? 0) + (accounts.PARTNER?.gbpPence ?? 0);
+  return [{ label: "Stripe", gbpPence: stripe }, { label: "Manual", gbpPence: manual }, ...(other ? [{ label: "Other", gbpPence: other }] : [])];
+}
+
 /* ---------- Which billing months a monthly student has paid for ---------- */
 
 /**

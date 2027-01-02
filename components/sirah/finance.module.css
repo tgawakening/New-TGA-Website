@@ -57,6 +57,8 @@
 .glanceLines .glanceNet { margin-top: .2rem; padding-top: .4rem; border-top: 1px solid var(--adm-rule, #e3e7ee); }
 .glanceLines .glanceNet dt, .glanceLines .glanceNet dd { color: var(--adm-teal-ink, #0a5f54); font-weight: 800; font-size: 1rem; }
 .glanceLines dd.negative { color: #a02e33; }
+.glanceLines > .glanceCollected { flex-wrap: wrap; row-gap: .1rem; }
+.glanceLines dd.glanceParts { flex-basis: 100%; color: var(--adm-muted, #5b6472); font-size: .8rem; font-weight: 500; }
 /* An expense row with its Edit form underneath */
 .editable > td { border-bottom: 0 !important; padding-bottom: .25rem !important; }
 .editCell { padding-top: 0 !important; }

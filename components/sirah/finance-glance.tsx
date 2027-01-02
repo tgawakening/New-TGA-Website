@@ -1,6 +1,6 @@
 import { FINANCE_ADVANCE_NOTE, formatGbp, type FinanceGlance } from "@/lib/sirah/finance";
 
-type ClassName = "headline" | "pair" | "small" | "big" | "mid" | "note" | "lines" | "net" | "negative" | "advanceNote";
+type ClassName = "headline" | "pair" | "small" | "big" | "mid" | "note" | "lines" | "net" | "negative" | "advanceNote" | "collected" | "parts";
 
 /**
  * One month at a glance: Net, Pending and Coming later. The admin Finance page
@@ -8,8 +8,9 @@ type ClassName = "headline" | "pair" | "small" | "big" | "mid" | "note" | "lines
  * labels and figures are the same on each. `classes` styles it for the page.
  * `splitExpenses` (admin only) shows operating expenses and salaries on their
  * own lines; the teacher page shows their total, never what TGA pays in salaries.
+ * `collectedSplit` (admin only) shows the Collected total by account under it.
  */
-export function FinanceGlancePanel({ glance, classes: s, netNote, splitExpenses = false }: { glance: FinanceGlance; classes: Partial<Record<ClassName, string>>; netNote: string; splitExpenses?: boolean }) {
+export function FinanceGlancePanel({ glance, classes: s, netNote, splitExpenses = false, collectedSplit }: { glance: FinanceGlance; classes: Partial<Record<ClassName, string>>; netNote: string; splitExpenses?: boolean; collectedSplit?: { label: string; gbpPence: number }[] }) {
   const { monthName, netGbp, collectedGbp, refundsGbp, expensesGbp, operatingGbp, salariesGbp, pending, comingLater } = glance;
   const less = (pence: number) => (pence ? `−${formatGbp(pence)}` : formatGbp(0));
   return <>
@@ -18,7 +19,10 @@ export function FinanceGlancePanel({ glance, classes: s, netNote, splitExpenses 
       <p className={s.big}>{formatGbp(netGbp)}</p>
       <p className={s.note}>{netNote}</p>
       <dl className={s.lines}>
-        <div><dt>Collected for {monthName}</dt><dd>{formatGbp(collectedGbp)}</dd></div>
+        <div className={s.collected}>
+          <dt>Collected for {monthName}</dt><dd>{formatGbp(collectedGbp)}</dd>
+          {collectedSplit ? <dd className={s.parts}>= {collectedSplit.map(part => `${part.label} ${formatGbp(part.gbpPence)}`).join(" + ")}</dd> : null}
+        </div>
         <div><dt>− Refunds ({monthName})</dt><dd className={refundsGbp ? s.negative : ""}>{less(refundsGbp)}</dd></div>
         {(splitExpenses ? [["Operating expenses", operatingGbp], ["Salaries", salariesGbp]] as const : [["Expenses", expensesGbp]] as const).map(([label, pence]) =>
           <div key={label}><dt>− {label} ({monthName})</dt><dd className={pence ? s.negative : ""}>{less(pence)}</dd></div>)}

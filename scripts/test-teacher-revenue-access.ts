@@ -102,7 +102,7 @@ mock.module(file("../services/finance.service.ts"), { namedExports: {
     });
     return {
       period, glance, expenses: [], unconverted: [],
-      collected: { gbpPence: figures.collectedGbp, accounts: {}, students: 1, unconverted: [] },
+      collected: { gbpPence: figures.collectedGbp, accounts: { STRIPE: { currencies: [], gbpPence: figures.collectedGbp - 1000 }, AREEJ: { currencies: [], gbpPence: 1000 } }, students: 1, unconverted: [] },
       report: { period, rates: DEFAULT_FX_RATES, accounts: [], gbp: { recognised: 0, refunds: figures.refundsGbp, advanceHeld: 0 }, records: { manualRefunds: [], remittances: [], upcomingRemittances: [] } },
     };
   },
@@ -202,11 +202,14 @@ test("the teacher page and the admin Finance page show the same at a glance pane
     assert.ok(from >= 0 && to > from);
     return text.slice(from, to).replace(" — yours to spend", "");
   };
+  // Only the admin page splits Collected by account, under the total.
+  const parts = "= Stripe £1,056.19 + Manual £10.00 ";
   // Admin: Collected, Refunds, Operating expenses, Salaries, Net, in that order. The teacher page shows the two costs as one total, never the salaries.
   const split = "− Operating expenses (November) −£2.50 − Salaries (November) −£10.00";
-  assert.ok(panel(admin).includes(`Collected for November £1,066.19 − Refunds (November) −£323.89 ${split} = Net for November £729.80`));
+  assert.ok(panel(admin).includes(`Collected for November £1,066.19 ${parts}− Refunds (November) −£323.89 ${split} = Net for November £729.80`));
   assert.ok(!teacher.includes("Salaries"));
-  assert.equal(panel(teacher), panel(admin).replace(split, "− Expenses (November) −£12.50"));
+  assert.ok(!teacher.includes("Stripe £"));
+  assert.equal(panel(teacher), panel(admin).replace(parts, "").replace(split, "− Expenses (November) −£12.50"));
   // The page order: the Net card, Pending and Coming later, partner remittances, expenses. No comparison, no teacher split.
   ["Net for November", "Pending", "Coming later", "Month · Asia/Karachi", "Partner remittances", "What TGA paid out for the month"].reduce((from, piece) => { const at = admin.indexOf(piece, from); assert.ok(at >= 0, piece); return at; }, 0);
   for (const gone of ["Difference", "Monthly statement", "eacher pay", "Teacher split", "70%"]) assert.ok(!admin.includes(gone), gone);

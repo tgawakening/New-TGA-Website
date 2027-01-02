@@ -5,7 +5,7 @@ import { Expenses, FxRates, ManualRefunds, PartnerRemittances } from "@/componen
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
 import { ordinal } from "@/lib/sirah/billing-cycle";
-import { FINANCE_ACCOUNT_LABELS, FINANCE_ACCOUNTS, formatGbp } from "@/lib/sirah/finance";
+import { collectedParts, FINANCE_ACCOUNT_LABELS, FINANCE_ACCOUNTS, formatGbp } from "@/lib/sirah/finance";
 import { sirahMethodLabel } from "@/lib/sirah/payment-totals";
 import { financeMonthView, financePendingExpected } from "@/services/finance.service";
 import { FinanceGlancePanel } from "@/components/sirah/finance-glance";
@@ -77,9 +77,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     <section className={`ga-admin-workspace-card ${f.glance}`} aria-labelledby="finance-glance-heading">
       <p className={styles.eyebrow}>At a glance</p>
       <h3 id="finance-glance-heading">{period.label}</h3>
-      <FinanceGlancePanel glance={glance} netNote="What's left after refunds and expenses — yours to spend." splitExpenses classes={{
+      <FinanceGlancePanel glance={glance} netNote="What's left after refunds and expenses — yours to spend." splitExpenses collectedSplit={collectedParts(collected.accounts)} classes={{
         headline: f.glanceHeadline, pair: f.glancePair, small: f.glanceSmall, big: f.glanceBig, mid: f.glanceMid,
         note: f.glanceNote, lines: f.glanceLines, net: f.glanceNet, negative: f.negative, advanceNote: f.glanceNote,
+        collected: f.glanceCollected, parts: f.glanceParts,
       }} />
     </section>
 
