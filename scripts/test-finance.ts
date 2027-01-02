@@ -178,6 +178,34 @@ test("collected by account: Stripe and Manual always, Other only when present, a
   assert.deepEqual(collectedParts({ STRIPE: { gbpPence: 100 }, OTHER: { gbpPence: 7 } }), [{ label: "Stripe", gbpPence: 100 }, { label: "Manual", gbpPence: 0 }, { label: "Other", gbpPence: 7 }]);
 });
 
+test("net by account: collected less that account's refunds and expenses, adding up to the overall net exactly", async () => {
+  const { financeAccountNets, financeGlance } = await import("../lib/sirah/finance");
+  const collected = { STRIPE: { gbpPence: 58688 }, AREEJ: { gbpPence: 54108 } };
+  const report = financeMonthTotals("2026-12", [], [
+    { account: "STRIPE", currency: "USD", amountMinor: 1999, month: "2026-12" },
+    { account: "AREEJ", currency: "PKR", amountMinor: 861900, month: "2026-12" },
+    { account: "AREEJ", currency: "PKR", amountMinor: 999999, month: "2026-11" },
+  ], DEFAULT_FX_RATES);
+  const expenses = [
+    { currency: "GBP", amountMinor: 2111, category: "OPERATING", account: "STRIPE" as const },
+    { currency: "PKR", amountMinor: 1234567, category: "SALARIES", account: "MANUAL" as const },
+    { currency: "PKR", amountMinor: 7654321, category: "SALARIES", account: "MANUAL" as const },
+    { currency: "USD", amountMinor: 1001, category: "OPERATING", account: "OTHER" as const },
+    { currency: "XYZ", amountMinor: 50, category: "OPERATING", account: "STRIPE" as const },
+  ];
+  const nets = financeAccountNets({ collected, refunds: report.accounts, expenses, rates: DEFAULT_FX_RATES });
+  assert.deepEqual(nets.map(row => [row.label, row.collectedGbp, row.refundsGbp, row.expensesGbp, row.netGbp]), [
+    ["Stripe", 58688, 1574, 2111, 55003],
+    ["Manual / Bank", 54108, 2329, 24024, 27755],
+    ["Other", 0, 0, 788, -788],
+  ]);
+  const none = { students: 0, gbpPence: 0 };
+  const glance = financeGlance({ label: "December 2026", collectedGbp: 58688 + 54108, refundsGbp: report.gbp.refunds, expenses, owed: { pending: none, comingLater: none }, partnerDue: { dueGbpPence: 0, partners: [] }, rates: DEFAULT_FX_RATES });
+  for (const key of ["collectedGbp", "refundsGbp", "expensesGbp", "netGbp"] as const) assert.equal(nets.reduce((sum, row) => sum + row[key], 0), glance[key], key);
+  // Nothing in Other: only Stripe and Manual are listed.
+  assert.deepEqual(financeAccountNets({ collected, refunds: [], expenses: [], rates: DEFAULT_FX_RATES }).map(row => row.account), ["STRIPE", "MANUAL"]);
+});
+
 test("at a glance: unpaid with an open pay-later date is coming later, other unpaid is pending, paid is neither", () => {
   const result = monthOwed([
     { currency: "GBP", feeMinor: 2000, unpaid: true, deferred: false },

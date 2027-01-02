@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { requireFinanceAccess } from "@/lib/sirah/finance-access";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
-import { Expenses, FxRates, ManualRefunds, PartnerRemittances } from "@/components/sirah/finance-records";
+import { AccountNets, Expenses, FxRates, ManualRefunds, PartnerRemittances } from "@/components/sirah/finance-records";
 import { formatSirahMoney } from "@/lib/sirah/catalog";
 import { previousMonth } from "@/lib/sirah/course-revenue-period";
 import { ordinal } from "@/lib/sirah/billing-cycle";
@@ -47,7 +47,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
     financePendingExpected(now),
   ]);
   // At a glance comes from the same month view as the teacher Earnings page (financeMonthView).
-  const { period, report, expenses, collected, glance } = view;
+  const { period, report, expenses, collected, glance, accountNets } = view;
   const { gbp } = report;
   const { monthName, operatingGbp, salariesGbp } = glance;
   // By account: Collected (the same fee-month basis) and the month's refunds, for every account with either.
@@ -81,7 +81,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         headline: f.glanceHeadline, pair: f.glancePair, small: f.glanceSmall, big: f.glanceBig, mid: f.glanceMid,
         note: f.glanceNote, lines: f.glanceLines, net: f.glanceNet, negative: f.negative, advanceNote: f.glanceNote,
         collected: f.glanceCollected, parts: f.glanceParts,
-      }} />
+      }}><AccountNets rows={accountNets} glance={glance} /></FinanceGlancePanel>
     </section>
 
     {notice ? <p className={f.flash} role="status">{notice}</p> : null}
@@ -154,6 +154,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         <li>A month is the billing month, as in billing and on the Overview page: from the {ordinal(period.cycle.billingDay)} to the day before the next {ordinal(period.cycle.billingDay)}, Pakistan time ({period.label}: {windowLabel}).</li>
         <li>Collected for the month is the monthly fee of every TGA monthly student who has paid for that billing month, before refunds. Payments are matched to months in order: a student&apos;s first payment covers their first month, the second the next, and so on, so an early or late fee counts in the month it is for, not the day it arrived. Full-plan (annual) payments are left out of Collected. Referral partners&apos; students are on the Partners page; TGA&apos;s share still due is under Coming later.</li>
         <li>Net is Collected less the month&apos;s refunds, operating expenses and salaries. A full-plan (annual) payment is earned 1/12 a month; the part not yet earned is the &ldquo;annual fees paid ahead&rdquo; note under Where the money landed.</li>
+        <li>Net by account is the same Net split by where the money came in and went out: refunds by the account they were paid from, expenses by their &ldquo;Deducted from&rdquo; choice. Stripe&apos;s processing fees are only included once logged under Expenses. Expenses recorded before that choice existed are under Other until edited.</li>
         <li>Refunds come off the month they happened: system refunds by when they were verified, manual refunds by their date once marked sent.</li>
         <li>Test orders and records excluded as test or junk are left out of every figure.</li>
       </ul>

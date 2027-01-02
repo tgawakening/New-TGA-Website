@@ -98,7 +98,7 @@ export async function updateFxRates(form: FormData) {
 }
 
 const expenseInput = (form: FormData) => ({
-  periodMonth: text(form, "periodMonth"), category: text(form, "category"), label: text(form, "label"), currency: text(form, "currency"), amount: text(form, "amount"), note: text(form, "note"),
+  periodMonth: text(form, "periodMonth"), category: text(form, "category"), account: text(form, "account"), label: text(form, "label"), currency: text(form, "currency"), amount: text(form, "amount"), note: text(form, "note"),
 });
 
 export async function addExpense(form: FormData) {

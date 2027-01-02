@@ -2038,6 +2038,14 @@ model PartnerRemittance {
   @@index([periodMonth])
 }
 
+/// The account an expense was deducted from. MANUAL is the bank transfer,
+/// JazzCash and EasyPaisa account (AREEJ on refunds).
+enum ExpenseAccount {
+  STRIPE
+  MANUAL
+  OTHER
+}
+
 /// A monthly course cost for a month ("2026-12"). category is OPERATING or
 /// SALARIES (EXPENSE_CATEGORIES in lib/sirah/finance.ts; early rows may still say
 /// TEACHER_PAY, read as SALARIES). label is who was paid.
@@ -2048,6 +2056,7 @@ model Expense {
   currency    String   @db.VarChar(3)
   label       String   @db.VarChar(191)
   category    String   @default("OPERATING") @db.VarChar(32)
+  account     ExpenseAccount @default(OTHER)
   note        String?  @db.VarChar(500)
   createdBy   String   @db.VarChar(320)
   createdAt   DateTime @default(now()) @db.DateTime(3)

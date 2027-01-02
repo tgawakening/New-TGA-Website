@@ -19,6 +19,8 @@
  *   Expenses       Two categories: OPERATING (software, payment fees, running
  *                  costs) and SALARIES (anyone TGA pays). Net for the month =
  *                  Collected − Refunds − Operating expenses − Salaries.
+ *                  Each expense names the account it was deducted from, so the
+ *                  same Net can be read per account (financeAccountNets).
  *   GBP            Each currency converted with editable "units per GBP 1" rates.
  */
 
@@ -225,6 +227,41 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = { OPERAT
 export function expenseCategory(value: string): ExpenseCategory {
   return value === "SALARIES" || value === "TEACHER_PAY" ? "SALARIES" : "OPERATING";
 }
+
+/* ---------- Which account an expense was deducted from ---------- */
+
+/** MANUAL is the account payments and refunds call AREEJ (bank transfer, JazzCash, EasyPaisa). */
+export type ExpenseAccount = "STRIPE" | "MANUAL" | "OTHER";
+export const EXPENSE_ACCOUNTS: readonly ExpenseAccount[] = ["STRIPE", "MANUAL", "OTHER"];
+export const EXPENSE_ACCOUNT_LABELS: Record<ExpenseAccount, string> = { STRIPE: "Stripe", MANUAL: "Manual / Bank", OTHER: "Other" };
+/** What the "Log Stripe fees" form records the month's processing fees as: an operating expense deducted from Stripe. */
+export const STRIPE_FEES_LABEL = "Stripe fees";
+
+const netAccount = (account: FinanceAccount): ExpenseAccount => (account === "STRIPE" ? "STRIPE" : account === "AREEJ" ? "MANUAL" : "OTHER");
+
+/**
+ * The month's Net read per account, in pence: collected − refunds − expenses
+ * (operating and salaries) of that account. Takes the same figures, converted
+ * the same way, as financeGlance, so the accounts add up to its Net exactly.
+ * Stripe and Manual are always listed; Other only when it has any money.
+ */
+export function financeAccountNets(input: {
+  collected: Partial<Record<FinanceAccount, { gbpPence: number }>>;
+  refunds: { account: FinanceAccount; gbp: { refunds: number } }[];
+  expenses: { currency: string; amountMinor: number; account: ExpenseAccount }[];
+  rates: FxRates;
+}) {
+  const rows = EXPENSE_ACCOUNTS.map(account => ({ account, label: EXPENSE_ACCOUNT_LABELS[account], collectedGbp: 0, refundsGbp: 0, expensesGbp: 0, netGbp: 0 }));
+  const row = (account: ExpenseAccount) => rows.find(item => item.account === account)!;
+  for (const account of FINANCE_ACCOUNTS) row(netAccount(account)).collectedGbp += input.collected[account]?.gbpPence ?? 0;
+  for (const item of input.refunds) row(netAccount(item.account)).refundsGbp += item.gbp.refunds;
+  // A currency without a rate is left out here as in financeGlance, which names it.
+  for (const item of input.expenses) row(item.account).expensesGbp += toGbpPence(item.amountMinor, item.currency, input.rates) ?? 0;
+  for (const item of rows) item.netGbp = item.collectedGbp - item.refundsGbp - item.expensesGbp;
+  return rows.filter(item => item.account !== "OTHER" || item.collectedGbp || item.refundsGbp || item.expensesGbp);
+}
+
+export type FinanceAccountNet = ReturnType<typeof financeAccountNets>[number];
 
 /* ---------- At a glance: what is still owed for one month ---------- */
 
