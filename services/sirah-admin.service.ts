@@ -69,7 +69,7 @@ import { FULL_SCHOLARSHIP_ORDERS, SCHOLARSHIP_ORDER_VERSION } from "@/lib/sirah/
 import { sirahActiveGraceWhere } from "@/lib/sirah/fee-status";
 import { SIRAH_RECEIPTS_TO_APPROVE, sirahMonthOwingWhere } from "@/lib/sirah/month-owing";
 import { SIRAH_LEFT_GROUPS, sirahLeftWhere, sirahNeedsAttentionWhere, sirahStandingFilter } from "@/lib/sirah/left-students";
-import { sirahOwedMonths, sirahPlanPaidIds, sirahPlanPaidTo } from "./sirah-paid-through.service";
+import { sirahOwedMonths, sirahPaymentLinkMonth, sirahPlanPaidIds, sirahPlanPaidTo } from "./sirah-paid-through.service";
 import { sirahStandingIds } from "./sirah-group.service";
 import { PARTNER_FILTERS, partnerLabel, partnerOrderWhere } from "@/lib/sirah/partners";
 import { paysPlanByReceipt, PLAN_ACTIVATION_ACTION, planReferenceAuditId } from "@/lib/sirah/plan-activation";
@@ -364,8 +364,8 @@ export async function listSirahAdmin(search: URLSearchParams) {
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: ARCHIVED_RETAINED }, select: { orderId: true }, distinct: ["orderId"] }),
     prisma.sirahAudit.findMany({ where: { orderId: { in: ids }, action: { in: FEE_CHANGE_ACTIONS } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { orderId: true, action: true, detail: true } }),
   ]) : [[], [], [], [], []];
-  const [owed, paidTo] = await Promise.all([sirahOwedMonths({ id: { in: ids } }, billingMonth.start, now), sirahPlanPaidTo({ id: { in: ids } }, billingMonth.start, now)]);
-  const linkContext = { messages: linkMessages, month: billingMonth.monthName, appUrl: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000" };
+  const [owed, paidTo, linkMonth] = await Promise.all([sirahOwedMonths({ id: { in: ids } }, billingMonth.start, now), sirahPlanPaidTo({ id: { in: ids } }, billingMonth.start, now), sirahPaymentLinkMonth(rows, now)]);
+  const linkContext = { messages: linkMessages, month: linkMonth.monthName, appUrl: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000" };
   const keptIds = new Set(keptArchives.map(entry => entry.orderId));
   const ledgerIds = new Set(ledgerOrders.map(entry => entry.orderId));
   const planMonthly = new Map(planOrders.map(entry => [entry.orderId, currentMonthlyMinor(entry)]));
@@ -408,6 +408,8 @@ export async function listSirahAdmin(search: URLSearchParams) {
         planPaidTo: paidTo.get(row.id) ?? null,
         // The WhatsApp link that sends their payment page; null when they have nothing to pay.
         paymentLink: paymentLinkAction(row, { ...linkContext, now }),
+        // "Jan paid", shown instead of the link once they have paid the month it is for.
+        paymentLinkPaid: linkMonth.paidIds.has(row.id) ? `${linkMonth.monthName.slice(0, 3)} paid` : null,
         hasReducedAgreedFee: !!activeFeeReduction(feeChanges.filter(entry => entry.orderId === row.id)),
         deleteRefusal,
         // Read by the convert action (lib/sirah/conversion.ts); the ids stay on the server.

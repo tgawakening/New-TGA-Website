@@ -6,12 +6,12 @@ import { sirahHasLeft, sirahLeftWhere, type SirahLeftOrder } from "./left-studen
 import { FULL_SCHOLARSHIP_ORDERS } from "./scholarship-application";
 
 export const DEFAULT_PAYMENT_LINK_MESSAGE =
-  "Assalamu alaikum {name}, here is your payment link for the {month} fee: {link}. Please pay into the bank account shown, then upload your receipt on your dashboard — it is approved within 24 hours, no need to send it on WhatsApp. JazakAllah khair.";
+  "Assalamu alaikum wa rahmatullahi wa barakatuh {name}, here is your payment link for the {month} fee: {link}. Please pay into the bank account shown, then upload your receipt on your dashboard — it is approved within 24 hours, no need to send it on WhatsApp. JazakAllah khair.";
 
 /** For students on card or PayPal: a bank transfer as well as their automatic
  * charge would pay the month twice. */
 export const DEFAULT_CARD_PAYMENT_LINK_MESSAGE =
-  "Assalamu alaikum {name}, here is your payment link for the {month} fee: {link}. Your fee is paid online, so please complete it from that page; there is no need to make a bank transfer or send a receipt. JazakAllah khair.";
+  "Assalamu alaikum wa rahmatullahi wa barakatuh {name}, here is your payment link for the {month} fee: {link}. Your fee is paid online, so please complete it from that page; there is no need to make a bank transfer or send a receipt. JazakAllah khair.";
 
 export const PAYMENT_LINK_MESSAGE_MAX = 1000;
 export type PaymentLinkMessages = { message: string; cardMessage: string };
@@ -91,3 +91,7 @@ export function paymentLinkAction(
   });
   return { href: `https://wa.me/${digits}?text=${encodeURIComponent(text)}` };
 }
+
+/** The message inside a paymentLinkAction address, for "Copy message": read back
+ * from the link itself, so what is copied is always exactly what is sent. */
+export const paymentLinkText = (href: string) => new URL(href).searchParams.get("text") ?? "";

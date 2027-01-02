@@ -1,6 +1,6 @@
 import { type BillingCycle, type CycleFields } from "./billing-cycle";
 import { sirahIsFullScholarship } from "./fee-status";
-import { monthNumber, paidCyclesFrom, shiftMonth } from "./finance";
+import { cyclePaid, monthNumber, paidCycles, paidCyclesFrom, shiftMonth } from "./finance";
 import { CONVERTED_PAYING_PRICING_VERSION } from "./standard-monthly";
 
 /* Which month a monthly student has paid through, for every badge, count and
@@ -68,4 +68,22 @@ export function planNextUnpaidMonth(paidMonths: string[], month: string) {
 export function sirahBehind(paid: ReturnType<typeof sirahPaidThrough>, month: string) {
   return paid !== null && monthNumber(month) > monthNumber(paid.paidThrough) &&
     (paid.lastOwed === null || monthNumber(month) <= monthNumber(paid.lastOwed));
+}
+
+/**
+ * Whether the student has paid for `month`, by the rule behind finance's
+ * "Collected for <month>" (paidCycles + cyclePaid on their FIRST and RENEWAL
+ * payments, card renewals included). Two kinds finance's rule cannot see are
+ * added: a month fully paid on a staff payment plan (`ledgerMonths`), which
+ * records no payment event, and a full-plan student, who has paid every month.
+ */
+export function sirahPaidForMonth(
+  order: CycleFields & { plan: string; paidCount: number; paymentState: string; programmeStart: Date | null },
+  paid: { payments: Date[]; ledgerMonths: string[] },
+  month: string,
+  cycle: BillingCycle,
+) {
+  if (paid.ledgerMonths.includes(month)) return true;
+  if (order.plan === "ANNUAL") return order.paymentState === "PAID" && order.paidCount > 0;
+  return cyclePaid(paidCycles(order, paid.payments, cycle), month);
 }

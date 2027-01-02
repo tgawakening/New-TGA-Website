@@ -1,8 +1,8 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { billingMonthKey, billingMonthWindow, billingMonthWindowOf } from "@/lib/sirah/billing-cycle";
-import { planNextUnpaidMonth, sirahBehind, sirahPaidThrough } from "@/lib/sirah/paid-through";
+import { billingMonthKey, billingMonthWindow, billingMonthWindowOf, feeMonthWindow } from "@/lib/sirah/billing-cycle";
+import { planNextUnpaidMonth, sirahBehind, sirahPaidForMonth, sirahPaidThrough } from "@/lib/sirah/paid-through";
 import { paymentPlanPeriods } from "@/lib/sirah/payment-plan";
 import { publicSirahCohort } from "./sirah-cohort.service";
 import type { SirahReadDb } from "./sirah-plan-access.service";
@@ -81,3 +81,28 @@ export async function sirahPlanPaidTo(where: Prisma.SirahOrderWhereInput, monthS
 /** The ids in `paidTo` (sirahPlanPaidTo) whose plan has the month paid. */
 export const sirahPlanPaidIds = (paidTo: Map<string, Date>, monthStart: Date) =>
   [...paidTo].filter(([, until]) => until > monthStart).map(([id]) => id);
+
+type PaidForOrder = Parameters<typeof sirahPaidForMonth>[0] & { id: string; events: { kind: string; createdAt: Date }[] };
+
+/** The fee month a payment link sent at `now` is for (feeMonthWindow), and the
+ * ids among `orders` that have already paid it (sirahPaidForMonth), so they are
+ * not asked again. `orders` must be loaded with all their payment events. Read only. */
+export async function sirahPaymentLinkMonth(orders: PaidForOrder[], now: Date, db: SirahReadDb = prisma) {
+  const cohort = await publicSirahCohort(db);
+  const cycle = { billingDay: cohort.billingDay, graceDay: cohort.graceDay };
+  const { start, monthName } = feeMonthWindow(now, cycle), month = billingMonthKey(start, cycle);
+  const plans = new Map((orders.length ? await db.sirahPaymentPlan.findMany({
+    where: { orderId: { in: orders.map((order) => order.id) } },
+    include: { periods: { include: { payments: { select: { amountMinor: true } } } } },
+  }) : []).map((plan) => [plan.orderId, plan]));
+  const paidIds = new Set(orders.filter((order) => {
+    const plan = plans.get(order.id);
+    return sirahPaidForMonth(order, {
+      payments: order.events.filter((event) => ["FIRST", "RENEWAL"].includes(event.kind)).map((event) => event.createdAt),
+      ledgerMonths: plan
+        ? paymentPlanPeriods(plan, plan.periods, now, cycle).filter((period) => period.status === "PAID" && period.paidMinor > 0).map((period) => period.periodMonth)
+        : [],
+    }, month, cycle);
+  }).map((order) => order.id));
+  return { monthName, paidIds };
+}

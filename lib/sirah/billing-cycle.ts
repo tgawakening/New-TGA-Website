@@ -107,6 +107,13 @@ export function billingMonthWindowOf(key: string, cycle: BillingCycle) {
   return billingMonthWindow(pktMidnight(y, m - 1, cycle.billingDay), cycle);
 }
 
+/** The billing month whose fee falls due in the current Pakistan calendar month:
+ * January from 1 January, before it is due on the 7th (billingMonthWindow still
+ * says December then). The month a payment link asks for. */
+export function feeMonthWindow(now: Date, cycle: BillingCycle) {
+  return billingMonthWindow(dueInMonthOf(now, cycle), cycle);
+}
+
 /** Access in grace ends at the end of the grace day of the due date's month. */
 export function graceEndFor(due: Date, cycle: BillingCycle) {
   const { y, m } = pkt(due);

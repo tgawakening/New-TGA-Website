@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import React from "react";
 import { installFakePrisma, table, tables, defaults, type Row } from "./fixtures/fake-prisma";
 import {
-  DEFAULT_CARD_PAYMENT_LINK_MESSAGE, DEFAULT_PAYMENT_LINK_MESSAGE, fillPaymentLinkMessage, parsePaymentLinkMessage, whatsappDigits,
+  DEFAULT_CARD_PAYMENT_LINK_MESSAGE, DEFAULT_PAYMENT_LINK_MESSAGE, fillPaymentLinkMessage, parsePaymentLinkMessage, paymentLinkText, whatsappDigits,
 } from "../lib/sirah/payment-link";
 
 const base = "https://tga.example";
@@ -31,7 +31,7 @@ let markSent: Handler, messageGet: Handler, messagePost: Handler;
 let admin: typeof import("../services/sirah-admin.service");
 let service: typeof import("../services/sirah-payment-link.service");
 let createSession: typeof import("../lib/auth/session").createSession;
-let monthStart: Date, monthName = "", SLUG = "";
+let monthStart: Date, feeMonth = "", SLUG = "";
 before(async () => {
   ({ POST: markSent } = await import("../app/api/admin/sirah/payment-link/route"));
   ({ GET: messageGet, POST: messagePost } = await import("../app/api/admin/sirah/payment-link/message/route"));
@@ -39,7 +39,8 @@ before(async () => {
   service = await import("../services/sirah-payment-link.service");
   ({ createSession } = await import("../lib/auth/session"));
   ({ SIRAH_SLUG: SLUG } = await import("../lib/sirah/catalog"));
-  ({ start: monthStart, monthName } = await (await import("../services/sirah-cohort.service")).currentSirahBillingMonth());
+  ({ start: monthStart } = await (await import("../services/sirah-cohort.service")).currentSirahBillingMonth());
+  feeMonth = (await import("../lib/sirah/billing-cycle")).feeMonthWindow(new Date(), await (await import("../services/sirah-cohort.service")).publicSirahCohort()).monthName;
 });
 let courseId = "";
 beforeEach(() => { tables.clear(); courseId = randomUUID(); table("course").push({ id: courseId, slug: SLUG }); });
@@ -86,7 +87,8 @@ test("each student's link opens their own chat with the default text, encoded, a
   const href = row.paymentLink!.href!;
   assert.ok(href.startsWith("https://wa.me/923001234567?text="));
   assert.ok(!/[\s&]/.test(href.split("?text=")[1]), "fully encoded");
-  assert.equal(textOf(href), `Assalamu alaikum Aisha & Khan, here is your payment link for the ${monthName} fee: ${base}/seerah/pay/${manual.id}. Please pay into the bank account shown, then upload your receipt on your dashboard — it is approved within 24 hours, no need to send it on WhatsApp. JazakAllah khair.`);
+  assert.equal(textOf(href), `Assalamu alaikum wa rahmatullahi wa barakatuh Aisha & Khan, here is your payment link for the ${feeMonth} fee: ${base}/seerah/pay/${manual.id}. Please pay into the bank account shown, then upload your receipt on your dashboard — it is approved within 24 hours, no need to send it on WhatsApp. JazakAllah khair.`);
+  assert.equal(paymentLinkText(href), textOf(href), "Copy message copies the sent text");
   assert.equal((await list())[0].paymentLink!.href, href, "stable");
 });
 
@@ -182,7 +184,7 @@ test("the list cell: a new-tab link, a tick with the date, sender on hover, and 
   const { PaymentLinkCell } = await import("../components/sirah/admin-payment-link");
   const render = (props: object, canSend = true) => renderToStaticMarkup(React.createElement(PaymentLinkCell, {
     monthStart: new Date("2027-01-06T19:00:00Z"), canSend, onSend: () => {},
-    student: { paymentLink: { href: "https://wa.me/923001234567?text=x" }, paymentLinkSentAt: null, paymentLinkSentBy: null, ...props },
+    student: { paymentLink: { href: "https://wa.me/923001234567?text=x" }, paymentLinkPaid: null, paymentLinkSentAt: null, paymentLinkSentBy: null, ...props },
   }));
   assert.match(render({}), /href="https:\/\/wa\.me\/923001234567\?text=x" target="_blank" rel="noopener noreferrer"/);
   const sent = { paymentLinkSentAt: "2027-01-08T09:00:00Z", paymentLinkSentBy: "staff@tga.example" };
@@ -190,4 +192,58 @@ test("the list cell: a new-tab link, a tick with the date, sender on hover, and 
   assert.match(render({ ...sent, paymentLinkSentAt: "2026-12-20T09:00:00Z" }), /Last sent 20 Dec 2026/);
   assert.doesNotMatch(render(sent, false), /wa\.me/);
   assert.match(render({ paymentLink: { href: null } }), /No valid WhatsApp number/);
+  assert.match(render({}), /Send payment link \(WhatsApp\)[^]*Copy message/);
+  assert.doesNotMatch(render(sent, false), /Copy message/);
+  const paid = render({ paymentLinkPaid: "Jan paid" });
+  assert.match(paid, /Jan paid/);
+  assert.doesNotMatch(paid, /wa\.me|Copy message/);
+});
+
+test("the link is for the month due this calendar month: January from 1 January, before the 7th", async () => {
+  const { feeMonthWindow } = await import("../lib/sirah/billing-cycle");
+  const at = (day: string) => feeMonthWindow(new Date(`${day}+05:00`), { billingDay: 7, graceDay: 15 }).monthName;
+  assert.deepEqual(["2026-12-31T23:59:59", "2027-01-01T00:00:00", "2027-01-07T00:00:00", "2027-01-31T23:59:59", "2027-02-01T00:00:00"].map(at), ["December", "January", "January", "January", "February"]);
+});
+
+test("who has paid January: finance's rule for monthly and card students, plus plan and full-plan students", async () => {
+  const { sirahPaymentLinkMonth } = await import("../services/sirah-paid-through.service");
+  const { financeMonthCollected } = await import("../services/finance.service");
+  const now = new Date("2027-01-02T12:00:00+05:00"), started = new Date("2026-11-20T10:00:00+05:00");
+  const pay = (row: { id: string }, ...days: string[]) => days.forEach((day, i) => table("sirahPaymentEvent").push({
+    id: randomUUID(), orderId: row.id, kind: i ? "RENEWAL" : "FIRST", provider: "BANK_TRANSFER", amountMinor: 350000, currency: "PKR", createdAt: new Date(`${day}T10:00:00+05:00`),
+  }));
+  const student = (change: Row, ...days: string[]) => { const row = order({ programmeStart: started, partnerCode: null, isTest: false, excludedAt: null, paidCount: days.length, ...change }); pay(row, ...days); return row.id; };
+  const early = student({}, "2026-11-20", "2026-12-07", "2026-12-30");
+  const card = student({ method: "STRIPE", providerSubscriptionId: "sub_1" }, "2026-11-20", "2026-12-07", "2027-01-01");
+  const december = student({}, "2026-11-20", "2026-12-07");
+  const cardFailed = student({ method: "STRIPE", providerSubscriptionId: "sub_2", paymentState: "FAILED" }, "2026-11-20", "2026-12-07");
+  const fullPlan = student({ plan: "ANNUAL" }, "2026-11-20");
+  const unpaidFull = student({ plan: "ANNUAL", paymentState: "UNPAID", enrolmentState: "PENDING" });
+  const plan = (paidMinor: number) => {
+    const id = student({}), planId = randomUUID(), periodId = randomUUID();
+    table("sirahPaymentPlan").push({ id: planId, orderId: id, firstDueAt: new Date("2026-12-07T00:00:00Z"), billingDay: 7, monthlyMinor: 350000, arrearsPartMinor: 0, openingArrearsMinor: 0, changeAt: null, nextMonthlyMinor: null, nextArrearsMinor: null });
+    table("sirahPaymentPeriod").push({ id: periodId, planId, periodMonth: "2027-01", dueAt: new Date("2027-01-07T00:00:00Z"), amountMinor: 350000, arrearsPartMinor: 0 });
+    table("sirahLedgerPayment").push({ id: randomUUID(), orderId: id, periodId, amountMinor: paidMinor, currency: "PKR", method: "BANK", receivedAt: now });
+    return id;
+  };
+  const planPaid = plan(350000), planPart = plan(100000);
+
+  const rows = table("sirahOrder").map((row) => ({ ...row, events: table("sirahPaymentEvent").filter((event) => event.orderId === row.id) }));
+  const { monthName: month, paidIds } = await sirahPaymentLinkMonth(rows as never, now);
+  assert.equal(month, "January");
+  assert.deepEqual([...paidIds].sort(), [early, card, fullPlan, planPaid].sort());
+  for (const id of [december, cardFailed, unpaidFull, planPart]) assert.ok(!paidIds.has(id));
+  const collected = await financeMonthCollected({ key: "2027-01", cycle: { billingDay: 7, graceDay: 15 } }, { PKR: 380 } as never);
+  assert.equal(collected.students, 2, "finance counts the same monthly and card students");
+});
+
+test("the list marks a student who has paid the link's month, and nobody else", async () => {
+  const { publicSirahCohort } = await import("../services/sirah-cohort.service");
+  const { feeMonthWindow } = await import("../lib/sirah/billing-cycle");
+  const { start, monthName: month } = feeMonthWindow(new Date(), await publicSirahCohort());
+  const paid = order({ programmeStart: start }), owing = order();
+  table("sirahPaymentEvent").push({ id: "e", orderId: paid.id, kind: "FIRST", provider: "STRIPE", amountMinor: 1, currency: "PKR", createdAt: start });
+  const marks = new Map((await list()).map((row) => [row.id, row.paymentLinkPaid]));
+  assert.equal(marks.get(paid.id), `${month.slice(0, 3)} paid`);
+  assert.equal(marks.get(owing.id), null);
 });
