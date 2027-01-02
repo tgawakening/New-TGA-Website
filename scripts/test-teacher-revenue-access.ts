@@ -11,7 +11,7 @@ import test, { beforeEach, mock } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { reportPeriod } from "../lib/sirah/course-revenue-period";
-import { DEFAULT_FX_RATES, FINANCE_ADVANCE_NOTE, financeGlance } from "../lib/sirah/finance";
+import { DEFAULT_FX_RATES, FINANCE_ADVANCE_NOTE, financeAccountNets, financeGlance } from "../lib/sirah/finance";
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const Module = require("node:module") as { _extensions: Record<string, (m: { exports: unknown }) => void> };
@@ -100,8 +100,12 @@ mock.module(file("../services/finance.service.ts"), { namedExports: {
       owed: { pending: figures.pending, comingLater: { students: figures.laterStudents, gbpPence: figures.laterGbp } },
       partnerDue: { dueGbpPence: figures.partnerDueGbp, partners: ["Partner A"] },
     });
+    const accountNets = financeAccountNets({
+      collected: { STRIPE: { gbpPence: figures.collectedGbp - 1000 }, AREEJ: { gbpPence: 1000 } }, refunds: [{ account: "STRIPE", gbp: { refunds: figures.refundsGbp } }],
+      expenses: [{ currency: "GBP", amountMinor: figures.expensesGbp, account: "MANUAL" }], rates: DEFAULT_FX_RATES,
+    });
     return {
-      period, glance, expenses: [], unconverted: [],
+      period, glance, accountNets, expenses: [], unconverted: [],
       collected: { gbpPence: figures.collectedGbp, accounts: { STRIPE: { currencies: [], gbpPence: figures.collectedGbp - 1000 }, AREEJ: { currencies: [], gbpPence: 1000 } }, students: 1, unconverted: [] },
       report: { period, rates: DEFAULT_FX_RATES, accounts: [], gbp: { recognised: 0, refunds: figures.refundsGbp, advanceHeld: 0 }, records: { manualRefunds: [], remittances: [], upcomingRemittances: [] } },
     };
@@ -209,7 +213,12 @@ test("the teacher page and the admin Finance page show the same at a glance pane
   assert.ok(panel(admin).includes(`Collected for November £1,066.19 ${parts}− Refunds (November) −£323.89 ${split} = Net for November £729.80`));
   assert.ok(!teacher.includes("Salaries"));
   assert.ok(!teacher.includes("Stripe £"));
-  assert.equal(panel(teacher), panel(admin).replace(parts, "").replace(split, "− Expenses (November) −£12.50"));
+  // Only the admin page shows the Net by account, under the same overall Net.
+  const byAccount = "Net for November by account Account Collected − Refunds − Fees and expenses Operating expenses and salaries = Net"
+    + " Stripe £1,056.19 −£323.89 £0.00 £732.30 Manual / Bank £10.00 £0.00 −£12.50 −£2.50 All accounts £1,066.19 −£323.89 −£12.50 £729.80 ";
+  assert.ok(panel(admin).includes(byAccount));
+  assert.ok(!teacher.includes("by account"));
+  assert.equal(panel(teacher), panel(admin).replace(parts, "").replace(byAccount, "").replace(split, "− Expenses (November) −£12.50"));
   // The page order: the Net card, Pending and Coming later, partner remittances, expenses. No comparison, no teacher split.
   ["Net for November", "Pending", "Coming later", "Month · Asia/Karachi", "Partner remittances", "What TGA paid out for the month"].reduce((from, piece) => { const at = admin.indexOf(piece, from); assert.ok(at >= 0, piece); return at; }, 0);
   for (const gone of ["Difference", "Monthly statement", "eacher pay", "Teacher split", "70%"]) assert.ok(!admin.includes(gone), gone);

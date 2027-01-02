@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import type { Expense, ManualRefund, PartnerRemittance } from "@prisma/client";
 import { formatSirahMoney, minorToDecimal } from "@/lib/sirah/catalog";
-import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, expenseCategory, FINANCE_ACCOUNT_LABELS, formatGbp, type ExpenseCategory } from "@/lib/sirah/finance";
+import { EXPENSE_ACCOUNT_LABELS, EXPENSE_ACCOUNTS, EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABELS, expenseCategory, FINANCE_ACCOUNT_LABELS, formatGbp, STRIPE_FEES_LABEL, type ExpenseCategory, type FinanceAccountNet, type FinanceGlance } from "@/lib/sirah/finance";
 import { SIRAH_PARTNERS } from "@/lib/sirah/partners";
 import {
   addExpense,
@@ -114,6 +114,25 @@ export function FxRates({ rates, period, canEdit }: { rates: [string, number][];
   </section>;
 }
 
+/** The month's Net per account (financeAccountNets), with the overall Net as the total row. */
+export function AccountNets({ rows, glance }: { rows: FinanceAccountNet[]; glance: FinanceGlance }) {
+  const less = (pence: number) => (pence ? `−${formatGbp(pence)}` : formatGbp(0));
+  const cells = (row: Pick<FinanceAccountNet, "collectedGbp" | "refundsGbp" | "expensesGbp" | "netGbp">) => <>
+    <td data-label="Collected">{formatGbp(row.collectedGbp)}</td>
+    <td data-label="− Refunds">{less(row.refundsGbp)}</td>
+    <td data-label="− Fees and expenses">{less(row.expensesGbp)}</td>
+    <td data-label="= Net"><strong className={row.netGbp < 0 ? f.negative : undefined}>{formatGbp(row.netGbp)}</strong></td>
+  </>;
+  return <div className={f.glanceHeadline}>
+    <h4>Net for {glance.monthName} by account</h4>
+    <div className={styles.tableWrap}><table className={`${styles.table} ${f.accounts}`}>
+      <thead><tr><th scope="col">Account</th><th scope="col">Collected</th><th scope="col">− Refunds</th><th scope="col">− Fees and expenses<small>Operating expenses and salaries</small></th><th scope="col">= Net</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.account}><th scope="row">{row.label}</th>{cells(row)}</tr>)}</tbody>
+      <tfoot><tr><th scope="row">All accounts</th>{cells(glance)}</tr></tfoot>
+    </table></div>
+  </div>;
+}
+
 const categoryHelp: Record<ExpenseCategory, string> = {
   OPERATING: "Software, payment fees and other running costs.",
   SALARIES: "Anyone TGA pays.",
@@ -126,6 +145,10 @@ function ExpenseFields({ row, period }: { row?: Expense; period: string }) {
     <label className={styles.field}>Category<select name="category" defaultValue={row ? expenseCategory(row.category) : ""} required>
       {row ? null : <option value="" disabled>Choose…</option>}
       {EXPENSE_CATEGORIES.map(category => <option key={category} value={category}>{EXPENSE_CATEGORY_LABELS[category]}</option>)}
+    </select></label>
+    <label className={styles.field}>Deducted from<select name="account" defaultValue={row?.account ?? ""} required>
+      {row ? null : <option value="" disabled>Choose…</option>}
+      {EXPENSE_ACCOUNTS.map(account => <option key={account} value={account}>{EXPENSE_ACCOUNT_LABELS[account]}</option>)}
     </select></label>
     <label className={styles.field}>Paid to<input name="label" maxLength={191} defaultValue={row?.label} placeholder="Name of person or service" required /></label>
     <label className={styles.field}>Month<input type="month" name="periodMonth" defaultValue={row?.periodMonth ?? period} required /></label>
@@ -144,13 +167,13 @@ export function Expenses({ rows, totals, period, canEdit }: { rows: Expense[]; t
         <h4 className={f.subhead}>{EXPENSE_CATEGORY_LABELS[category]} · {formatGbp(totals[category])}</h4>
         <p className={styles.muted}>{categoryHelp[category]}</p>
         {items.length ? <div className={styles.tableWrap}><table className={styles.table}>
-          <thead><tr><th scope="col">Paid to</th><th scope="col">Amount</th><th scope="col">Note</th><th scope="col">Recorded by</th>{canEdit ? <th scope="col"><span className={f.srOnly}>Actions</span></th> : null}</tr></thead>
+          <thead><tr><th scope="col">Paid to</th><th scope="col">Deducted from</th><th scope="col">Amount</th><th scope="col">Note</th><th scope="col">Recorded by</th>{canEdit ? <th scope="col"><span className={f.srOnly}>Actions</span></th> : null}</tr></thead>
           <tbody>{items.map(row => <Fragment key={row.id}>
             <tr className={canEdit ? f.editable : undefined}>
-              <td>{row.label}</td><td>{money(row.amountMinor, row.currency)}</td><td>{row.note ?? ""}</td><td>{row.createdBy}</td>
+              <td>{row.label}</td><td>{EXPENSE_ACCOUNT_LABELS[row.account]}</td><td>{money(row.amountMinor, row.currency)}</td><td>{row.note ?? ""}</td><td>{row.createdBy}</td>
               {canEdit ? <td><div className={f.rowActions}><form action={removeExpense}><input type="hidden" name="id" value={row.id} /><input type="hidden" name="period" value={period} /><button type="submit" className={f.remove}>Remove</button></form></div></td> : null}
             </tr>
-            {canEdit ? <tr><td colSpan={5} className={f.editCell}><details className={f.formDetails}>
+            {canEdit ? <tr><td colSpan={6} className={f.editCell}><details className={f.formDetails}>
               <summary aria-label={`Edit ${row.label}`}>Edit</summary>
               <form action={editExpense} className={f.form}>
                 <input type="hidden" name="id" value={row.id} />
@@ -167,6 +190,18 @@ export function Expenses({ rows, totals, period, canEdit }: { rows: Expense[]; t
       <form action={addExpense} className={f.form}>
         <ExpenseFields period={period} />
         <button type="submit" className={styles.periodButton}>Add entry</button>
+      </form>
+    </details> : null}
+    {canEdit ? <details className={f.formDetails}>
+      <summary>Log Stripe fees</summary>
+      <form action={addExpense} className={f.form}>
+        <input type="hidden" name="period" value={period} />
+        <input type="hidden" name="category" value="OPERATING" /><input type="hidden" name="account" value="STRIPE" />
+        <input type="hidden" name="label" value={STRIPE_FEES_LABEL} /><input type="hidden" name="currency" value="GBP" />
+        <label className={styles.field}>Month<input type="month" name="periodMonth" defaultValue={period} required /></label>
+        <label className={styles.field}>Fees in GBP<input name="amount" inputMode="decimal" required /><small>The processing fees Stripe kept that month</small></label>
+        <label className={`${styles.field} ${f.wide}`}>Note <small>Optional</small><input name="note" maxLength={500} /></label>
+        <button type="submit" className={styles.periodButton}>Log fees</button>
       </form>
     </details> : null}
   </section>;

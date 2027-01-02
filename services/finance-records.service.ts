@@ -5,7 +5,7 @@ import { recordAdminAction } from "@/lib/audit/admin-log";
 import type { StaffActor } from "@/lib/auth/admin-actor";
 import { decimalToMinor } from "@/lib/sirah/catalog";
 import { pakistanCalendarDate } from "@/lib/sirah/cohort-dates";
-import { EXPENSE_CATEGORIES, type ExpenseCategory } from "@/lib/sirah/finance";
+import { EXPENSE_ACCOUNTS, EXPENSE_CATEGORIES, type ExpenseAccount, type ExpenseCategory } from "@/lib/sirah/finance";
 
 /* Finance records the payment system does not hold: manual refunds, referral
  * partner remittances and the FX rates. Every change is validated here and
@@ -172,7 +172,7 @@ export async function saveFxRates(input: Record<string, string>, actor: StaffAct
 
 /* ---------- Expenses ---------- */
 
-export type ExpenseInput = { periodMonth: string; category: string; label: string; currency: string; amount: string; note: string };
+export type ExpenseInput = { periodMonth: string; category: string; account: string; label: string; currency: string; amount: string; note: string };
 
 function expenseCategoryInput(value: string): ExpenseCategory {
   const category = EXPENSE_CATEGORIES.find(item => item === value);
@@ -180,17 +180,24 @@ function expenseCategoryInput(value: string): ExpenseCategory {
   return category;
 }
 
+function expenseAccountInput(value: string): ExpenseAccount {
+  const account = EXPENSE_ACCOUNTS.find(item => item === value);
+  if (!account) throw new FinanceRecordError("Choose the account it was deducted from: Stripe, Manual / Bank or Other.");
+  return account;
+}
+
 function expenseData(input: ExpenseInput) {
   const periodMonth = monthKey(input.periodMonth);
   const category = expenseCategoryInput(input.category);
+  const account = expenseAccountInput(input.account);
   const label = input.label.trim();
   if (!label || label.length > 191) throw new FinanceRecordError("Enter who was paid (up to 191 characters).");
   const currency = currencyCode(input.currency);
-  return { periodMonth, category, label, currency, amountMinor: amountMinor(input.amount, currency), note: note(input.note) };
+  return { periodMonth, category, account, label, currency, amountMinor: amountMinor(input.amount, currency), note: note(input.note) };
 }
 
-const expenseFields = (row: { periodMonth: string; category: string; label: string; currency: string; amountMinor: number; note: string | null }) =>
-  ({ periodMonth: row.periodMonth, category: row.category, label: row.label, currency: row.currency, amountMinor: row.amountMinor, note: row.note });
+const expenseFields = (row: { periodMonth: string; category: string; account: ExpenseAccount; label: string; currency: string; amountMinor: number; note: string | null }) =>
+  ({ periodMonth: row.periodMonth, category: row.category, account: row.account, label: row.label, currency: row.currency, amountMinor: row.amountMinor, note: row.note });
 
 export async function createExpense(input: ExpenseInput, actor: StaffActor) {
   const data = expenseData(input);
@@ -201,7 +208,7 @@ export async function createExpense(input: ExpenseInput, actor: StaffActor) {
   });
 }
 
-/** Correct an entry: category, payee, month, amount or note. The activity log keeps it as it was before and after. */
+/** Correct an entry: category, account, payee, month, amount or note. The activity log keeps it as it was before and after. */
 export async function updateExpense(id: string, input: ExpenseInput, actor: StaffActor) {
   const data = expenseData(input);
   return prisma.$transaction(async tx => {
@@ -219,6 +226,6 @@ export async function deleteExpense(id: string, actor: StaffActor) {
     const row = await tx.expense.findUnique({ where: { id } });
     if (!row) throw new FinanceRecordError("That expense no longer exists.");
     await tx.expense.delete({ where: { id } });
-    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_REMOVED", targetType: "Expense", targetId: id, details: { periodMonth: row.periodMonth, category: row.category, label: row.label, currency: row.currency, amountMinor: row.amountMinor } }, tx);
+    await recordAdminAction(actor, { action: "FINANCE_EXPENSE_REMOVED", targetType: "Expense", targetId: id, details: { periodMonth: row.periodMonth, category: row.category, account: row.account, label: row.label, currency: row.currency, amountMinor: row.amountMinor } }, tx);
   });
 }

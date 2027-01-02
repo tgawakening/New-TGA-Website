@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { FINANCE_ADVANCE_NOTE, formatGbp, type FinanceGlance } from "@/lib/sirah/finance";
 
 type ClassName = "headline" | "pair" | "small" | "big" | "mid" | "note" | "lines" | "net" | "negative" | "advanceNote" | "collected" | "parts";
@@ -8,9 +9,10 @@ type ClassName = "headline" | "pair" | "small" | "big" | "mid" | "note" | "lines
  * labels and figures are the same on each. `classes` styles it for the page.
  * `splitExpenses` (admin only) shows operating expenses and salaries on their
  * own lines; the teacher page shows their total, never what TGA pays in salaries.
- * `collectedSplit` (admin only) shows the Collected total by account under it.
+ * `collectedSplit` (admin only) shows the Collected total by account under it,
+ * and `children` (admin only) go under the Net card: the Net by account.
  */
-export function FinanceGlancePanel({ glance, classes: s, netNote, splitExpenses = false, collectedSplit }: { glance: FinanceGlance; classes: Partial<Record<ClassName, string>>; netNote: string; splitExpenses?: boolean; collectedSplit?: { label: string; gbpPence: number }[] }) {
+export function FinanceGlancePanel({ glance, classes: s, netNote, splitExpenses = false, collectedSplit, children }: { glance: FinanceGlance; classes: Partial<Record<ClassName, string>>; netNote: string; splitExpenses?: boolean; collectedSplit?: { label: string; gbpPence: number }[]; children?: ReactNode }) {
   const { monthName, netGbp, collectedGbp, refundsGbp, expensesGbp, operatingGbp, salariesGbp, pending, comingLater } = glance;
   const less = (pence: number) => (pence ? `−${formatGbp(pence)}` : formatGbp(0));
   return <>
@@ -29,6 +31,7 @@ export function FinanceGlancePanel({ glance, classes: s, netNote, splitExpenses 
         <div className={s.net}><dt>= Net for {monthName}</dt><dd>{formatGbp(netGbp)}</dd></div>
       </dl>
     </div>
+    {children}
     <div className={s.pair}>
       <div className={s.small}>
         <h4>Pending</h4>

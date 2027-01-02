@@ -8,6 +8,7 @@ import { REGISTER_AWAITING_FIRST_PAYMENT, registerFeeStatus } from "@/lib/sirah/
 import {
   DEFAULT_FX_RATES,
   financeAccount,
+  financeAccountNets,
   financeGlance,
   feeStatusBucket,
   financeMonthTotals,
@@ -346,7 +347,8 @@ export async function financeExpenses(month: string) {
  * One month's finance, worked out once for both the admin Finance page and the
  * teacher Earnings page, so the two always show the same live figures.
  * `glance` is the "At a glance" panel (Net, Pending, Coming later); the rest
- * is the detail only the admin page shows.
+ * is the detail only the admin page shows, `accountNets` (the same Net read
+ * per account) included.
  */
 export async function financeMonthView(month: string | undefined, now = new Date()) {
   const report = await financeMonthReport(month, now);
@@ -364,6 +366,7 @@ export async function financeMonthView(month: string | undefined, now = new Date
     expenses,
     collected,
     glance,
+    accountNets: financeAccountNets({ collected: collected.accounts, refunds: report.accounts, expenses, rates }),
     unconverted: [...new Set([...report.unconverted, ...owed.unconverted, ...partnerDue.unconverted, ...collected.unconverted, ...glance.unconverted])].sort(),
   };
 }
